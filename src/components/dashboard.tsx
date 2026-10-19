@@ -1,0 +1,584 @@
+"use client"
+
+import { useEffect, useState, useTransition } from "react"
+import Image from "next/image"
+import {
+  LoaderCircle,
+  Radio,
+  SkipForward,
+  Square,
+  Play,
+  Trash2,
+  Shuffle,
+  RotateCcw,
+} from "lucide-react"
+import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
+import { Label } from "@/components/ui/label"
+import { Switch } from "@/components/ui/switch"
+import { Badge } from "@/components/ui/badge"
+import { Separator } from "@/components/ui/separator"
+import type {
+  AllowlistedShow,
+  AppStore,
+  PlaybackPolicy,
+} from "@/lib/types"
+
+type SearchHit = {
+  id: string
+  imdb_id?: string
+  name: string
+  poster?: string
+  releaseInfo?: string
+}
+
+async function fetchStatus(): Promise<AppStore> {
+  const res = await fetch("/api/status", { cache: "no-store" })
+  if (!res.ok) throw new Error("Failed to load status")
+  return res.json()
+}
+
+export function Dashboard({ initial }: { initial: AppStore }) {
+  const [store, setStore] = useState(initial)
+  const [query, setQuery] = useState("")
+  const [results, setResults] = useState<SearchHit[]>([])
+  const [searching, setSearching] = useState(false)
+  const [searchError, setSearchError] = useState<string | null>(null)
+  const [actionError, setActionError] = useState<string | null>(null)
+  const [pending, startTransition] = useTransition()
+  const [now, setNow] = useState(() => Date.now())
+
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(id)
+  }, [])
+
+  useEffect(() => {
+    const id = setInterval(() => {
+      void fetchStatus()
+        .then(setStore)
+        .catch(() => undefined)
+    }, 4000)
+    return () => clearInterval(id)
+  }, [])
+
+  useEffect(() => {
+    if (query.trim().length < 2) {
+      setResults([])
+      setSearchError(null)
+      return
+    }
+    const handle = setTimeout(() => {
+      setSearching(true)
+      void fetch(`/api/search?q=${encodeURIComponent(query.trim())}`)
+        .then(async (res) => {
+          const data = await res.json()
+          if (!res.ok) throw new Error(data.error || "Search failed")
+          setResults(data.results ?? [])
+          setSearchError(null)
+        })
+        .catch((err: Error) => {
+          setResults([])
+          setSearchError(err.message)
+        })
+        .finally(() => setSearching(false))
+    }, 280)
+    return () => clearTimeout(handle)
+  }, [query])
+
+  function runAction(action: string) {
+    setActionError(null)
+    startTransition(async () => {
+      try {
+        const res = await fetch("/api/tv", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action }),
+        })
+        const data = await res.json()
+        if (!res.ok) throw new Error(data.error || "Action failed")
+        setStore(data)
+      } catch (err) {
+        setActionError(err instanceof Error ? err.message : "Action failed")
+      }
+    })
+  }
+
+  async function addShow(imdbId: string) {
+    setActionError(null)
+    startTransition(async () => {
+      try {
+        const res = await fetch("/api/shows", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ imdbId }),
+        })
+        const data = await res.json()
+        if (!res.ok) throw new Error(data.error || "Could not add show")
+        setStore((prev) => ({ ...prev, shows: data.shows }))
+        setQuery("")
+        setResults([])
+      } catch (err) {
+        setActionError(err instanceof Error ? err.message : "Could not add show")
+      }
+    })
+  }
+
+  async function patchShow(id: string, patch: Partial<AllowlistedShow>) {
+    const res = await fetch(`/api/shows/${encodeURIComponent(id)}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(patch),
+    })
+    const data = await res.json()
+    if (!res.ok) throw new Error(data.error || "Update failed")
+    setStore((prev) => ({ ...prev, shows: data.shows }))
+  }
+
+  async function removeShow(id: string) {
+    const res = await fetch(`/api/shows/${encodeURIComponent(id)}`, {
+      method: "DELETE",
+    })
+    const data = await res.json()
+    if (!res.ok) throw new Error(data.error || "Remove failed")
+    setStore((prev) => ({ ...prev, shows: data.shows }))
+  }
+
+  async function savePolicy(patch: Partial<PlaybackPolicy>) {
+    const res = await fetch("/api/policy", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(patch),
+    })
+    const data = await res.json()
+    if (!res.ok) throw new Error(data.error || "Policy update failed")
+    setStore((prev) => ({ ...prev, policy: data.policy }))
+  }
+
+  const np = store.runtime.nowPlaying
+  const remainingMs = np ? Math.max(0, new Date(np.advanceAt).getTime() - now) : 0
+  const remainingLabel = formatDuration(remainingMs)
+  const onAir = store.runtime.running
+
+  return (
+    <div className="relative min-h-full overflow-hidden">
+      <div className="pointer-events-none absolute inset-0 ns-atmosphere" aria-hidden />
+      <div className="pointer-events-none absolute inset-0 ns-grain" aria-hidden />
+
+      <header className="relative z-10 mx-auto flex w-full max-w-6xl items-end justify-between gap-6 px-6 pb-2 pt-10 md:px-10 md:pt-14">
+        <div className="space-y-3">
+          <p className="ns-kicker animate-in fade-in duration-700">Laptop · Monitor · Stremio</p>
+          <h1 className="font-display text-5xl leading-none tracking-tight text-[var(--ns-ink)] md:text-7xl">
+            Nightscreen
+          </h1>
+          <p className="max-w-md text-sm text-[var(--ns-muted)] md:text-base">
+            Shuffle your Stremio anime shelf. Pick the shows once, leave the
+            laptop on, and let it keep going.
+          </p>
+        </div>
+        <div
+          className={`ns-signal shrink-0 ${onAir ? "ns-signal-live" : ""}`}
+          aria-live="polite"
+        >
+          <Radio className="size-4" />
+          {onAir ? "On air" : "Standby"}
+        </div>
+      </header>
+
+      <main className="relative z-10 mx-auto grid w-full max-w-6xl gap-10 px-6 py-8 md:grid-cols-[1.15fr_0.85fr] md:px-10 md:py-12">
+        <section className="space-y-6">
+          <div className="ns-stage animate-in fade-in slide-in-from-bottom-2 duration-700">
+            {np ? (
+              <div className="flex flex-col gap-5 sm:flex-row sm:items-stretch">
+                <div className="relative aspect-[2/3] w-full max-w-[160px] overflow-hidden rounded-sm bg-[var(--ns-panel)] shadow-[0_20px_60px_rgba(0,0,0,0.35)]">
+                  {np.poster ? (
+                    <Image
+                      src={np.poster}
+                      alt=""
+                      fill
+                      className="object-cover"
+                      sizes="160px"
+                      unoptimized
+                    />
+                  ) : (
+                    <div className="flex h-full items-center justify-center text-xs text-[var(--ns-muted)]">
+                      No art
+                    </div>
+                  )}
+                </div>
+                <div className="flex min-w-0 flex-1 flex-col justify-between gap-4">
+                  <div>
+                    <p className="text-xs uppercase tracking-[0.22em] text-[var(--ns-mint)]">
+                      Now playing
+                    </p>
+                    <h2 className="mt-2 font-display text-3xl leading-tight text-[var(--ns-ink)] md:text-4xl">
+                      {np.showName}
+                    </h2>
+                    <p className="mt-2 text-[var(--ns-muted)]">
+                      S{np.season}E{np.episode} · {np.episodeName}
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-3 text-sm text-[var(--ns-muted)]">
+                    <Badge variant="secondary" className="rounded-sm">
+                      Next in {remainingLabel}
+                    </Badge>
+                    <span>
+                      {store.runtime.bingeRemaining} left in this binge
+                    </span>
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <div className="space-y-3 py-6">
+                <p className="text-xs uppercase tracking-[0.22em] text-[var(--ns-mint)]">
+                  Waiting
+                </p>
+                <h2 className="font-display text-3xl text-[var(--ns-ink)] md:text-4xl">
+                  Nothing queued yet
+                </h2>
+                <p className="max-w-sm text-[var(--ns-muted)]">
+                  Add anime to your shelf, then hit Start. Nightscreen opens
+                  Stremio to a random pick and advances on its own.
+                </p>
+              </div>
+            )}
+
+            <div className="mt-8 flex flex-wrap gap-2">
+              {!onAir ? (
+                <Button
+                  size="lg"
+                  className="ns-cta"
+                  disabled={pending || store.shows.filter((s) => s.enabled).length === 0}
+                  onClick={() => runAction("start")}
+                >
+                  {pending ? <LoaderCircle className="animate-spin" /> : <Play />}
+                  Start TV mode
+                </Button>
+              ) : (
+                <Button
+                  size="lg"
+                  variant="secondary"
+                  disabled={pending}
+                  onClick={() => runAction("stop")}
+                >
+                  <Square />
+                  Stop
+                </Button>
+              )}
+              <Button
+                size="lg"
+                variant="outline"
+                disabled={pending}
+                onClick={() => runAction("next")}
+              >
+                <SkipForward />
+                Next episode
+              </Button>
+              <Button
+                size="lg"
+                variant="outline"
+                disabled={pending}
+                onClick={() => runAction("skip-show")}
+              >
+                <Shuffle />
+                New show
+              </Button>
+              <Button
+                size="lg"
+                variant="ghost"
+                disabled={pending || !np}
+                onClick={() => runAction("replay")}
+              >
+                <RotateCcw />
+                Re-open
+              </Button>
+            </div>
+
+            {(actionError || store.runtime.lastError) && (
+              <p className="mt-4 text-sm text-[var(--ns-warn)]" role="alert">
+                {actionError || store.runtime.lastError}
+              </p>
+            )}
+          </div>
+
+          <div className="ns-panel space-y-5 p-5 md:p-6">
+            <div className="flex items-baseline justify-between gap-4">
+              <div>
+                <h3 className="font-display text-2xl text-[var(--ns-ink)]">Shelf</h3>
+                <p className="text-sm text-[var(--ns-muted)]">
+                  Only enabled titles enter the shuffle.
+                </p>
+              </div>
+              <span className="text-sm text-[var(--ns-muted)]">
+                {store.shows.filter((s) => s.enabled).length}/{store.shows.length} live
+              </span>
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="search">Add from Cinemeta / IMDb</Label>
+              <Input
+                id="search"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Search anime title…"
+                autoComplete="off"
+              />
+              {searching && (
+                <p className="text-xs text-[var(--ns-muted)]">Searching…</p>
+              )}
+              {searchError && (
+                <p className="text-xs text-[var(--ns-warn)]">{searchError}</p>
+              )}
+              {results.length > 0 && (
+                <ul className="ns-results max-h-56 overflow-auto">
+                  {results.map((hit) => {
+                    const imdbId = hit.imdb_id || hit.id
+                    const already = store.shows.some((s) => s.imdbId === imdbId)
+                    return (
+                      <li key={hit.id}>
+                        <button
+                          type="button"
+                          disabled={already || pending}
+                          onClick={() => void addShow(imdbId)}
+                          className="ns-result-row"
+                        >
+                          <span className="min-w-0 flex-1 truncate text-left">
+                            {hit.name}
+                            {hit.releaseInfo ? (
+                              <span className="text-[var(--ns-muted)]">
+                                {" "}
+                                · {hit.releaseInfo}
+                              </span>
+                            ) : null}
+                          </span>
+                          <span className="text-xs text-[var(--ns-mint)]">
+                            {already ? "Added" : "Add"}
+                          </span>
+                        </button>
+                      </li>
+                    )
+                  })}
+                </ul>
+              )}
+            </div>
+
+            <Separator />
+
+            {store.shows.length === 0 ? (
+              <p className="text-sm text-[var(--ns-muted)]">
+                Your shelf is empty. Search for something you already have in
+                Stremio — we only need the Cinemeta/IMDb id to deep-link it.
+              </p>
+            ) : (
+              <ul className="space-y-3">
+                {store.shows.map((show) => (
+                  <li key={show.id} className="ns-show-row">
+                    <div className="relative size-14 shrink-0 overflow-hidden rounded-sm bg-[var(--ns-panel-2)]">
+                      {show.poster ? (
+                        <Image
+                          src={show.poster}
+                          alt=""
+                          fill
+                          className="object-cover"
+                          sizes="56px"
+                          unoptimized
+                        />
+                      ) : null}
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate font-medium text-[var(--ns-ink)]">
+                        {show.name}
+                      </p>
+                      <p className="text-xs text-[var(--ns-muted)]">
+                        {show.episodeCount} eps · {show.imdbId}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-3">
+                      <Switch
+                        checked={show.enabled}
+                        onCheckedChange={(enabled) => {
+                          void patchShow(show.id, { enabled }).catch((err: Error) =>
+                            setActionError(err.message),
+                          )
+                        }}
+                        aria-label={`Enable ${show.name}`}
+                      />
+                      <Button
+                        size="icon"
+                        variant="ghost"
+                        aria-label={`Remove ${show.name}`}
+                        onClick={() => {
+                          void removeShow(show.id).catch((err: Error) =>
+                            setActionError(err.message),
+                          )
+                        }}
+                      >
+                        <Trash2 />
+                      </Button>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </section>
+
+        <aside className="space-y-6">
+          <div className="ns-panel space-y-5 p-5 md:p-6">
+            <div>
+              <h3 className="font-display text-2xl text-[var(--ns-ink)]">Behavior</h3>
+              <p className="text-sm text-[var(--ns-muted)]">
+                Tuned for a laptop left on an external monitor.
+              </p>
+            </div>
+
+            <PolicyField
+              label="Episodes before hopping shows"
+              value={String(store.policy.bingeCount)}
+              onChange={(value) => {
+                const bingeCount = Number(value)
+                if (!Number.isFinite(bingeCount)) return
+                void savePolicy({ bingeCount }).catch((err: Error) =>
+                  setActionError(err.message),
+                )
+              }}
+              type="number"
+              min={1}
+              max={12}
+            />
+
+            <PolicyField
+              label="Advance buffer (minutes after runtime)"
+              value={String(store.policy.advanceBufferMinutes)}
+              onChange={(value) => {
+                const advanceBufferMinutes = Number(value)
+                if (!Number.isFinite(advanceBufferMinutes)) return
+                void savePolicy({ advanceBufferMinutes }).catch((err: Error) =>
+                  setActionError(err.message),
+                )
+              }}
+              type="number"
+              min={0}
+              max={30}
+            />
+
+            <div className="space-y-2">
+              <Label htmlFor="mode">Episode picking</Label>
+              <select
+                id="mode"
+                className="ns-select"
+                value={store.policy.mode}
+                onChange={(e) => {
+                  void savePolicy({
+                    mode: e.target.value as PlaybackPolicy["mode"],
+                  }).catch((err: Error) => setActionError(err.message))
+                }}
+              >
+                <option value="continue-then-hop">
+                  Continue each show, then hop
+                </option>
+                <option value="random-episode">Fully random episodes</option>
+              </select>
+            </div>
+
+            <ToggleRow
+              label="Skip specials (season 0)"
+              checked={store.policy.skipSpecials}
+              onChange={(skipSpecials) => void savePolicy({ skipSpecials })}
+            />
+            <ToggleRow
+              label="Keep laptop awake"
+              checked={store.policy.stayAwake}
+              onChange={(stayAwake) => void savePolicy({ stayAwake })}
+            />
+            <ToggleRow
+              label="Auto-press Enter for first stream"
+              checked={store.policy.autoConfirmStream}
+              onChange={(autoConfirmStream) =>
+                void savePolicy({ autoConfirmStream })
+              }
+            />
+            <ToggleRow
+              label="Mock launches (no Stremio)"
+              checked={store.policy.mockLaunch}
+              onChange={(mockLaunch) => void savePolicy({ mockLaunch })}
+            />
+          </div>
+
+          <div className="ns-panel space-y-4 p-5 md:p-6">
+            <h3 className="font-display text-2xl text-[var(--ns-ink)]">Recent</h3>
+            {store.runtime.recentLaunches.length === 0 ? (
+              <p className="text-sm text-[var(--ns-muted)]">No launches yet.</p>
+            ) : (
+              <ul className="space-y-3">
+                {store.runtime.recentLaunches.slice(0, 8).map((entry, idx) => (
+                  <li key={`${entry.at}-${idx}`} className="text-sm">
+                    <p className="text-[var(--ns-ink)]">
+                      {entry.showName}
+                      <span className="text-[var(--ns-muted)]">
+                        {" "}
+                        · {entry.episodeLabel}
+                      </span>
+                    </p>
+                    <p className="text-xs text-[var(--ns-muted)]">
+                      {entry.mock ? "mock · " : ""}
+                      {entry.ok ? "ok" : "failed"}
+                      {entry.detail ? ` · ${entry.detail}` : ""}
+                    </p>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </aside>
+      </main>
+    </div>
+  )
+}
+
+function PolicyField(props: {
+  label: string
+  value: string
+  onChange: (value: string) => void
+  type?: string
+  min?: number
+  max?: number
+}) {
+  return (
+    <div className="space-y-2">
+      <Label>{props.label}</Label>
+      <Input
+        type={props.type ?? "text"}
+        value={props.value}
+        min={props.min}
+        max={props.max}
+        onChange={(e) => props.onChange(e.target.value)}
+      />
+    </div>
+  )
+}
+
+function ToggleRow(props: {
+  label: string
+  checked: boolean
+  onChange: (value: boolean) => void
+}) {
+  return (
+    <div className="flex items-center justify-between gap-4">
+      <Label className="text-[var(--ns-ink)]">{props.label}</Label>
+      <Switch
+        checked={props.checked}
+        onCheckedChange={(v) => {
+          void Promise.resolve(props.onChange(v)).catch(() => undefined)
+        }}
+      />
+    </div>
+  )
+}
+
+function formatDuration(ms: number) {
+  const totalSec = Math.ceil(ms / 1000)
+  const m = Math.floor(totalSec / 60)
+  const s = totalSec % 60
+  return `${m}:${String(s).padStart(2, "0")}`
+}

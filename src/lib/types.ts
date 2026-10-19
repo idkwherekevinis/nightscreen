@@ -1,0 +1,101 @@
+export type Episode = {
+  id: string
+  season: number
+  episode: number
+  name: string
+  runtimeMinutes?: number
+}
+
+export type AllowlistedShow = {
+  id: string
+  imdbId: string
+  name: string
+  poster?: string
+  background?: string
+  year?: string
+  runtimeMinutes: number
+  enabled: boolean
+  weight: number
+  episodeCount: number
+  addedAt: string
+}
+
+export type PlaybackPolicy = {
+  /** Episodes to binge within one show before hopping to another. */
+  bingeCount: number
+  /** Prefer picking a random episode vs continuing from last. */
+  mode: "random-episode" | "continue-then-hop"
+  /** Skip season 0 / specials. */
+  skipSpecials: boolean
+  /** Extra minutes after runtime before auto-advancing. */
+  advanceBufferMinutes: number
+  /** Keep the laptop awake while TV mode is on. */
+  stayAwake: boolean
+  /** After opening Stremio, send Enter to pick the first stream (needs xdotool). */
+  autoConfirmStream: boolean
+  /** Log launches instead of opening Stremio (useful in cloud / headless). */
+  mockLaunch: boolean
+}
+
+export type NowPlaying = {
+  showId: string
+  showName: string
+  imdbId: string
+  episodeId: string
+  season: number
+  episode: number
+  episodeName: string
+  deepLink: string
+  startedAt: string
+  advanceAt: string
+  poster?: string
+}
+
+export type LaunchLogEntry = {
+  at: string
+  deepLink: string
+  showName: string
+  episodeLabel: string
+  mock: boolean
+  ok: boolean
+  detail?: string
+}
+
+export type TvRuntime = {
+  running: boolean
+  startedAt?: string
+  nowPlaying: NowPlaying | null
+  bingeRemaining: number
+  lastError?: string
+  recentLaunches: LaunchLogEntry[]
+}
+
+export type AppStore = {
+  shows: AllowlistedShow[]
+  policy: PlaybackPolicy
+  runtime: TvRuntime
+  /** Last episode id played per show, for continue mode. */
+  progress: Record<string, string>
+}
+
+export const DEFAULT_POLICY: PlaybackPolicy = {
+  bingeCount: 3,
+  mode: "continue-then-hop",
+  skipSpecials: true,
+  advanceBufferMinutes: 2,
+  stayAwake: true,
+  autoConfirmStream: true,
+  mockLaunch: false,
+}
+
+export const DEFAULT_STORE: AppStore = {
+  shows: [],
+  policy: DEFAULT_POLICY,
+  runtime: {
+    running: false,
+    nowPlaying: null,
+    bingeRemaining: 0,
+    recentLaunches: [],
+  },
+  progress: {},
+}
