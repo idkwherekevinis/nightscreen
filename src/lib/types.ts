@@ -80,9 +80,9 @@ export type AppStore = {
 
 export const DEFAULT_POLICY: PlaybackPolicy = {
   bingeCount: 3,
-  mode: "continue-then-hop",
+  mode: "random-episode",
   skipSpecials: true,
-  advanceBufferMinutes: 2,
+  advanceBufferMinutes: 0,
   stayAwake: true,
   autoConfirmStream: true,
   mockLaunch: false,

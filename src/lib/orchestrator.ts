@@ -1,6 +1,12 @@
 import { episodesFromMeta, getSeriesMeta } from "@/lib/cinemeta"
+import {
+  playTopStream,
+  prepareTopStream,
+  streamKey,
+  type PreparedStream,
+} from "@/lib/player"
 import { readStore, updateStore } from "@/lib/store"
-import { buildEpisodeDeepLink, launchStremioDeepLink, setStayAwake } from "@/lib/stremio"
+import { buildEpisodeDeepLink, setStayAwake } from "@/lib/stremio"
 import type {
   AllowlistedShow,
   AppStore,
@@ -10,28 +16,59 @@ import type {
   TvRuntime,
 } from "@/lib/types"
 
+type PrefetchSlot = {
+  show: AllowlistedShow
+  episode: Episode
+  prepared: PreparedStream | null
+  forceNewShow: boolean
+  bingeRemainingAfter: number
+  at: number
+}
+
 type GlobalOrchestrator = {
   timer: ReturnType<typeof setTimeout> | null
-  tick: ReturnType<typeof setInterval> | null
+  prefetchTimer: ReturnType<typeof setTimeout> | null
+  prefetch: PrefetchSlot | null
+  prefetching: boolean
+  generation: number
+  /** Consecutive play failures — skip ahead instead of freezing. */
+  failStreak: number
 }
 
 const globalForOrch = globalThis as typeof globalThis & {
   __nightscreenOrch?: GlobalOrchestrator
+  __nightscreenEpCache?: Map<string, { at: number; episodes: Episode[] }>
 }
 
 function orchState(): GlobalOrchestrator {
   if (!globalForOrch.__nightscreenOrch) {
-    globalForOrch.__nightscreenOrch = { timer: null, tick: null }
+    globalForOrch.__nightscreenOrch = {
+      timer: null,
+      prefetchTimer: null,
+      prefetch: null,
+      prefetching: false,
+      generation: 0,
+      failStreak: 0,
+    }
   }
   return globalForOrch.__nightscreenOrch
 }
 
+function epCache(): Map<string, { at: number; episodes: Episode[] }> {
+  if (!globalForOrch.__nightscreenEpCache) {
+    globalForOrch.__nightscreenEpCache = new Map()
+  }
+  return globalForOrch.__nightscreenEpCache
+}
+
+const EP_CACHE_TTL_MS = 30 * 60_000
+
 function clearTimers() {
   const state = orchState()
   if (state.timer) clearTimeout(state.timer)
-  if (state.tick) clearInterval(state.tick)
+  if (state.prefetchTimer) clearTimeout(state.prefetchTimer)
   state.timer = null
-  state.tick = null
+  state.prefetchTimer = null
 }
 
 function pushLaunch(runtime: TvRuntime, entry: LaunchLogEntry) {
@@ -73,15 +110,29 @@ function randomEpisode(episodes: Episode[]): Episode | null {
   return episodes[Math.floor(Math.random() * episodes.length)]!
 }
 
+export function clearEpisodeCache() {
+  epCache().clear()
+}
+
 async function loadEpisodes(show: AllowlistedShow, skipSpecials: boolean): Promise<Episode[]> {
+  const key = `${show.imdbId}:${skipSpecials ? 1 : 0}`
+  const cached = epCache().get(key)
+  if (cached && Date.now() - cached.at < EP_CACHE_TTL_MS) {
+    return skipSpecials
+      ? cached.episodes.filter((e) => e.season > 0)
+      : cached.episodes
+  }
   const meta = await getSeriesMeta(show.imdbId)
-  return episodesFromMeta(meta, { skipSpecials })
+  const episodes = episodesFromMeta(meta, { skipSpecials })
+  epCache().set(key, { at: Date.now(), episodes })
+  return episodes
 }
 
 function scheduleAdvance(advanceAtIso: string) {
   const state = orchState()
   if (state.timer) clearTimeout(state.timer)
-  const delay = Math.max(5_000, new Date(advanceAtIso).getTime() - Date.now())
+  // Fallback only — primary advance is mpv exit via ended action.
+  const delay = Math.max(15_000, new Date(advanceAtIso).getTime() - Date.now() + 5_000)
   state.timer = setTimeout(() => {
     void advance("auto").catch(async (err) => {
       await updateStore((store) => {
@@ -92,23 +143,232 @@ function scheduleAdvance(advanceAtIso: string) {
   }, delay)
 }
 
+async function pickNextTarget(
+  store: AppStore,
+  opts?: { forceNewShow?: boolean },
+): Promise<{
+  show: AllowlistedShow
+  episode: Episode
+  bingeRemainingAfter: number
+  forceNewShow: boolean
+} | null> {
+  const enabled = store.shows.filter((s) => s.enabled)
+  if (enabled.length === 0) return null
+
+  const current = store.runtime.nowPlaying
+  let bingeRemaining = store.runtime.bingeRemaining
+  let show: AllowlistedShow | null = null
+  let forceNewShow = !!opts?.forceNewShow
+
+  const stayWithShow =
+    !forceNewShow &&
+    current &&
+    bingeRemaining > 0 &&
+    enabled.some((s) => s.id === current.showId)
+
+  if (stayWithShow) {
+    show = enabled.find((s) => s.id === current!.showId) ?? null
+  } else {
+    forceNewShow = true
+    show = pickWeightedShow(enabled, current?.showId)
+    bingeRemaining = Math.max(1, store.policy.bingeCount)
+  }
+
+  if (!show) return null
+
+  const episodes = await loadEpisodes(show, store.policy.skipSpecials)
+  if (episodes.length === 0) return null
+
+  let episode: Episode | null
+  if (store.policy.mode === "random-episode") {
+    episode = randomEpisode(episodes)
+  } else {
+    episode = nextContinueEpisode(episodes, store.progress[show.id])
+  }
+  if (!episode) return null
+
+  return {
+    show,
+    episode,
+    bingeRemainingAfter: bingeRemaining - 1,
+    forceNewShow,
+  }
+}
+
+/** Warm the next *show* hop (Torrentio + create) while the current anime plays. */
+function scheduleShowPrefetch(store: AppStore, currentShowId: string) {
+  const state = orchState()
+  if (state.prefetchTimer) clearTimeout(state.prefetchTimer)
+  // Start warming a few seconds in — don't compete with the current create.
+  state.prefetchTimer = setTimeout(() => {
+    void warmNextShow(store, currentShowId)
+  }, 8_000)
+}
+
+async function warmNextShow(storeSnapshot: AppStore, currentShowId: string) {
+  const state = orchState()
+  if (state.prefetching) return
+  state.prefetching = true
+  const gen = state.generation
+  try {
+    const store = await readStore()
+    if (!store.runtime.running || store.runtime.nowPlaying?.showId !== currentShowId) {
+      return
+    }
+    // Always prefetch as a show hop so the expensive path is warm.
+    const target = await pickNextTarget(store, { forceNewShow: true })
+    if (!target || gen !== state.generation) return
+
+    let prepared: PreparedStream | null = null
+    try {
+      prepared = await prepareTopStream(
+        target.show.imdbId,
+        target.episode.season,
+        target.episode.episode,
+      )
+    } catch {
+      prepared = null
+    }
+    if (gen !== state.generation) return
+
+    state.prefetch = {
+      show: target.show,
+      episode: target.episode,
+      prepared,
+      forceNewShow: true,
+      bingeRemainingAfter: target.bingeRemainingAfter,
+      at: Date.now(),
+    }
+  } finally {
+    state.prefetching = false
+  }
+  void storeSnapshot
+}
+
+function takePrefetchFor(
+  showId: string,
+  episodeId: string,
+): PrefetchSlot | null {
+  const state = orchState()
+  const slot = state.prefetch
+  if (!slot) return null
+  if (slot.show.id !== showId || slot.episode.id !== episodeId) return null
+  if (Date.now() - slot.at > 50 * 60_000) return null
+  state.prefetch = null
+  return slot
+}
+
+function scheduleSkipAfterFailure(detail: string) {
+  const state = orchState()
+  state.failStreak += 1
+  if (state.failStreak > 8) {
+    void updateStore((store) => {
+      store.runtime.lastError = `${detail} (gave up after ${state.failStreak} skips)`
+      store.runtime.running = false
+    })
+    return
+  }
+  void updateStore((store) => {
+    store.runtime.lastError = `${detail} — skipping…`
+  })
+  // Prefer hopping show after a dead special / empty catalog hit.
+  const reason = episodeLooksLikeSpecial(detail) || state.failStreak >= 2 ? "skip-show" : "next"
+  setTimeout(() => {
+    void advance(reason).catch(() => undefined)
+  }, 400)
+}
+
+function episodeLooksLikeSpecial(detail: string): boolean {
+  return /S0E|season 0|special/i.test(detail)
+}
+
+function playInBackground(
+  show: AllowlistedShow,
+  episode: Episode,
+  deepLink: string,
+  mock: boolean,
+  prepared: PreparedStream | null,
+) {
+  void (async () => {
+    const episodeLabel = `S${episode.season}E${episode.episode} · ${episode.name}`
+    try {
+      // Never waste time on season 0 when skip-specials is on (stale cache / race).
+      const storeNow = await readStore()
+      if (storeNow.policy.skipSpecials && episode.season <= 0) {
+        await updateStore((store) => {
+          pushLaunch(store.runtime, {
+            at: new Date().toISOString(),
+            deepLink,
+            showName: show.name,
+            episodeLabel,
+            mock: false,
+            ok: false,
+            detail: "Skipped season 0 special",
+          })
+        })
+        scheduleSkipAfterFailure(`Skipped ${show.name} ${episodeLabel}`)
+        return
+      }
+
+      const launch = await playTopStream(show.imdbId, episode.season, episode.episode, {
+        mock,
+        prepared,
+        notifyOnExit: true,
+      })
+      await updateStore((store) => {
+        pushLaunch(store.runtime, {
+          at: new Date().toISOString(),
+          deepLink,
+          showName: show.name,
+          episodeLabel,
+          mock: launch.mock,
+          ok: launch.ok,
+          detail: launch.detail,
+        })
+        if (!launch.ok) {
+          store.runtime.lastError = launch.detail
+        } else if (store.runtime.lastError?.startsWith("Starting stream")) {
+          store.runtime.lastError = undefined
+        }
+      })
+      if (launch.ok) {
+        orchState().failStreak = 0
+      } else {
+        scheduleSkipAfterFailure(launch.detail || "No playable stream")
+      }
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "Failed to start stream"
+      await updateStore((store) => {
+        store.runtime.lastError = message
+        pushLaunch(store.runtime, {
+          at: new Date().toISOString(),
+          deepLink,
+          showName: show.name,
+          episodeLabel,
+          mock: false,
+          ok: false,
+          detail: message,
+        })
+      })
+      scheduleSkipAfterFailure(message)
+    }
+  })()
+}
+
 async function playEpisode(
   store: AppStore,
   show: AllowlistedShow,
   episode: Episode,
   bingeRemaining: number,
+  prepared: PreparedStream | null,
 ): Promise<AppStore> {
   const deepLink = buildEpisodeDeepLink(show.imdbId, episode.season, episode.episode)
   const runtimeMinutes =
-    episode.runtimeMinutes ?? show.runtimeMinutes ?? store.policy.advanceBufferMinutes + 20
+    episode.runtimeMinutes ?? show.runtimeMinutes ?? 22
+  const bufferMin = store.policy.advanceBufferMinutes
   const advanceAt = new Date(
-    Date.now() + (runtimeMinutes + store.policy.advanceBufferMinutes) * 60_000,
+    Date.now() + (runtimeMinutes + bufferMin) * 60_000,
   ).toISOString()
-
-  const launch = await launchStremioDeepLink(deepLink, {
-    mock: store.policy.mockLaunch,
-    autoConfirmStream: store.policy.autoConfirmStream,
-  })
 
   const nowPlaying: NowPlaying = {
     showId: show.id,
@@ -126,22 +386,29 @@ async function playEpisode(
 
   store.runtime.nowPlaying = nowPlaying
   store.runtime.bingeRemaining = bingeRemaining
-  store.runtime.lastError = launch.ok ? undefined : launch.detail
+  store.runtime.lastError = prepared
+    ? "Starting stream (prefetched)…"
+    : "Starting stream…"
   store.progress[show.id] = episode.id
   pushLaunch(store.runtime, {
     at: nowPlaying.startedAt,
     deepLink,
     showName: show.name,
     episodeLabel: `S${episode.season}E${episode.episode} · ${episode.name}`,
-    mock: launch.mock,
-    ok: launch.ok,
-    detail: launch.detail,
+    mock: !!store.policy.mockLaunch,
+    ok: true,
+    detail: prepared
+      ? `Queued — using warm stream ${streamKey(show.imdbId, episode.season, episode.episode)}`
+      : "Queued — resolving top stream…",
   })
 
   if (store.runtime.running) {
     scheduleAdvance(advanceAt)
+    // Prefetch the *next show* hop while this one plays (the slow path).
+    scheduleShowPrefetch(store, show.id)
   }
 
+  playInBackground(show, episode, deepLink, store.policy.mockLaunch, prepared)
   return store
 }
 
@@ -149,51 +416,43 @@ async function chooseAndPlay(
   store: AppStore,
   opts?: { forceNewShow?: boolean },
 ): Promise<AppStore> {
-  const enabled = store.shows.filter((s) => s.enabled)
-  if (enabled.length === 0) {
+  const state = orchState()
+  state.generation += 1
+
+  // Prefer a warm show-hop prefetch when we're actually hopping shows.
+  if (opts?.forceNewShow || store.runtime.bingeRemaining <= 0) {
+    const warm = state.prefetch
+    if (
+      warm?.forceNewShow &&
+      warm.show.id !== store.runtime.nowPlaying?.showId &&
+      Date.now() - warm.at < 50 * 60_000
+    ) {
+      const slot = takePrefetchFor(warm.show.id, warm.episode.id)
+      if (slot) {
+        return playEpisode(
+          store,
+          slot.show,
+          slot.episode,
+          slot.bingeRemainingAfter,
+          slot.prepared,
+        )
+      }
+    }
+  }
+
+  const target = await pickNextTarget(store, opts)
+  if (!target) {
     throw new Error("Add at least one enabled show to the allowlist first.")
   }
 
-  const current = store.runtime.nowPlaying
-  let bingeRemaining = store.runtime.bingeRemaining
-  let show: AllowlistedShow | null = null
-
-  const stayWithShow =
-    !opts?.forceNewShow &&
-    current &&
-    bingeRemaining > 0 &&
-    enabled.some((s) => s.id === current.showId)
-
-  if (stayWithShow) {
-    show = enabled.find((s) => s.id === current!.showId) ?? null
-  } else {
-    show = pickWeightedShow(enabled, opts?.forceNewShow ? current?.showId : undefined)
-    bingeRemaining = Math.max(1, store.policy.bingeCount)
-  }
-
-  if (!show) {
-    throw new Error("No enabled shows available.")
-  }
-
-  const episodes = await loadEpisodes(show, store.policy.skipSpecials)
-  if (episodes.length === 0) {
-    throw new Error(`No episodes found for ${show.name}.`)
-  }
-
-  let episode: Episode | null
-  if (store.policy.mode === "random-episode" && (!stayWithShow || bingeRemaining === store.policy.bingeCount)) {
-    episode = randomEpisode(episodes)
-  } else if (store.policy.mode === "random-episode") {
-    episode = randomEpisode(episodes)
-  } else {
-    episode = nextContinueEpisode(episodes, store.progress[show.id])
-  }
-
-  if (!episode) {
-    throw new Error(`Could not pick an episode for ${show.name}.`)
-  }
-
-  return playEpisode(store, show, episode, bingeRemaining - 1)
+  const slot = takePrefetchFor(target.show.id, target.episode.id)
+  return playEpisode(
+    store,
+    target.show,
+    target.episode,
+    target.bingeRemainingAfter,
+    slot?.prepared ?? null,
+  )
 }
 
 export async function getStatus(): Promise<AppStore> {
@@ -202,6 +461,10 @@ export async function getStatus(): Promise<AppStore> {
 
 export async function startTv(): Promise<AppStore> {
   clearTimers()
+  orchState().prefetch = null
+  orchState().failStreak = 0
+  orchState().generation += 1
+
   let store = await updateStore((s) => {
     s.runtime.running = true
     s.runtime.startedAt = new Date().toISOString()
@@ -211,8 +474,16 @@ export async function startTv(): Promise<AppStore> {
   })
 
   if (store.policy.stayAwake) {
-    await setStayAwake(true)
+    void setStayAwake(true)
   }
+
+  // Warm episode lists for the shelf so show hops don't wait on Cinemeta.
+  void Promise.all(
+    store.shows
+      .filter((s) => s.enabled)
+      .slice(0, 12)
+      .map((s) => loadEpisodes(s, store.policy.skipSpecials).catch(() => [])),
+  )
 
   try {
     store = await chooseAndPlay(store)
@@ -223,7 +494,7 @@ export async function startTv(): Promise<AppStore> {
       s.runtime.running = false
       s.runtime.lastError = message
     })
-    await setStayAwake(false)
+    void setStayAwake(false)
     return store
   }
 
@@ -232,16 +503,28 @@ export async function startTv(): Promise<AppStore> {
 
 export async function stopTv(): Promise<AppStore> {
   clearTimers()
-  await setStayAwake(false)
+  orchState().prefetch = null
+  orchState().generation += 1
+  void setStayAwake(false)
+  try {
+    const { execFile } = await import("child_process")
+    const { promisify } = await import("util")
+    const exec = promisify(execFile)
+    await exec("pkill", ["-x", "mpv"]).catch(() => undefined)
+  } catch {
+    // ignore
+  }
   return updateStore((store) => {
     store.runtime.running = false
   })
 }
 
-export async function advance(reason: "auto" | "next" | "skip-show" = "next"): Promise<AppStore> {
+export async function advance(
+  reason: "auto" | "next" | "skip-show" | "ended" = "next",
+): Promise<AppStore> {
   clearTimers()
   let store = await readStore()
-  if (!store.runtime.running && reason === "auto") {
+  if (!store.runtime.running && (reason === "auto" || reason === "ended")) {
     return store
   }
   if (!store.runtime.running) {
@@ -249,10 +532,11 @@ export async function advance(reason: "auto" | "next" | "skip-show" = "next"): P
     store.runtime.startedAt = store.runtime.startedAt ?? new Date().toISOString()
   }
   try {
+    // "ended" follows normal binge rules; skip-show always hops.
     store = await chooseAndPlay(store, { forceNewShow: reason === "skip-show" })
     await updateStore(() => store)
     if (store.policy.stayAwake) {
-      await setStayAwake(true)
+      void setStayAwake(true)
     }
     return store
   } catch (err) {
@@ -269,20 +553,23 @@ export async function replayCurrent(): Promise<AppStore> {
   if (!np) {
     throw new Error("Nothing is playing.")
   }
-  const launch = await launchStremioDeepLink(np.deepLink, {
-    mock: store.policy.mockLaunch,
-    autoConfirmStream: store.policy.autoConfirmStream,
-  })
+  const show = store.shows.find((s) => s.id === np.showId)
+  if (!show) {
+    throw new Error("Show no longer on shelf.")
+  }
+  playInBackground(
+    show,
+    {
+      id: np.episodeId,
+      season: np.season,
+      episode: np.episode,
+      name: np.episodeName,
+    },
+    np.deepLink,
+    store.policy.mockLaunch,
+    null,
+  )
   return updateStore((s) => {
-    pushLaunch(s.runtime, {
-      at: new Date().toISOString(),
-      deepLink: np.deepLink,
-      showName: np.showName,
-      episodeLabel: `S${np.season}E${np.episode} · ${np.episodeName}`,
-      mock: launch.mock,
-      ok: launch.ok,
-      detail: launch.detail,
-    })
-    if (!launch.ok) s.runtime.lastError = launch.detail
+    s.runtime.lastError = "Starting stream…"
   })
 }

@@ -1,0 +1,230 @@
+#!/usr/bin/env bash
+# anime — Nightscreen TV launcher (fast path)
+#
+#   anime           Kick TV mode (mpv). Keeps the server warm via systemd.
+#   anime --setup   Open the control panel
+#   anime --stop    Stop playback / TV mode (server stays warm)
+#   anime --off     Stop playback AND shut down the background server
+#   anime --help
+set -euo pipefail
+
+SCRIPT_PATH="${BASH_SOURCE[0]}"
+while [[ -L "$SCRIPT_PATH" ]]; do
+  SCRIPT_DIR="$(cd "$(dirname "$SCRIPT_PATH")" && pwd)"
+  SCRIPT_PATH="$(readlink "$SCRIPT_PATH")"
+  [[ "$SCRIPT_PATH" != /* ]] && SCRIPT_PATH="$SCRIPT_DIR/$SCRIPT_PATH"
+done
+ROOT="$(cd "$(dirname "$SCRIPT_PATH")/.." && pwd)"
+PORT="${NIGHTSCREEN_PORT:-3847}"
+URL="http://127.0.0.1:${PORT}"
+SERVICE="nightscreen.service"
+UNIT_SRC="${ROOT}/scripts/nightscreen.service"
+UNIT_DST="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/${SERVICE}"
+
+usage() {
+  cat <<EOF
+Usage: anime [option]
+
+  (default)     Start TV mode now (server stays warm in background)
+  --setup       Open the control panel at ${URL}
+  --stop        Stop playback / TV mode (server stays warm)
+  --off         Stop playback and shut down the background server
+  --status      Server / TV status
+  --warm        Ensure the background server is running (no TV start)
+  -h, --help    Show this help
+EOF
+}
+
+server_up() {
+  curl -fsS --max-time 0.4 "${URL}/api/status" >/dev/null 2>&1
+}
+
+ensure_unit_installed() {
+  mkdir -p "$(dirname "$UNIT_DST")"
+  if [[ ! -f "$UNIT_DST" ]] || ! cmp -s "$UNIT_SRC" "$UNIT_DST" 2>/dev/null; then
+    cp "$UNIT_SRC" "$UNIT_DST"
+    systemctl --user daemon-reload 2>/dev/null || true
+  fi
+}
+
+# Keep Next warm so `anime` is just an API call.
+warm_server() {
+  if server_up; then
+    return 0
+  fi
+
+  if command -v systemctl >/dev/null 2>&1 && [[ -d "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/systemd" ]]; then
+    ensure_unit_installed
+    systemctl --user enable --now "$SERVICE" >/dev/null 2>&1 || \
+      systemctl --user start "$SERVICE" >/dev/null 2>&1 || true
+  fi
+
+  # Fallback: nohup if systemd user isn't available / failed
+  if ! server_up; then
+    local log_dir="${XDG_STATE_HOME:-$HOME/.local/state}/nightscreen"
+    mkdir -p "$log_dir"
+    (
+      cd "$ROOT"
+      if [[ -x "$HOME/.local/share/fnm/fnm" ]]; then
+        eval "$("$HOME/.local/share/fnm/fnm" env)"
+      fi
+      if [[ -d .next/server ]]; then
+        nohup npm run start >>"$log_dir/server.log" 2>&1 &
+      else
+        nohup npm run dev >>"$log_dir/server.log" 2>&1 &
+      fi
+    )
+  fi
+
+  local i
+  for i in $(seq 1 40); do
+    server_up && return 0
+    sleep 0.15
+  done
+  echo "anime: server didn't come up — try: systemctl --user status ${SERVICE}" >&2
+  exit 1
+}
+
+open_browser() {
+  if command -v xdg-open >/dev/null 2>&1; then
+    if [[ -S "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/systemd/private" ]]; then
+      systemd-run --user --collect --quiet \
+        --setenv=DISPLAY="${DISPLAY:-:0}" \
+        --setenv=WAYLAND_DISPLAY="${WAYLAND_DISPLAY:-wayland-1}" \
+        --setenv=XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}" \
+        xdg-open "$URL" >/dev/null 2>&1 || xdg-open "$URL" >/dev/null 2>&1 || true
+    else
+      xdg-open "$URL" >/dev/null 2>&1 || true
+    fi
+  fi
+}
+
+tv_start() {
+  local body
+  # start returns as soon as an episode is queued (stream resolves in background)
+  body="$(curl -fsS --max-time 20 -X POST "${URL}/api/tv" \
+    -H 'Content-Type: application/json' \
+    -d '{"action":"start"}')"
+
+  if command -v jq >/dev/null 2>&1; then
+    local err name season episode
+    err="$(echo "$body" | jq -r '.runtime.lastError // empty')"
+    name="$(echo "$body" | jq -r '.runtime.nowPlaying.showName // empty')"
+    season="$(echo "$body" | jq -r '.runtime.nowPlaying.season // empty')"
+    episode="$(echo "$body" | jq -r '.runtime.nowPlaying.episode // empty')"
+    if [[ "$err" == "Starting stream…" || "$err" == "Starting stream..." ]]; then
+      err=""
+    fi
+    if [[ -n "$err" && -z "$name" ]]; then
+      echo "anime: $err" >&2
+      exit 1
+    fi
+    if [[ -n "$name" ]]; then
+      echo "anime: ${name} S${season}E${episode} — mpv starting (subs on)"
+    else
+      echo "anime: TV mode started"
+    fi
+  else
+    echo "anime: TV mode started"
+  fi
+}
+
+kill_mpv() {
+  pkill -x mpv >/dev/null 2>&1 || true
+}
+
+tv_stop() {
+  if server_up; then
+    curl -fsS --max-time 5 -X POST "${URL}/api/tv" \
+      -H 'Content-Type: application/json' \
+      -d '{"action":"stop"}' >/dev/null 2>&1 || true
+  fi
+  kill_mpv
+  echo "anime: playback stopped (server still warm — use anime --off to shut it down)"
+}
+
+# Fully power down: TV + mpv + systemd unit (+ any stray next on our port).
+server_off() {
+  if server_up; then
+    curl -fsS --max-time 5 -X POST "${URL}/api/tv" \
+      -H 'Content-Type: application/json' \
+      -d '{"action":"stop"}' >/dev/null 2>&1 || true
+  fi
+  kill_mpv
+
+  if command -v systemctl >/dev/null 2>&1; then
+    systemctl --user stop "$SERVICE" >/dev/null 2>&1 || true
+    systemctl --user disable "$SERVICE" >/dev/null 2>&1 || true
+  fi
+
+  # Fallback: anything still bound to our port / project next process.
+  if command -v fuser >/dev/null 2>&1; then
+    fuser -k "${PORT}/tcp" >/dev/null 2>&1 || true
+  fi
+  pkill -f "${ROOT}/node_modules/.bin/next" >/dev/null 2>&1 || true
+  pkill -f "next dev --hostname 0.0.0.0 --port ${PORT}" >/dev/null 2>&1 || true
+  pkill -f "next start --hostname 0.0.0.0 --port ${PORT}" >/dev/null 2>&1 || true
+
+  local i
+  for i in $(seq 1 20); do
+    server_up || break
+    sleep 0.15
+  done
+
+  if server_up; then
+    echo "anime: server still answering on :${PORT} — try: systemctl --user stop ${SERVICE}" >&2
+    exit 1
+  fi
+  echo "anime: off (server down)"
+}
+
+status() {
+  if server_up; then
+    echo "server: up (${URL})"
+    systemctl --user is-active "$SERVICE" >/dev/null 2>&1 && echo "service: active" || echo "service: (not via systemd)"
+    if command -v jq >/dev/null 2>&1; then
+      curl -fsS --max-time 2 "${URL}/api/status" | jq -r '
+        "tv: " + (if .runtime.running then "on" else "off" end),
+        (if .runtime.nowPlaying
+          then "now: \(.runtime.nowPlaying.showName) S\(.runtime.nowPlaying.season)E\(.runtime.nowPlaying.episode)"
+          else "now: —" end)
+      '
+    fi
+  else
+    echo "server: down"
+    systemctl --user is-active "$SERVICE" >/dev/null 2>&1 && echo "service: active (but not answering)" || echo "service: inactive"
+  fi
+}
+
+case "${1:-}" in
+  "" )
+    warm_server
+    tv_start
+    ;;
+  --setup | setup )
+    warm_server
+    echo "anime: ${URL}"
+    open_browser
+    ;;
+  --stop | stop )
+    tv_stop
+    ;;
+  --off | off | --shutdown | shutdown )
+    server_off
+    ;;
+  --status | status )
+    status
+    ;;
+  --warm | warm )
+    warm_server
+    echo "anime: server warm at ${URL}"
+    ;;
+  -h | --help | help )
+    usage
+    ;;
+  * )
+    echo "anime: unknown option: $1" >&2
+    usage >&2
+    exit 1
+    ;;
+esac

@@ -1,0 +1,19 @@
+[Unit]
+Description=Nightscreen anime TV control server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/code/stremio-anime-tv
+Environment=PORT=3847
+# Prefer fnm node when available. Use `next dev` locally so the control panel
+# hot-reloads; production start only when a build exists and NIGHTSCREEN_PROD=1.
+ExecStartPre=/bin/bash -lc 'test -d node_modules || npm install'
+ExecStart=/bin/bash -lc 'if [ -x "$HOME/.local/share/fnm/fnm" ]; then eval "$("$HOME/.local/share/fnm/fnm" env)"; fi; if [ "${NIGHTSCREEN_PROD:-0}" = "1" ] && [ -d .next/server ]; then export NODE_ENV=production; exec npm run start; else unset NODE_ENV; exec npm run dev; fi'
+Restart=on-failure
+RestartSec=2
+Nice=5
+
+[Install]
+WantedBy=default.target

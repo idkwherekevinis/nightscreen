@@ -3,7 +3,7 @@ import { advance, replayCurrent, startTv, stopTv } from "@/lib/orchestrator"
 export const runtime = "nodejs"
 export const dynamic = "force-dynamic"
 
-type Action = "start" | "stop" | "next" | "skip-show" | "replay"
+type Action = "start" | "stop" | "next" | "skip-show" | "replay" | "ended"
 
 export async function POST(request: Request) {
   const body = (await request.json().catch(() => ({}))) as { action?: Action }
@@ -19,6 +19,9 @@ export async function POST(request: Request) {
         return Response.json(await advance("next"))
       case "skip-show":
         return Response.json(await advance("skip-show"))
+      case "ended":
+        // mpv finished cleanly — hop using warm show prefetch when available
+        return Response.json(await advance("ended"))
       case "replay":
         return Response.json(await replayCurrent())
       default:

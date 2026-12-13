@@ -1,3 +1,4 @@
+import { clearEpisodeCache } from "@/lib/orchestrator"
 import { readStore, updateStore } from "@/lib/store"
 import type { PlaybackPolicy } from "@/lib/types"
 
@@ -12,6 +13,7 @@ export async function GET() {
 export async function PUT(request: Request) {
   const body = (await request.json()) as Partial<PlaybackPolicy>
   const store = await updateStore((s) => {
+    const prevSkip = s.policy.skipSpecials
     s.policy = {
       ...s.policy,
       ...body,
@@ -21,6 +23,9 @@ export async function PUT(request: Request) {
         0,
         30,
       ),
+    }
+    if (body.skipSpecials !== undefined && body.skipSpecials !== prevSkip) {
+      clearEpisodeCache()
     }
   })
   return Response.json({ policy: store.policy })

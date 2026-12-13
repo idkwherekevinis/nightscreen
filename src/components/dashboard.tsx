@@ -32,6 +32,17 @@ type SearchHit = {
   releaseInfo?: string
 }
 
+type TopAnimeHit = {
+  anilistId: number
+  imdbId: string
+  name: string
+  poster?: string
+  score?: number
+  popularity?: number
+  year?: number
+  format?: string
+}
+
 async function fetchStatus(): Promise<AppStore> {
   const res = await fetch("/api/status", { cache: "no-store" })
   if (!res.ok) throw new Error("Failed to load status")
@@ -44,11 +55,16 @@ export function Dashboard({ initial }: { initial: AppStore }) {
   const [results, setResults] = useState<SearchHit[]>([])
   const [searching, setSearching] = useState(false)
   const [searchError, setSearchError] = useState<string | null>(null)
+  const [topAnime, setTopAnime] = useState<TopAnimeHit[]>([])
+  const [topLoading, setTopLoading] = useState(true)
+  const [topError, setTopError] = useState<string | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
   const [pending, startTransition] = useTransition()
-  const [now, setNow] = useState(() => Date.now())
+  // null until mount — avoids SSR/client Date.now() hydration mismatch on "Next in"
+  const [now, setNow] = useState<number | null>(null)
 
   useEffect(() => {
+    setNow(Date.now())
     const id = setInterval(() => setNow(Date.now()), 1000)
     return () => clearInterval(id)
   }, [])
@@ -60,6 +76,32 @@ export function Dashboard({ initial }: { initial: AppStore }) {
         .catch(() => undefined)
     }, 4000)
     return () => clearInterval(id)
+  }, [])
+
+  useEffect(() => {
+    let cancelled = false
+    setTopLoading(true)
+    void fetch("/api/top-anime?limit=40")
+      .then(async (res) => {
+        const data = await res.json()
+        if (!res.ok) throw new Error(data.error || "Failed to load top anime")
+        if (!cancelled) {
+          setTopAnime(data.results ?? [])
+          setTopError(null)
+        }
+      })
+      .catch((err: Error) => {
+        if (!cancelled) {
+          setTopAnime([])
+          setTopError(err.message)
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setTopLoading(false)
+      })
+    return () => {
+      cancelled = true
+    }
   }, [])
 
   useEffect(() => {
@@ -145,6 +187,8 @@ export function Dashboard({ initial }: { initial: AppStore }) {
   }
 
   async function savePolicy(patch: Partial<PlaybackPolicy>) {
+    // Optimistic UI so toggles feel instant / don't look stuck.
+    setStore((prev) => ({ ...prev, policy: { ...prev.policy, ...patch } }))
     const res = await fetch("/api/policy", {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
@@ -156,8 +200,9 @@ export function Dashboard({ initial }: { initial: AppStore }) {
   }
 
   const np = store.runtime.nowPlaying
-  const remainingMs = np ? Math.max(0, new Date(np.advanceAt).getTime() - now) : 0
-  const remainingLabel = formatDuration(remainingMs)
+  const remainingMs =
+    np && now != null ? Math.max(0, new Date(np.advanceAt).getTime() - now) : null
+  const remainingLabel = remainingMs == null ? "—" : formatDuration(remainingMs)
   const onAir = store.runtime.running
 
   return (
@@ -199,6 +244,7 @@ export function Dashboard({ initial }: { initial: AppStore }) {
                       className="object-cover"
                       sizes="160px"
                       unoptimized
+                      priority
                     />
                   ) : (
                     <div className="flex h-full items-center justify-center text-xs text-[var(--ns-muted)]">
@@ -315,7 +361,7 @@ export function Dashboard({ initial }: { initial: AppStore }) {
             </div>
 
             <div className="space-y-2">
-              <Label htmlFor="search">Add from Cinemeta / IMDb</Label>
+              <Label htmlFor="search">Search Cinemeta / IMDb</Label>
               <Input
                 id="search"
                 value={query}
@@ -350,6 +396,62 @@ export function Dashboard({ initial }: { initial: AppStore }) {
                                 · {hit.releaseInfo}
                               </span>
                             ) : null}
+                          </span>
+                          <span className="text-xs text-[var(--ns-mint)]">
+                            {already ? "Added" : "Add"}
+                          </span>
+                        </button>
+                      </li>
+                    )
+                  })}
+                </ul>
+              )}
+            </div>
+
+            <div className="space-y-2">
+              <div className="flex items-baseline justify-between gap-3">
+                <Label>Top anime worldwide</Label>
+                <span className="text-xs text-[var(--ns-muted)]">AniList · popular</span>
+              </div>
+              {topLoading && (
+                <p className="text-xs text-[var(--ns-muted)]">Loading rankings…</p>
+              )}
+              {topError && (
+                <p className="text-xs text-[var(--ns-warn)]">{topError}</p>
+              )}
+              {!topLoading && topAnime.length > 0 && (
+                <ul className="ns-results max-h-72 overflow-auto">
+                  {topAnime.map((hit, idx) => {
+                    const already = store.shows.some((s) => s.imdbId === hit.imdbId)
+                    return (
+                      <li key={hit.anilistId}>
+                        <button
+                          type="button"
+                          disabled={already || pending}
+                          onClick={() => void addShow(hit.imdbId)}
+                          className="ns-result-row"
+                        >
+                          <span className="w-6 shrink-0 text-xs text-[var(--ns-muted)]">
+                            {idx + 1}
+                          </span>
+                          {hit.poster ? (
+                            <span className="relative size-9 shrink-0 overflow-hidden rounded-sm bg-[var(--ns-panel-2)]">
+                              <Image
+                                src={hit.poster}
+                                alt=""
+                                fill
+                                className="object-cover"
+                                sizes="36px"
+                                unoptimized
+                              />
+                            </span>
+                          ) : null}
+                          <span className="min-w-0 flex-1 truncate text-left">
+                            {hit.name}
+                            <span className="text-[var(--ns-muted)]">
+                              {hit.year ? ` · ${hit.year}` : ""}
+                              {hit.score != null ? ` · ${hit.score}` : ""}
+                            </span>
                           </span>
                           <span className="text-xs text-[var(--ns-mint)]">
                             {already ? "Added" : "Add"}
@@ -482,26 +584,39 @@ export function Dashboard({ initial }: { initial: AppStore }) {
             </div>
 
             <ToggleRow
+              id="skip-specials"
               label="Skip specials (season 0)"
               checked={store.policy.skipSpecials}
-              onChange={(skipSpecials) => void savePolicy({ skipSpecials })}
+              onChange={(skipSpecials) => {
+                void savePolicy({ skipSpecials }).catch((err: Error) =>
+                  setActionError(err.message),
+                )
+              }}
             />
             <ToggleRow
+              id="stay-awake"
               label="Keep laptop awake"
               checked={store.policy.stayAwake}
-              onChange={(stayAwake) => void savePolicy({ stayAwake })}
+              onChange={(stayAwake) => {
+                void savePolicy({ stayAwake }).catch((err: Error) =>
+                  setActionError(err.message),
+                )
+              }}
             />
+            <p className="text-sm text-[var(--ns-muted)]">
+              Next show is prefetched while you watch so hops stay quick. CLI:{" "}
+              <span className="font-mono text-[var(--ns-ink)]">anime</span> /{" "}
+              <span className="font-mono text-[var(--ns-ink)]">anime --setup</span>.
+            </p>
             <ToggleRow
-              label="Auto-press Enter for first stream"
-              checked={store.policy.autoConfirmStream}
-              onChange={(autoConfirmStream) =>
-                void savePolicy({ autoConfirmStream })
-              }
-            />
-            <ToggleRow
+              id="mock-launch"
               label="Mock launches (no Stremio)"
               checked={store.policy.mockLaunch}
-              onChange={(mockLaunch) => void savePolicy({ mockLaunch })}
+              onChange={(mockLaunch) => {
+                void savePolicy({ mockLaunch }).catch((err: Error) =>
+                  setActionError(err.message),
+                )
+              }}
             />
           </div>
 
@@ -559,20 +674,34 @@ function PolicyField(props: {
 }
 
 function ToggleRow(props: {
+  id: string
   label: string
   checked: boolean
   onChange: (value: boolean) => void
 }) {
   return (
-    <div className="flex items-center justify-between gap-4">
-      <Label className="text-[var(--ns-ink)]">{props.label}</Label>
-      <Switch
-        checked={props.checked}
-        onCheckedChange={(v) => {
-          void Promise.resolve(props.onChange(v)).catch(() => undefined)
-        }}
-      />
-    </div>
+    <button
+      type="button"
+      id={props.id}
+      role="switch"
+      aria-checked={props.checked}
+      className="flex w-full items-center justify-between gap-4 rounded-md py-1.5 text-left transition-colors hover:bg-white/5"
+      onClick={() => props.onChange(!props.checked)}
+    >
+      <span className="text-sm font-medium text-[var(--ns-ink)]">{props.label}</span>
+      <span
+        aria-hidden
+        className={`relative inline-flex h-[18px] w-8 shrink-0 items-center rounded-full transition-colors ${
+          props.checked ? "bg-[var(--ns-mint)]" : "bg-white/20"
+        }`}
+      >
+        <span
+          className={`block size-3.5 rounded-full bg-[#062016] transition-transform ${
+            props.checked ? "translate-x-[16px]" : "translate-x-[2px]"
+          }`}
+        />
+      </span>
+    </button>
   )
 }
 
