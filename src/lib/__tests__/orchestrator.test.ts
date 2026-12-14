@@ -21,8 +21,13 @@ vi.mock("@/lib/stremio", () => ({
   buildEpisodeDeepLink: (id: string, s: number, e: number) => `stremio:///${id}/${s}/${e}`,
   setStayAwake: async () => undefined,
 }))
+// Set metaGate to a promise to hold episode loading until the test resolves it.
+let metaGate: Promise<void> | null = null
 vi.mock("@/lib/cinemeta", () => ({
-  getSeriesMeta: async (imdbId: string) => ({ id: imdbId, name: imdbId }),
+  getSeriesMeta: async (imdbId: string) => {
+    if (metaGate) await metaGate
+    return { id: imdbId, name: imdbId }
+  },
   episodesFromMeta: (meta: { id: string }) =>
     [1, 2, 3].map((n) => ({ id: `${meta.id}:1:${n}`, season: 1, episode: n, name: `Ep ${n}` })),
 }))
@@ -34,26 +39,29 @@ type Pending = {
 }
 const pending: Pending[] = []
 const launched: string[] = []
+let playerRunning = false
 
 vi.mock("@/lib/player", () => ({
   streamKey: (id: string, s: number, e: number) => `${id}:${s}:${e}`,
   prepareTopStream: async () => null,
+  isPlayerRunning: async () => playerRunning,
   playTopStream: async (
     imdbId: string,
     season: number,
     episode: number,
-    opts?: { shouldLaunch?: () => boolean | Promise<boolean> },
+    opts?: { mock?: boolean; shouldLaunch?: () => boolean | Promise<boolean> },
   ) => {
     const key = `${imdbId}:${season}:${episode}`
     const ok = await new Promise<boolean>((resolve) => {
       pending.push({ key, release: (value = true) => resolve(value) })
     })
-    if (!ok) return { ok: false, mock: false, detail: "No playable streams" }
+    const mock = !!opts?.mock
+    if (!ok) return { ok: false, mock, detail: "No playable streams" }
     if (opts?.shouldLaunch && !(await opts.shouldLaunch())) {
-      return { ok: false, mock: false, cancelled: true, detail: "Cancelled" }
+      return { ok: false, mock, cancelled: true, detail: "Cancelled" }
     }
     launched.push(key)
-    return { ok: true, mock: false, detail: `Playing ${key}` }
+    return { ok: true, mock, detail: `Playing ${key}` }
   },
 }))
 
@@ -73,6 +81,9 @@ async function waitForPending(count: number) {
 
 beforeEach(() => {
   vi.useFakeTimers()
+  metaGate = null
+  playerRunning = false
+  orch.clearEpisodeCache()
   pending.length = 0
   launched.length = 0
   memStore = structuredClone({
@@ -192,5 +203,85 @@ describe("a failure while TV mode is on", () => {
     await waitForPending(2)
 
     expect(memStore.runtime.running).toBe(true)
+  })
+})
+
+describe("Stop while episodes are still loading", () => {
+  it("doesn't start anything or turn TV mode back on", async () => {
+    let open!: () => void
+    metaGate = new Promise((resolve) => (open = resolve))
+    const starting = orch.startTv()
+    await flush()
+
+    await orch.stopTv()
+    open()
+    await starting
+    await flush()
+
+    expect(memStore.runtime.running).toBe(false)
+    expect(pending.length).toBe(0)
+  })
+})
+
+describe("changes made while TV mode picks an episode", () => {
+  it("keeps shelf and settings edits", async () => {
+    let open!: () => void
+    metaGate = new Promise((resolve) => (open = resolve))
+    const starting = orch.startTv()
+    await flush()
+
+    // The user edits the shelf and a setting while episodes load.
+    memStore.shows.push({ ...memStore.shows[0]!, id: "b", imdbId: "tt2", name: "Show B" })
+    memStore.policy.bingeCount = 7
+
+    open()
+    await starting
+    await waitForPending(1)
+
+    expect(memStore.shows.map((s) => s.id)).toEqual(["a", "b"])
+    expect(memStore.policy.bingeCount).toBe(7)
+    expect(memStore.runtime.running).toBe(true)
+  })
+})
+
+describe("fallback timer", () => {
+  it("waits while mpv is still open, then moves on once it closes", async () => {
+    await orch.startTv()
+    await waitForPending(1)
+    pending[0]!.release(true)
+    await flush()
+    playerRunning = true // e.g. paused, or the stream took a while to start
+
+    await vi.advanceTimersByTimeAsync(40 * 60_000) // well past the 24 min runtime
+    await flush()
+    expect(pending.length).toBe(1)
+
+    playerRunning = false // mpv closed but its "ended" call never arrived
+    await vi.advanceTimersByTimeAsync(61_000)
+    await waitForPending(2)
+  })
+
+  it("counts the runtime from when mpv actually starts", async () => {
+    await orch.startTv()
+    await waitForPending(1)
+    await vi.advanceTimersByTimeAsync(3 * 60_000) // slow stream resolution
+    const releasedAt = Date.now()
+    pending[0]!.release(true)
+    await flush()
+
+    const advanceAt = new Date(memStore.runtime.nowPlaying!.advanceAt).getTime()
+    expect(advanceAt - releasedAt).toBeGreaterThanOrEqual(24 * 60_000)
+  })
+
+  it("still advances in mock mode without waiting for mpv", async () => {
+    memStore.policy.mockLaunch = true
+    playerRunning = true
+    await orch.startTv()
+    await waitForPending(1)
+    pending[0]!.release(true)
+    await flush()
+
+    await vi.advanceTimersByTimeAsync(25 * 60_000)
+    await waitForPending(2)
   })
 })

@@ -166,6 +166,8 @@ export async function resolvePlayableUrl(stream: AddonStream): Promise<string> {
   const createRes = await fetch(`${SERVER}/${infoHash}/create`, {
     method: "GET",
     cache: "no-store",
+    // A stuck create would otherwise leave TV mode waiting forever.
+    signal: AbortSignal.timeout(45_000),
   })
   if (!createRes.ok) {
     const body = await createRes.text().catch(() => "")

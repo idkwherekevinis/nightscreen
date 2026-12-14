@@ -156,6 +156,16 @@ async function ensureStreamingServer(): Promise<void> {
   throw new Error("Timed out waiting for Stremio streaming server on :11470")
 }
 
+/** True while an mpv started by Nightscreen (or anyone) is still open. */
+export async function isPlayerRunning(): Promise<boolean> {
+  try {
+    await execFile("pgrep", ["-x", "mpv"])
+    return true
+  } catch {
+    return false
+  }
+}
+
 async function stopPreviousPlayer(): Promise<void> {
   try {
     await execFile("pkill", ["-x", "mpv"])

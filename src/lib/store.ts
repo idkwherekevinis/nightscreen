@@ -11,7 +11,25 @@ const DATA_DIR = path.join(process.cwd(), "data")
 const STORE_PATH = path.join(DATA_DIR, "store.json")
 const DEFAULT_SHELF_PATH = path.join(DATA_DIR, "default-shelf.json")
 
-let writeChain: Promise<void> = Promise.resolve()
+/**
+ * One queue for every write and read-modify-write, so two API calls or a timer
+ * and an API call can't overwrite each other's changes. A failed step never
+ * blocks the steps queued after it.
+ */
+let queue: Promise<unknown> = Promise.resolve()
+
+function enqueue<T>(task: () => Promise<T>): Promise<T> {
+  const run = queue.then(task, task)
+  queue = run.catch(() => undefined)
+  return run
+}
+
+async function writeFileAtomic(store: AppStore): Promise<void> {
+  await fs.mkdir(DATA_DIR, { recursive: true })
+  const tmp = `${STORE_PATH}.tmp`
+  await fs.writeFile(tmp, JSON.stringify(store, null, 2), "utf8")
+  await fs.rename(tmp, STORE_PATH)
+}
 
 function withDefaults(raw: Partial<AppStore> | null | undefined): AppStore {
   const policy: PlaybackPolicy = {
@@ -46,6 +64,10 @@ async function readShelfDefaults(): Promise<Partial<AppStore>> {
 }
 
 export async function readStore(): Promise<AppStore> {
+  return readStoreUnlocked()
+}
+
+async function readStoreUnlocked(): Promise<AppStore> {
   try {
     const text = await fs.readFile(STORE_PATH, "utf8")
     return withDefaults(JSON.parse(text) as Partial<AppStore>)
@@ -58,7 +80,7 @@ export async function readStore(): Promise<AppStore> {
         shows: seeded.shows ?? [],
         policy: seeded.policy,
       })
-      await writeStore(store)
+      await writeFileAtomic(store)
       return store
     }
     throw err
@@ -66,20 +88,16 @@ export async function readStore(): Promise<AppStore> {
 }
 
 export async function writeStore(store: AppStore): Promise<void> {
-  writeChain = writeChain.then(async () => {
-    await fs.mkdir(DATA_DIR, { recursive: true })
-    const tmp = `${STORE_PATH}.tmp`
-    await fs.writeFile(tmp, JSON.stringify(store, null, 2), "utf8")
-    await fs.rename(tmp, STORE_PATH)
-  })
-  await writeChain
+  await enqueue(() => writeFileAtomic(store))
 }
 
 export async function updateStore(
   mutator: (store: AppStore) => AppStore | void,
 ): Promise<AppStore> {
-  const current = await readStore()
-  const next = mutator(current) ?? current
-  await writeStore(next)
-  return next
+  return enqueue(async () => {
+    const current = await readStoreUnlocked()
+    const next = mutator(current) ?? current
+    await writeFileAtomic(next)
+    return next
+  })
 }
