@@ -4,6 +4,7 @@ import { execFile as execFileCb } from "child_process"
 import fs from "fs"
 import os from "os"
 import path from "path"
+import { accessPin, internalToken } from "@/lib/access"
 import { logEvent } from "@/lib/log"
 import { mpvSocketPath } from "@/lib/mpv-ipc"
 import {
@@ -245,6 +246,8 @@ function launchMpv(
   mpvArgs.push("--", playUrl)
 
   if (opts?.notifyOnExit && fs.existsSync(MPV_WRAPPER)) {
+    // The wrapper reads this token to report the end of an episode when a PIN is set.
+    if (accessPin()) internalToken()
     runUser("bash", [MPV_WRAPPER, ...mpvArgs])
   } else {
     runUser("mpv", mpvArgs)
