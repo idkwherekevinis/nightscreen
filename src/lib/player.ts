@@ -31,6 +31,7 @@ import {
   streamLabel,
 } from "@/lib/streams"
 import type { MediaKind, SkipIntroMode, SkipRange } from "@/lib/types"
+import { forgetEngines, pinPlaying } from "@/lib/stream-engines"
 
 const DIALOGUE_SUB_SCRIPT = scriptPath("mpv-prefer-dialogue-subs.lua")
 
@@ -217,7 +218,36 @@ function runUser(command: string, args: string[], opts: RunOptions = {}): ChildP
   return child
 }
 
-async function ensureStreamingServer(): Promise<void> {
+/**
+ * Heap for the streaming server when Nightscreen starts it:
+ * NIGHTSCREEN_STREAM_SERVER_HEAP_MB, or half this computer's memory, between
+ * 2 and 4 GB. Any NODE_OPTIONS already set are kept.
+ */
+export function streamServerNodeOptions(
+  env: Record<string, string | undefined> = process.env,
+  totalBytes: number = os.totalmem(),
+): string {
+  const asked = Number.parseInt(env.NIGHTSCREEN_STREAM_SERVER_HEAP_MB ?? "", 10)
+  const half = Math.floor(totalBytes / 2 / 1024 / 1024)
+  const mb = Number.isFinite(asked) && asked >= 256 ? Math.min(asked, 65536) : Math.max(2048, Math.min(4096, half))
+  const existing = (env.NODE_OPTIONS ?? "").replace(/--max-old-space-size=\S+/g, "").trim()
+  return [existing, `--max-old-space-size=${mb}`].filter(Boolean).join(" ")
+}
+
+/** Whether Stremio's streaming server answers right now. */
+export async function streamServerUp(timeoutMs = 1500): Promise<boolean> {
+  try {
+    const res = await fetch(`${STREAM_SERVER}/stats.json`, {
+      cache: "no-store",
+      signal: AbortSignal.timeout(timeoutMs),
+    })
+    return res.ok
+  } catch {
+    return false
+  }
+}
+
+export async function ensureStreamingServer(): Promise<void> {
   try {
     const res = await fetch(`${STREAM_SERVER}/stats.json`, {
       cache: "no-store",
@@ -232,13 +262,18 @@ async function ensureStreamingServer(): Promise<void> {
   const macApp = osName === "mac" ? macStremioApp() : null
   const stremio = findExecutable("stremio")
   const node = osName === "linux" ? findExecutable("node") : null
+  // The server is a Node program that keeps torrents in memory; Node's default
+  // heap limit (about 2 GB on the Node Stremio ships) is what it crashes into.
+  const extraEnv = { NODE_OPTIONS: streamServerNodeOptions() }
+  // Whatever the old server had loaded is gone with it.
+  forgetEngines()
   if (macApp) {
     // -g opens Stremio without bringing it to the front.
     runUser("open", ["-g", "-a", macApp])
   } else if (stremio) {
-    runUser(stremio, [])
+    runUser(stremio, [], { extraEnv })
   } else if (node && fs.existsSync("/opt/stremio/server.js")) {
-    runUser(node, ["/opt/stremio/server.js"])
+    runUser(node, ["/opt/stremio/server.js"], { extraEnv })
   } else {
     throw new Error("Stremio streaming server is not running and could not be started")
   }
@@ -443,6 +478,7 @@ function launchMpv(
     extraArgs?: string[]
   },
 ): void {
+  pinPlaying(STREAM_SERVER, playUrl)
   const mpvArgs = [
     "--fullscreen",
     "--force-window=yes",

@@ -160,6 +160,7 @@ Copy `.env.example` to `.env.local` and adjust:
 | `NIGHTSCREEN_STREAM_ADDONS` | — | Comma-separated Stremio addon base URLs to ask for streams, tried first |
 | `NIGHTSCREEN_TORRENTIO_URL` | built-in | Replaces the first built-in addon URL |
 | `NIGHTSCREEN_STREAM_SERVER` | `http://127.0.0.1:11470` | Stremio streaming server |
+| `NIGHTSCREEN_STREAM_SERVER_HEAP_MB` | half your memory, 2048–4096 | Memory limit for Stremio's streaming server when Nightscreen starts it |
 | `NIGHTSCREEN_PORT` | `3847` | Port the `anime` command and the mpv wrapper talk to |
 | `NIGHTSCREEN_MPV_SOCKET` | `$XDG_RUNTIME_DIR/nightscreen-mpv.sock` (Windows: `\\.\pipe\nightscreen-mpv`) | mpv IPC socket used by the remote |
 | `NIGHTSCREEN_MPV` | found on PATH | Full path to the mpv program, when it isn't found by itself |
@@ -198,6 +199,7 @@ The panel's Setup card (and `GET /api/health`) checks most of this for you and s
 | mpv not found | Linux: install it with your package manager (`sudo apt install mpv`). macOS: `brew install mpv`. Windows: `scoop install mpv` or a build from [mpv.io](https://mpv.io/installation/). If it's installed somewhere unusual, set `NIGHTSCREEN_MPV` to the program's full path. The macOS app also looks in `/opt/homebrew/bin` and `/usr/local/bin`. |
 | A file in my folder isn't found | Check the folder row's counts, then the name: the show's folder or file name should be the show's name on the shelf (or the part before a colon), followed by an episode number as in [Play your own files](#play-your-own-files). Press **Rescan** after renaming. |
 | Stremio streaming server doesn't answer | Only needed for addons. Nightscreen needs Stremio's server on `http://127.0.0.1:11470`. Open the Stremio desktop app once and leave it running, then check that the address opens in a browser. If your server runs elsewhere, set `NIGHTSCREEN_STREAM_SERVER`. |
+| Stremio's streaming server crashes after a while ("heap out of memory") | Nightscreen now removes old torrents from the server as it goes (it keeps the episode on now and the next couple), frees them all on Stop, and starts the server with more memory when it starts it itself (`NIGHTSCREEN_STREAM_SERVER_HEAP_MB`). If the server still dies mid-episode, Nightscreen starts it again and picks the episode up about where it was, twice at most. A server the Stremio app started keeps the app's own limit, so quit Stremio and let Nightscreen start it if crashes continue. |
 | No tray icon on GNOME | Install and turn on the AppIndicator extension (Ubuntu has it already). Without a tray, closing the window quits Nightscreen. |
 | The AppImage won't open on Ubuntu 24.04 | It needs FUSE 2: `sudo apt install libfuse2t64`. Or install the `.deb` instead. |
 | Windows or macOS won't open the app the first time | The builds aren't signed. See the SmartScreen and Gatekeeper steps under [Desktop app](#desktop-app). |
