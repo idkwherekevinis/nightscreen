@@ -1,11 +1,26 @@
 import { NextResponse, type NextRequest } from "next/server"
 import { ACCESS_COOKIE, TOKEN_HEADER, hasAccess } from "@/lib/access"
+import { isAllowedHost } from "@/lib/lan"
+
+/** Reachable without the PIN: the PIN page itself and the files it needs. */
+const PUBLIC_PATH =
+  /^\/(?:unlock(?:\/|$)|api\/unlock(?:\/|$)|_next\/static\/|_next\/image(?:\/|$)|favicon\.ico$|icon-[0-9]+\.png$|manifest\.webmanifest$)/
 
 /**
- * With NIGHTSCREEN_PIN set, every page and API needs the PIN cookie (or the
- * internal token the mpv wrapper sends). Without it, nothing changes.
+ * Every request must name a host this machine answers to (stops DNS
+ * rebinding, see lib/lan.ts). With NIGHTSCREEN_PIN set, every page and API
+ * also needs the PIN cookie (or the internal token the mpv wrapper and the
+ * desktop app send). Without a PIN, a known host is all it takes.
  */
 export function proxy(request: NextRequest) {
+  if (!isAllowedHost(request.headers.get("host"))) {
+    return new NextResponse(
+      "Nightscreen doesn't answer to this host name. Add it to NIGHTSCREEN_ALLOWED_HOSTS if you trust it.\n",
+      { status: 421, headers: { "Content-Type": "text/plain; charset=utf-8" } },
+    )
+  }
+  if (PUBLIC_PATH.test(request.nextUrl.pathname)) return NextResponse.next()
+
   const ok = hasAccess({
     cookie: request.cookies.get(ACCESS_COOKIE)?.value,
     token: request.headers.get(TOKEN_HEADER),
@@ -22,7 +37,7 @@ export function proxy(request: NextRequest) {
 }
 
 export const config = {
-  matcher: [
-    "/((?!unlock|api/unlock|_next/static|_next/image|favicon\\.ico|icon-[0-9]+\\.png|manifest\\.webmanifest).*)",
-  ],
+  // Everything, static files included: the host check has to cover every
+  // route, and the PIN exemptions live in PUBLIC_PATH above.
+  matcher: ["/(.*)"],
 }

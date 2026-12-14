@@ -1,0 +1,114 @@
+import fs from "fs"
+import os from "os"
+import path from "path"
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+
+// The PIN test makes an internal token; keep it out of the checkout.
+const cwd = process.cwd()
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), "nightscreen-host-"))
+process.chdir(dir)
+afterAll(() => {
+  process.chdir(cwd)
+  fs.rmSync(dir, { recursive: true, force: true })
+})
+
+// A machine called "tv" with one LAN address and one IPv6 address.
+vi.mock("os", async (importOriginal) => {
+  const real = await importOriginal<typeof import("os")>()
+  const fake = {
+    ...real,
+    hostname: () => "tv",
+    networkInterfaces: () => ({
+      lo: [{ address: "127.0.0.1", family: "IPv4", internal: true }],
+      eth0: [
+        { address: "192.168.1.20", family: "IPv4", internal: false },
+        { address: "fe80::1234", family: "IPv6", internal: false },
+      ],
+    }),
+  }
+  return { ...fake, default: fake }
+})
+
+const { hostnameFromHeader, isAllowedHost, lanAddresses, resetHostCache } = await import("@/lib/lan")
+const { NextRequest } = await import("next/server")
+const { proxy, config } = await import("@/proxy")
+
+beforeEach(() => resetHostCache())
+afterEach(() => vi.unstubAllEnvs())
+
+describe("hostnameFromHeader", () => {
+  it("strips ports, brackets and a trailing dot", () => {
+    expect(hostnameFromHeader("TV.local:3847")).toBe("tv.local")
+    expect(hostnameFromHeader("[::1]:3847")).toBe("::1")
+    expect(hostnameFromHeader("::1")).toBe("::1")
+    expect(hostnameFromHeader("localhost.")).toBe("localhost")
+    expect(hostnameFromHeader("")).toBeNull()
+    expect(hostnameFromHeader(null)).toBeNull()
+  })
+})
+
+describe("isAllowedHost", () => {
+  it("accepts names this machine answers to", () => {
+    for (const host of [
+      "localhost:3847", "127.0.0.1:3847", "[::1]:3847", "192.168.1.20:3847",
+      "[fe80::1234]:3847", "tv:3847", "tv.local:3847", "TV.LOCAL",
+    ]) {
+      expect(isAllowedHost(host), host).toBe(true)
+    }
+    expect(lanAddresses()).toEqual(["192.168.1.20"])
+  })
+
+  it("refuses other names, such as a rebinding attacker's domain", () => {
+    for (const host of [
+      "evil.example:3847", "127.0.0.1.nip.io:3847", "192.168.1.21:3847", "tv.evil.example",
+      "localhost.evil.example", "", null,
+    ]) {
+      expect(isAllowedHost(host), String(host)).toBe(false)
+    }
+  })
+
+  it("accepts names from NIGHTSCREEN_ALLOWED_HOSTS", () => {
+    vi.stubEnv("NIGHTSCREEN_ALLOWED_HOSTS", " tv.tailnet.ts.net , https://nightscreen.example:8443/, *.home.arpa")
+    expect(isAllowedHost("tv.tailnet.ts.net")).toBe(true)
+    expect(isAllowedHost("nightscreen.example:443")).toBe(true)
+    expect(isAllowedHost("den.home.arpa:3847")).toBe(true)
+    expect(isAllowedHost("home.arpa.evil.example")).toBe(false)
+    expect(isAllowedHost("other.ts.net")).toBe(false)
+  })
+})
+
+describe("proxy", () => {
+  function req(path: string, headers: Record<string, string>) {
+    return new NextRequest(`http://${headers.host ?? "x"}${path}`, { headers })
+  }
+
+  it("covers pages, the API, the PIN page and static files", () => {
+    const pattern = new RegExp(`^${config.matcher[0]}$`)
+    for (const path of ["/", "/remote", "/api/status", "/api/unlock", "/unlock", "/_next/static/x.js"]) {
+      expect(pattern.test(path), path).toBe(true)
+    }
+  })
+
+  it("answers 421 to an unknown Host on every route, PIN or not", async () => {
+    for (const path of ["/", "/api/tv", "/unlock", "/api/unlock", "/_next/static/chunks/a.js"]) {
+      const res = proxy(req(path, { host: "evil.example:3847" }))
+      expect(res.status, path).toBe(421)
+      expect(res.headers.get("content-type")).toContain("text/plain")
+    }
+  })
+
+  it("lets a known host through when no PIN is set", () => {
+    vi.stubEnv("NIGHTSCREEN_PIN", "")
+    const res = proxy(req("/api/status", { host: "192.168.1.20:3847" }))
+    expect(res.status).toBe(200)
+    expect(res.headers.get("x-middleware-next")).toBe("1")
+  })
+
+  it("still asks for the PIN on a known host, except on the PIN page", () => {
+    vi.stubEnv("NIGHTSCREEN_PIN", "246810")
+    expect(proxy(req("/api/status", { host: "tv.local:3847" })).status).toBe(401)
+    expect(proxy(req("/remote", { host: "tv.local:3847" })).status).toBe(307)
+    expect(proxy(req("/unlock", { host: "tv.local:3847" })).headers.get("x-middleware-next")).toBe("1")
+    expect(proxy(req("/api/unlock", { host: "tv.local:3847" })).headers.get("x-middleware-next")).toBe("1")
+  })
+})

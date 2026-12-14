@@ -1,8 +1,16 @@
+import { createHash } from "crypto"
+import { lookup } from "dns/promises"
+import net from "net"
 import { readStore } from "@/lib/store"
 import type { AppStore, StreamSource } from "@/lib/types"
 
 const MAX_SOURCES = 20
 const MAX_URL_LENGTH = 600
+/** Manifests and stream lists are small; a bigger answer isn't an addon. */
+export const MAX_ADDON_JSON_BYTES = 1024 * 1024
+const MAX_REDIRECTS = 3
+/** One message for every failure, so the check can't be used to probe the network. */
+export const NOT_AN_ADDON = "That doesn't look like a Stremio addon"
 
 /**
  * The list Nightscreen has always used. It stays the default so an install
@@ -34,8 +42,24 @@ export function builtInSources(): StreamSource[] {
 export function envSourceUrls(): string[] {
   return (process.env.NIGHTSCREEN_STREAM_ADDONS || "")
     .split(",")
-    .map((s) => normalizeAddonUrl(s))
+    // Set by whoever runs the server, so a local http addon is fine here.
+    .map((s) => normalizeAddonUrl(s, { allowHttp: true }))
     .filter((s): s is string => s !== null)
+}
+
+/**
+ * Addons the machine's owner configured through the environment. They skip
+ * the public-address check: a self-hosted Torrentio on the LAN is a normal
+ * setup, and nobody on the network can change these.
+ */
+export function trustedAddonUrls(): Set<string> {
+  const torrentio = process.env.NIGHTSCREEN_TORRENTIO_URL?.replace(/\/$/, "")
+  return new Set([...envSourceUrls(), ...(torrentio ? [torrentio] : [])])
+}
+
+/** NIGHTSCREEN_ALLOW_LOCAL_ADDONS=1 lets the panel add http and LAN addons. */
+export function localAddonsAllowed(): boolean {
+  return process.env.NIGHTSCREEN_ALLOW_LOCAL_ADDONS === "1"
 }
 
 export function sourcesFor(store: Pick<AppStore, "sources">): {
@@ -58,7 +82,11 @@ export async function activeSourceUrls(): Promise<string[]> {
  * Accepts what people paste from Stremio: an addon page, a manifest link or a
  * stremio:// install link. Returns the base URL, or null when it isn't one.
  */
-export function normalizeAddonUrl(input: string): string | null {
+export function normalizeAddonUrl(
+  input: string,
+  options: { allowHttp?: boolean } = {},
+): string | null {
+  const allowHttp = options.allowHttp ?? localAddonsAllowed()
   let text = input.trim()
   if (!text || text.length > MAX_URL_LENGTH) return null
   if (/^stremio:\/\//i.test(text)) text = `https://${text.slice("stremio://".length)}`
@@ -68,7 +96,7 @@ export function normalizeAddonUrl(input: string): string | null {
   } catch {
     return null
   }
-  if (url.protocol !== "https:" && url.protocol !== "http:") return null
+  if (url.protocol !== "https:" && !(allowHttp && url.protocol === "http:")) return null
   if (url.username || url.password) return null
   url.hash = ""
   url.search = ""
@@ -78,15 +106,42 @@ export function normalizeAddonUrl(input: string): string | null {
   return `${url.origin}${pathname}`
 }
 
-/** Clean a list sent by the panel: valid URLs only, no duplicates, capped length. */
-export function sanitizeSources(raw: unknown): StreamSource[] | null {
+/** A short, stable id for a source, so the panel never needs its full URL. */
+export function sourceId(url: string): string {
+  return createHash("sha256").update(url).digest("hex").slice(0, 16)
+}
+
+/**
+ * Find the stored URL a panel row stands for. The panel only ever sees
+ * redacted URLs, so it sends back the row's id (or, from an older page, the
+ * redacted URL). A full URL is still accepted, for scripts and old panels.
+ */
+function resolveRowUrl(row: Record<string, unknown>, existing: StreamSource[]): string | null {
+  if (typeof row.id === "string") {
+    const match = existing.find((src) => sourceId(src.url) === row.id)
+    if (match) return match.url
+  }
+  if (typeof row.url !== "string") return null
+  if (row.url.includes(REDACTED)) {
+    const matches = existing.filter((src) => redactAddonUrl(src.url) === row.url)
+    return matches.length === 1 ? matches[0]!.url : null
+  }
+  const exact = existing.find((src) => src.url === row.url)
+  return exact ? exact.url : normalizeAddonUrl(row.url)
+}
+
+/**
+ * Clean a list sent by the panel: known or valid URLs only, no duplicates,
+ * capped length. `existing` is the list the rows were read from.
+ */
+export function sanitizeSources(raw: unknown, existing: StreamSource[] = []): StreamSource[] | null {
   if (!Array.isArray(raw)) return null
   const out: StreamSource[] = []
   const seen = new Set<string>()
   for (const item of raw) {
     if (!item || typeof item !== "object") continue
     const row = item as Record<string, unknown>
-    const url = typeof row.url === "string" ? normalizeAddonUrl(row.url) : null
+    const url = resolveRowUrl(row, existing)
     if (!url || seen.has(url)) continue
     seen.add(url)
     const name =
@@ -99,31 +154,211 @@ export function sanitizeSources(raw: unknown): StreamSource[] | null {
   return out
 }
 
+// ---- Keeping addon keys out of sight ----------------------------------------
+//
+// Debrid addons put the user's API key in the URL path (for example
+// ".../realdebrid=KEY/..." or a long base64 config). The API and the log show
+// a redacted URL; the full one stays in the store and is only used to fetch.
+
+const REDACTED = "…"
+/** Torrentio options that describe the setup rather than hold a secret. */
+const SAFE_CONFIG_KEYS = new Set([
+  "providers",
+  "sort",
+  "qualityfilter",
+  "sizefilter",
+  "language",
+  "limit",
+  "debridoptions",
+])
+
+function looksLikeToken(text: string): boolean {
+  if (text.length >= 24) return true
+  return text.length >= 16 && /\d/.test(text) && /[a-z]/i.test(text)
+}
+
+function redactSegment(segment: string): string {
+  if (!segment) return segment
+  let text = segment
+  try {
+    text = decodeURIComponent(segment)
+  } catch {
+    // Keep the raw segment.
+  }
+  if (!text.includes("=")) return looksLikeToken(text) ? REDACTED : segment
+  return text
+    .split("|")
+    .map((pair) => {
+      const eq = pair.indexOf("=")
+      if (eq < 0) return looksLikeToken(pair) ? REDACTED : pair
+      const key = pair.slice(0, eq)
+      return SAFE_CONFIG_KEYS.has(key.toLowerCase()) ? pair : `${key}=${REDACTED}`
+    })
+    .join("|")
+}
+
+/** Scheme and host, with any part of the path that may be a key replaced by "…". */
+export function redactAddonUrl(raw: string): string {
+  let url: URL
+  try {
+    url = new URL(raw)
+  } catch {
+    return REDACTED
+  }
+  const path = url.pathname.split("/").map(redactSegment).join("/")
+  return `${url.protocol}//${url.host}${path === "/" ? "" : path}`
+}
+
+export type PublicSource = StreamSource & { id: string }
+
+/** What the API shows for a source: its id and a redacted URL. */
+export function publicSource(source: StreamSource): PublicSource {
+  return { ...source, id: sourceId(source.url), url: redactAddonUrl(source.url) }
+}
+
+// ---- Fetching from addons safely ---------------------------------------------
+//
+// An addon URL is typed by whoever opens the panel. Without these checks the
+// server could be pointed at the router, a NAS admin page or a cloud metadata
+// address, and the error messages would tell which ports are open.
+
+const blocked = new net.BlockList()
+for (const [net4, prefix] of [
+  ["0.0.0.0", 8],
+  ["10.0.0.0", 8],
+  ["100.64.0.0", 10],
+  ["127.0.0.0", 8],
+  ["169.254.0.0", 16],
+  ["172.16.0.0", 12],
+  ["192.0.0.0", 24],
+  ["192.168.0.0", 16],
+  ["198.18.0.0", 15],
+  ["224.0.0.0", 3],
+] as const) {
+  blocked.addSubnet(net4, prefix, "ipv4")
+}
+for (const [net6, prefix] of [
+  ["::", 128],
+  ["::1", 128],
+  ["fc00::", 7],
+  ["fe80::", 10],
+  ["ff00::", 8],
+] as const) {
+  blocked.addSubnet(net6, prefix, "ipv6")
+}
+// No rule is needed for IPv4-mapped IPv6 (::ffff:127.0.0.1): BlockList checks
+// those against the IPv4 ranges above. A ::ffff:0:0/96 rule would instead
+// match every IPv4 address.
+
+/** True for loopback, private, link-local, CGNAT and other non-public addresses. */
+export function isPrivateAddress(address: string): boolean {
+  const family = net.isIP(address)
+  if (family === 4) return blocked.check(address, "ipv4")
+  if (family === 6) return blocked.check(address, "ipv6")
+  return true
+}
+
+class AddonFetchError extends Error {}
+
+/** Refuse a URL whose scheme or address isn't allowed for an addon. */
+export async function assertAddonHostAllowed(raw: string, trusted = false): Promise<void> {
+  let url: URL
+  try {
+    url = new URL(raw)
+  } catch {
+    throw new AddonFetchError("bad url")
+  }
+  const local = trusted || localAddonsAllowed()
+  if (url.protocol !== "https:" && !(local && url.protocol === "http:")) {
+    throw new AddonFetchError("scheme not allowed")
+  }
+  if (url.username || url.password) throw new AddonFetchError("credentials in url")
+  if (local) return
+  const host = url.hostname.replace(/^\[|\]$/g, "")
+  const addresses = net.isIP(host)
+    ? [host]
+    : (await lookup(host, { all: true, verbatim: true })).map((a) => a.address)
+  if (addresses.length === 0 || addresses.some(isPrivateAddress)) {
+    throw new AddonFetchError("address not allowed")
+  }
+}
+
+/** Read at most `limit` bytes of a response as text. */
+async function readCapped(res: Response, limit: number): Promise<string> {
+  const declared = Number(res.headers.get("content-length"))
+  if (Number.isFinite(declared) && declared > limit) {
+    await res.body?.cancel().catch(() => undefined)
+    throw new AddonFetchError("response too large")
+  }
+  if (!res.body) return ""
+  const reader = res.body.getReader()
+  const chunks: Uint8Array[] = []
+  let size = 0
+  for (;;) {
+    const { done, value } = await reader.read()
+    if (done) break
+    size += value.byteLength
+    if (size > limit) {
+      await reader.cancel().catch(() => undefined)
+      throw new AddonFetchError("response too large")
+    }
+    chunks.push(value)
+  }
+  return new TextDecoder().decode(Buffer.concat(chunks))
+}
+
+/**
+ * GET an addon's JSON. Every hop of a redirect is checked like the first
+ * (fetch's own redirect handling would follow one to a private address), and
+ * the whole thing has one timeout and a size cap.
+ * Throws on any failure; the message is for the log, never for the panel.
+ */
+export async function fetchAddonJson(
+  raw: string,
+  options: { timeoutMs: number; trusted?: boolean },
+): Promise<unknown> {
+  const signal = AbortSignal.timeout(options.timeoutMs)
+  let current = raw
+  for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
+    await assertAddonHostAllowed(current, options.trusted)
+    const res = await fetch(current, { cache: "no-store", redirect: "manual", signal })
+    if (res.status >= 300 && res.status < 400) {
+      const location = res.headers.get("location")
+      await res.body?.cancel().catch(() => undefined)
+      if (!location) throw new AddonFetchError(`redirect ${res.status} without location`)
+      current = new URL(location, current).toString()
+      continue
+    }
+    if (!res.ok) {
+      await res.body?.cancel().catch(() => undefined)
+      throw new AddonFetchError(`status ${res.status}`)
+    }
+    const text = await readCapped(res, MAX_ADDON_JSON_BYTES)
+    try {
+      return JSON.parse(text) as unknown
+    } catch {
+      throw new AddonFetchError("not json")
+    }
+  }
+  throw new AddonFetchError("too many redirects")
+}
+
 type ManifestCheck =
   | { ok: true; name: string }
   | { ok: false; error: string }
 
 /** Confirm an addon exists and serves streams before it is added. */
 export async function checkAddon(base: string): Promise<ManifestCheck> {
-  let res: Response
+  let manifest: { name?: unknown; resources?: unknown } | null
   try {
-    res = await fetch(`${base}/manifest.json`, {
-      cache: "no-store",
-      redirect: "follow",
-      signal: AbortSignal.timeout(8_000),
-    })
-  } catch (err) {
-    const reason = err instanceof Error ? err.message : String(err)
-    return { ok: false, error: `Couldn't reach that addon (${reason})` }
+    manifest = (await fetchAddonJson(`${base}/manifest.json`, {
+      timeoutMs: 8_000,
+      trusted: trustedAddonUrls().has(base),
+    })) as typeof manifest
+  } catch {
+    return { ok: false, error: NOT_AN_ADDON }
   }
-  if (!res.ok) return { ok: false, error: `That addon answered ${res.status}` }
-  const manifest = (await res.json().catch(() => null)) as {
-    name?: unknown
-    resources?: unknown
-  } | null
-  if (!manifest || typeof manifest !== "object") {
-    return { ok: false, error: "That link isn't a Stremio addon manifest" }
-  }
+  if (!manifest || typeof manifest !== "object") return { ok: false, error: NOT_AN_ADDON }
   const resources = Array.isArray(manifest.resources) ? manifest.resources : []
   const servesStreams = resources.some((r) =>
     typeof r === "string" ? r === "stream" : (r as { name?: unknown })?.name === "stream",

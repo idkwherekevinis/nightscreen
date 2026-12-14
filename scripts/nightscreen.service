@@ -7,10 +7,19 @@ Wants=network-online.target
 Type=simple
 WorkingDirectory=%h/code/stremio-anime-tv
 Environment=PORT=3847
-# Prefer fnm node when available. Use `next dev` locally so the control panel
-# hot-reloads; production start only when a build exists and NIGHTSCREEN_PROD=1.
-ExecStartPre=/bin/bash -lc 'test -d node_modules || npm install'
-ExecStart=/bin/bash -lc 'if [ -x "$HOME/.local/share/fnm/fnm" ]; then eval "$("$HOME/.local/share/fnm/fnm" env)"; fi; if [ "${NIGHTSCREEN_PROD:-0}" = "1" ] && [ -d .next/server ]; then export NODE_ENV=production; exec npm run start; else unset NODE_ENV; exec npm run dev; fi'
+# Runs the production server (`npm run start`), building once if there is no
+# build yet. The panel listens on the LAN, and `next dev` shouldn't face it day
+# to day (detailed error pages, source maps, slower). To hack on the panel with
+# hot reload instead, run `systemctl --user edit nightscreen` and add:
+#   [Service]
+#   Environment=NIGHTSCREEN_DEV=1
+# then `systemctl --user restart nightscreen`. After `git pull`, run
+# `npm run build` (or delete .next) so the next start picks up the changes.
+# Prefer fnm node when available.
+ExecStartPre=/bin/bash -lc 'if [ -x "$HOME/.local/share/fnm/fnm" ]; then eval "$("$HOME/.local/share/fnm/fnm" env)"; fi; test -d node_modules || npm install; if [ "${NIGHTSCREEN_DEV:-0}" != "1" ] && [ ! -f .next/BUILD_ID ]; then npm run build; fi'
+ExecStart=/bin/bash -lc 'if [ -x "$HOME/.local/share/fnm/fnm" ]; then eval "$("$HOME/.local/share/fnm/fnm" env)"; fi; if [ "${NIGHTSCREEN_DEV:-0}" = "1" ]; then unset NODE_ENV; exec npm run dev; else export NODE_ENV=production; exec npm run start; fi'
+# The first start may build the app, which takes a few minutes.
+TimeoutStartSec=600
 Restart=on-failure
 RestartSec=2
 Nice=5

@@ -1,9 +1,12 @@
-import { rejectCrossSite } from "@/lib/request-guard"
+import { readJsonBody, rejectCrossSite } from "@/lib/request-guard"
 import {
   SOURCE_LIMIT,
   checkAddon,
   envSourceUrls,
   normalizeAddonUrl,
+  localAddonsAllowed,
+  publicSource,
+  redactAddonUrl,
   sanitizeSources,
   sourcesFor,
 } from "@/lib/sources"
@@ -13,8 +16,18 @@ import type { AppStore } from "@/lib/types"
 export const runtime = "nodejs"
 export const dynamic = "force-dynamic"
 
+/**
+ * Addon URLs can hold debrid keys, so the panel gets each source's id and a
+ * redacted URL. It sends the rows (with their ids) back to reorder, toggle
+ * or remove them; sanitizeSources maps the ids to the stored URLs.
+ */
 function payload(store: AppStore) {
-  return { ...sourcesFor(store), fromEnv: envSourceUrls() }
+  const { sources, usingDefaults } = sourcesFor(store)
+  return {
+    sources: sources.map(publicSource),
+    usingDefaults,
+    fromEnv: envSourceUrls().map(redactAddonUrl),
+  }
 }
 
 export async function GET() {
@@ -25,11 +38,17 @@ export async function GET() {
 export async function POST(request: Request) {
   const blocked = rejectCrossSite(request)
   if (blocked) return blocked
-  const body = (await request.json().catch(() => null)) as { url?: unknown } | null
+  const read = await readJsonBody(request)
+  if (!read.ok) return read.response
+  const body = read.body as { url?: unknown } | null
   const url = typeof body?.url === "string" ? normalizeAddonUrl(body.url) : null
   if (!url) {
     return Response.json(
-      { error: "Paste an addon link that starts with https:// or stremio://" },
+      {
+        error: localAddonsAllowed()
+          ? "Paste an addon link that starts with https://, http:// or stremio://"
+          : "Paste an addon link that starts with https:// or stremio://",
+      },
       { status: 400 },
     )
   }
@@ -57,13 +76,15 @@ export async function POST(request: Request) {
 export async function PUT(request: Request) {
   const blocked = rejectCrossSite(request)
   if (blocked) return blocked
-  const body = (await request.json().catch(() => null)) as { sources?: unknown } | null
-  const sources = sanitizeSources(body?.sources)
-  if (!sources) {
+  const read = await readJsonBody(request)
+  if (!read.ok) return read.response
+  const rows = (read.body as { sources?: unknown } | null)?.sources
+  if (!Array.isArray(rows)) {
     return Response.json({ error: "Expected { sources: [...] }" }, { status: 400 })
   }
   const store = await updateStore((s) => {
-    s.sources = sources
+    // Resolved against the list as stored now, since rows name sources by id.
+    s.sources = sanitizeSources(rows, sourcesFor(s).sources) ?? []
   })
   return Response.json(payload(store))
 }

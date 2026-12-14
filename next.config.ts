@@ -2,9 +2,29 @@ import type { NextConfig } from "next"
 
 const desktop = process.env.NIGHTSCREEN_STANDALONE === "1"
 
+/**
+ * No other site may frame the panel (clickjacking a Start or Delete button).
+ * Only frame-ancestors goes in the CSP: a script policy could break Next's
+ * inline bootstrap scripts.
+ */
+const securityHeaders = [
+  { key: "Content-Security-Policy", value: "frame-ancestors 'none'" },
+  { key: "X-Frame-Options", value: "DENY" },
+  { key: "X-Content-Type-Options", value: "nosniff" },
+  { key: "Referrer-Policy", value: "no-referrer" },
+]
+
 const nextConfig: NextConfig = {
   // The desktop app ships a self-contained server (npm run desktop:prepare).
   ...(desktop ? { output: "standalone" as const } : {}),
+  poweredByHeader: false,
+  // Old desktop build output must not be traced into a new server bundle.
+  // scripts/ and data/ are read from NIGHTSCREEN_APP_ROOT or the working
+  // folder at runtime (lib/paths.ts), so they don't depend on tracing.
+  outputFileTracingExcludes: { "*": ["dist-desktop/**"] },
+  async headers() {
+    return [{ source: "/:path*", headers: securityHeaders }]
+  },
   experimental: {
     agentUpgrade: "security",
   },

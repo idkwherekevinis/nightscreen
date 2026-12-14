@@ -15,7 +15,9 @@ export function rejectCrossSite(request: Request): Response | null {
 
   const origin = request.headers.get("origin")
   if (origin && origin !== "null") {
-    const host = request.headers.get("x-forwarded-host") ?? request.headers.get("host")
+    // Only Host: X-Forwarded-Host is whatever the client chose to send. The
+    // proxy has already checked that Host names this machine.
+    const host = request.headers.get("host")
     let originHost: string | null = null
     try {
       originHost = new URL(origin).host
@@ -46,4 +48,43 @@ export function rejectCrossSite(request: Request): Response | null {
 
 function forbidden(message: string): Response {
   return Response.json({ error: message }, { status: 403 })
+}
+
+/** JSON bodies this server accepts are tiny; anything bigger is refused. */
+export const MAX_JSON_BYTES = 64 * 1024
+
+type JsonBody = { ok: true; body: unknown } | { ok: false; response: Response }
+
+/**
+ * Read a JSON body of at most `limit` bytes without buffering more than that.
+ * A body that isn't JSON reads as null, as request.json().catch() did.
+ */
+export async function readJsonBody(request: Request, limit = MAX_JSON_BYTES): Promise<JsonBody> {
+  const tooLarge = (): JsonBody => ({
+    ok: false,
+    response: Response.json({ error: "Request body is too large" }, { status: 413 }),
+  })
+  const declared = Number(request.headers.get("content-length"))
+  if (Number.isFinite(declared) && declared > limit) return tooLarge()
+  if (!request.body) return { ok: true, body: null }
+
+  const reader = request.body.getReader()
+  const chunks: Uint8Array[] = []
+  let size = 0
+  for (;;) {
+    const { done, value } = await reader.read()
+    if (done) break
+    size += value.byteLength
+    if (size > limit) {
+      await reader.cancel().catch(() => undefined)
+      return tooLarge()
+    }
+    chunks.push(value)
+  }
+  const text = new TextDecoder().decode(Buffer.concat(chunks))
+  try {
+    return { ok: true, body: JSON.parse(text) as unknown }
+  } catch {
+    return { ok: true, body: null }
+  }
 }

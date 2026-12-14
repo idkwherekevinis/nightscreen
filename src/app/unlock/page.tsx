@@ -1,5 +1,6 @@
 import type { Metadata } from "next"
 import { UnlockForm } from "@/components/unlock-form"
+import { safeNextPath } from "@/lib/locked"
 
 export const metadata: Metadata = { title: "Nightscreen · PIN" }
 
@@ -10,6 +11,5 @@ export default async function UnlockPage({
 }) {
   const { next } = await searchParams
   // Only ever send people back to a page on this app.
-  const target = next && next.startsWith("/") && !next.startsWith("//") ? next : "/"
-  return <UnlockForm next={target} />
+  return <UnlockForm next={safeNextPath(next)} />
 }
