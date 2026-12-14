@@ -21,6 +21,7 @@ import { Switch } from "@/components/ui/switch"
 import { Badge } from "@/components/ui/badge"
 import { Separator } from "@/components/ui/separator"
 import { StreamSources } from "@/components/stream-sources"
+import { ShelfTransfer } from "@/components/shelf-transfer"
 import { SleepTimer } from "@/components/sleep-timer"
 import { SystemCheck } from "@/components/system-check"
 import { ToggleRow } from "@/components/toggle-row"
@@ -398,6 +399,8 @@ export function Dashboard({
                 {store.shows.filter((s) => s.enabled).length}/{store.shows.length} live
               </span>
             </div>
+
+            <ShelfTransfer onShows={(shows) => setStore((prev) => ({ ...prev, shows }))} />
 
             <div className="space-y-2">
               <Label htmlFor="search">Search Cinemeta / IMDb</Label>
