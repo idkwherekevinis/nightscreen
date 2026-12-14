@@ -1,4 +1,4 @@
-import { spawn } from "child_process"
+import { spawn, type ChildProcess } from "child_process"
 import fs from "fs"
 import os from "os"
 import { currentOs, findExecutable } from "@/lib/platform"
@@ -49,19 +49,44 @@ function sessionEnv(): NodeJS.ProcessEnv {
   return env
 }
 
-let inhibitChild: ReturnType<typeof spawn> | null = null
+/**
+ * The running keep-awake helper. Kept on globalThis because the production
+ * build bundles this module more than once (server-rendered pages and API
+ * routes): with a module-level handle, a stop in one copy couldn't release
+ * the helper another copy started, and the laptop would never sleep.
+ */
+const globalForAwake = globalThis as typeof globalThis & { __nightscreenInhibit?: ChildProcess | null }
+
+function isAlive(child: ChildProcess | null | undefined): child is ChildProcess {
+  return !!child && child.exitCode === null && child.signalCode === null
+}
+
+/** End the helper and anything it started (systemd-inhibit's shell loop). */
+function stopKeeper(child: ChildProcess) {
+  if (currentOs() !== "windows" && child.pid) {
+    try {
+      // Started detached, so it leads its own process group.
+      process.kill(-child.pid, "SIGTERM")
+      return
+    } catch {
+      // Fall back to the helper alone.
+    }
+  }
+  child.kill("SIGTERM")
+}
 
 export async function setStayAwake(enabled: boolean): Promise<string> {
+  const current = globalForAwake.__nightscreenInhibit
   if (!enabled) {
-    if (inhibitChild && !inhibitChild.killed) {
-      inhibitChild.kill("SIGTERM")
-      inhibitChild = null
+    globalForAwake.__nightscreenInhibit = null
+    if (isAlive(current)) {
+      stopKeeper(current)
       return "Released sleep inhibit"
     }
     return "Stay-awake already off"
   }
 
-  if (inhibitChild && !inhibitChild.killed) {
+  if (isAlive(current)) {
     return "Stay-awake already on"
   }
 
@@ -70,16 +95,19 @@ export async function setStayAwake(enabled: boolean): Promise<string> {
     return "No way to hold off sleep on this system; the computer may still sleep"
   }
 
-  inhibitChild = spawn(/*turbopackIgnore: true*/ keeper.command, keeper.args, {
+  const child = spawn(/*turbopackIgnore: true*/ keeper.command, keeper.args, {
     stdio: "ignore",
     detached: currentOs() !== "windows",
     windowsHide: true,
     env: sessionEnv(),
   })
-  inhibitChild.on("error", () => {
-    inhibitChild = null
-  })
-  inhibitChild.unref()
+  globalForAwake.__nightscreenInhibit = child
+  const forget = () => {
+    if (globalForAwake.__nightscreenInhibit === child) globalForAwake.__nightscreenInhibit = null
+  }
+  child.on("error", forget)
+  child.on("exit", forget)
+  child.unref()
   return keeper.label
 }
 
@@ -123,9 +151,21 @@ export function stayAwakeCommand(
   }
   const inhibit = find("systemd-inhibit")
   if (!inhibit) return null
+  // The inhibit lasts as long as the command it runs. "sleep infinity" would
+  // outlive a crashed server and keep the laptop awake for good, so the
+  // command waits on the server's pid instead (like caffeinate -w above).
+  const pid = Math.floor(serverPid)
   return {
     command: inhibit,
-    args: ["--what=idle:sleep", "--who=Nightscreen", "--why=Anime TV mode is running", "--mode=block", "sleep", "infinity"],
+    args: [
+      "--what=idle:sleep",
+      "--who=Nightscreen",
+      "--why=Anime TV mode is running",
+      "--mode=block",
+      "/bin/sh",
+      "-c",
+      `while kill -0 ${pid} 2>/dev/null; do sleep 30; done`,
+    ],
     label: "Holding idle/sleep inhibit",
   }
 }

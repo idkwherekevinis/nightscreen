@@ -1,7 +1,10 @@
 import { rejectCrossSite } from "@/lib/request-guard"
+import { cleanLaunchId } from "@/lib/player"
 import {
   advance,
   playerClosed,
+  playerEnded,
+  playerFailed,
   replayCurrent,
   setSleepTimer,
   startTv,
@@ -19,6 +22,7 @@ type Action =
   | "replay"
   | "ended"
   | "closed"
+  | "failed"
   | "sleep"
 
 export async function POST(request: Request) {
@@ -31,8 +35,13 @@ export async function POST(request: Request) {
     /** For "closed": seconds into the episode and its length (-1: unknown). */
     position?: unknown
     duration?: unknown
+    /** For "ended", "closed" and "failed": which launch the report is about. */
+    launchId?: unknown
+    /** For "failed": mpv's exit code. */
+    code?: unknown
   }
   const action = body.action
+  const launchId = cleanLaunchId(body.launchId)
 
   try {
     switch (action) {
@@ -46,14 +55,22 @@ export async function POST(request: Request) {
         return Response.json(await advance("skip-show"))
       case "ended":
         // mpv finished cleanly — hop using warm show prefetch when available
-        return Response.json(await advance("ended"))
+        return Response.json(await playerEnded(launchId))
       case "closed":
         // The player was closed by hand: stop and remember the spot.
         return Response.json(
-          await playerClosed({
-            position: seconds(body.position),
-            duration: seconds(body.duration),
-          }),
+          await playerClosed(
+            {
+              position: seconds(body.position),
+              duration: seconds(body.duration),
+            },
+            launchId,
+          ),
+        )
+      case "failed":
+        // mpv couldn't open the stream: skip ahead now.
+        return Response.json(
+          await playerFailed(launchId, typeof body.code === "number" ? body.code : undefined),
         )
       case "sleep": {
         const value = body.value

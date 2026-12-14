@@ -11,6 +11,13 @@ vi.mock("@/lib/store", () => ({
   },
 }))
 vi.mock("@/lib/orchestrator", () => ({ clearEpisodeCache: () => undefined }))
+const stayAwakeCalls: boolean[] = []
+vi.mock("@/lib/stremio", () => ({
+  setStayAwake: async (on: boolean) => {
+    stayAwakeCalls.push(on)
+    return ""
+  },
+}))
 
 const { PUT } = await import("@/app/api/policy/route")
 
@@ -26,6 +33,7 @@ function put(body: unknown) {
 
 beforeEach(() => {
   memStore = structuredClone({ ...DEFAULT_STORE, policy: { ...DEFAULT_POLICY } })
+  stayAwakeCalls.length = 0
 })
 
 describe("PUT /api/policy", () => {
@@ -59,5 +67,23 @@ describe("PUT /api/policy", () => {
   it("ignores an unknown audio choice", async () => {
     await put({ audioPreference: "klingon" })
     expect(memStore.policy.audioPreference).toBe("original")
+  })
+
+  it("shortens the binge under way when the binge count goes down", async () => {
+    memStore.policy.bingeCount = 6
+    memStore.runtime.bingeRemaining = 5
+    await put({ bingeCount: 2 })
+    expect(memStore.runtime.bingeRemaining).toBe(1)
+  })
+
+  it("releases stay-awake right away when it's turned off while TV mode runs", async () => {
+    memStore.runtime.running = true
+    await put({ stayAwake: false })
+    expect(stayAwakeCalls).toEqual([false])
+  })
+
+  it("leaves stay-awake alone while TV mode is off", async () => {
+    await put({ stayAwake: false })
+    expect(stayAwakeCalls).toEqual([])
   })
 })

@@ -8,10 +8,12 @@ import { changeVolume, getPlaybackState, mpvCommand, seekBy, togglePause } from 
 let dir: string
 let server: net.Server | null = null
 const received: unknown[][] = []
+let connections = 0
 const props: Record<string, unknown> = { pause: false, "time-pos": 61.5, duration: 1420, volume: 80 }
 
 async function startFakeMpv() {
   server = net.createServer((sock) => {
+    connections += 1
     sock.setEncoding("utf8")
     // mpv sends events unprompted; the client must ignore them.
     sock.write(`${JSON.stringify({ event: "playback-restart" })}\n`)
@@ -44,6 +46,7 @@ beforeEach(async () => {
   process.env.NIGHTSCREEN_MPV_SOCKET =
     process.platform === "win32" ? `\\\\.\\pipe\\ns-test-${process.pid}-${Date.now()}` : path.join(dir, "mpv.sock")
   received.length = 0
+  connections = 0
 })
 
 afterEach(async () => {
@@ -62,6 +65,24 @@ describe("mpv IPC", () => {
       duration: 1420,
       volume: 80,
     })
+  })
+
+  it("asks for all of it over one connection", async () => {
+    await startFakeMpv()
+    await getPlaybackState()
+    expect(connections).toBe(1)
+    expect(received).toHaveLength(4)
+  })
+
+  it("still answers when mpv lacks one property (nothing loaded yet)", async () => {
+    await startFakeMpv()
+    const saved = props.duration
+    delete props.duration
+    try {
+      expect(await getPlaybackState()).toMatchObject({ paused: false, duration: null, volume: 80 })
+    } finally {
+      props.duration = saved
+    }
   })
 
   it("returns null when mpv isn't running", async () => {

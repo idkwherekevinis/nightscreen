@@ -1,7 +1,9 @@
+import { logEvent } from "@/lib/log"
 import { clearEpisodeCache } from "@/lib/orchestrator"
 import { cleanLanguageList } from "@/lib/playback-prefs"
 import { rejectCrossSite } from "@/lib/request-guard"
 import { readStore, updateStore } from "@/lib/store"
+import { setStayAwake } from "@/lib/stremio"
 import type { PlaybackPolicy } from "@/lib/types"
 
 export const runtime = "nodejs"
@@ -32,10 +34,21 @@ export async function PUT(request: Request) {
         30,
       ),
     }
+    // A lower binge count applies to the binge under way, too.
+    s.runtime.bingeRemaining = Math.min(s.runtime.bingeRemaining, s.policy.bingeCount - 1)
     if (body.skipSpecials !== undefined && body.skipSpecials !== prevSkip) {
       clearEpisodeCache()
     }
   })
+  // Stay-awake changed while TV mode runs: hold or release sleep now, not at
+  // the next Start or Stop.
+  if (body.stayAwake !== undefined && store.runtime.running) {
+    void setStayAwake(store.policy.stayAwake).catch((err: unknown) =>
+      logEvent("policy", "stay-awake change failed", {
+        error: err instanceof Error ? err.message : String(err),
+      }),
+    )
+  }
   return Response.json({ policy: store.policy })
 }
 

@@ -1,6 +1,15 @@
 import type { Episode } from "@/lib/types"
 
 const META_BASE = "https://v3-cinemeta.strem.io"
+/**
+ * Cinemeta sometimes hangs instead of failing. Without a limit, picking the
+ * next episode would wait forever and TV mode would sit on a blank screen.
+ */
+const FETCH_TIMEOUT_MS = 15_000
+
+function cinemetaFetch(url: string): Promise<Response> {
+  return fetch(url, { next: { revalidate: 3600 }, signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) })
+}
 
 export type CinemetaSearchHit = {
   id: string
@@ -30,13 +39,16 @@ export type CinemetaSeriesMeta = {
   }>
 }
 
+/**
+ * Minutes from Cinemeta's runtime text: "24 min", "130 min", "1h", "2h 10min".
+ * Hours and minutes are added up, so a long film isn't cut to its minutes part.
+ */
 function parseRuntimeMinutes(runtime?: string): number {
   if (!runtime) return 24
-  const match = runtime.match(/(\d+)\s*min/i)
-  if (match) return Number(match[1])
   const hours = runtime.match(/(\d+)\s*h/i)
-  if (hours) return Number(hours[1]) * 60
-  return 24
+  const minutes = runtime.match(/(\d+)\s*m/i)
+  const total = (hours ? Number(hours[1]) * 60 : 0) + (minutes ? Number(minutes[1]) : 0)
+  return total > 0 ? total : 24
 }
 
 export async function searchCatalog(
@@ -47,7 +59,7 @@ export async function searchCatalog(
   if (!q) return []
 
   const url = `${META_BASE}/catalog/${type}/top/search=${encodeURIComponent(q)}.json`
-  const res = await fetch(url, { next: { revalidate: 3600 } })
+  const res = await cinemetaFetch(url)
   if (!res.ok) {
     throw new Error(`Cinemeta ${type} search failed (${res.status})`)
   }
@@ -62,7 +74,7 @@ export async function searchSeries(query: string): Promise<CinemetaSearchHit[]> 
 export async function getMovieMeta(imdbId: string): Promise<CinemetaSeriesMeta> {
   const id = imdbId.trim()
   const url = `${META_BASE}/meta/movie/${encodeURIComponent(id)}.json`
-  const res = await fetch(url, { next: { revalidate: 3600 } })
+  const res = await cinemetaFetch(url)
   if (!res.ok) {
     throw new Error(`Cinemeta movie meta failed for ${id} (${res.status})`)
   }
@@ -86,7 +98,7 @@ export function movieAsEpisode(meta: CinemetaSeriesMeta): Episode {
 export async function getSeriesMeta(imdbId: string): Promise<CinemetaSeriesMeta> {
   const id = imdbId.trim()
   const url = `${META_BASE}/meta/series/${encodeURIComponent(id)}.json`
-  const res = await fetch(url, { next: { revalidate: 3600 } })
+  const res = await cinemetaFetch(url)
   if (!res.ok) {
     throw new Error(`Cinemeta meta failed for ${id} (${res.status})`)
   }

@@ -32,15 +32,27 @@ vi.mock("@/lib/stremio", () => ({
     stayAwakeCalls.push(on)
   },
 }))
-// Set metaGate to a promise to hold episode loading until the test resolves it.
+// Set metaGate to a promise to hold episode loading until the test resolves it
+// (only for the ids in metaGateIds, when that is set).
 let metaGate: Promise<void> | null = null
+let metaGateIds: string[] | null = null
+// Cinemeta failing (down, or timing out).
+let metaFail = false
+// Episodes per show (default 3).
+const episodeCounts: Record<string, number> = {}
 vi.mock("@/lib/cinemeta", () => ({
   getSeriesMeta: async (imdbId: string) => {
-    if (metaGate) await metaGate
+    if (metaGate && (!metaGateIds || metaGateIds.includes(imdbId))) await metaGate
+    if (metaFail) throw new Error("Cinemeta meta failed")
     return { id: imdbId, name: imdbId }
   },
   episodesFromMeta: (meta: { id: string }) =>
-    [1, 2, 3].map((n) => ({ id: `${meta.id}:1:${n}`, season: 1, episode: n, name: `Ep ${n}` })),
+    Array.from({ length: episodeCounts[meta.id] ?? 3 }, (_, i) => i + 1).map((n) => ({
+      id: `${meta.id}:1:${n}`,
+      season: 1,
+      episode: n,
+      name: `Ep ${n}`,
+    })),
 }))
 
 // ---- Player double: stream resolution waits until the test releases it -----
@@ -51,6 +63,8 @@ type Pending = {
 const pending: Pending[] = []
 const launched: string[] = []
 const startOffsets: number[] = []
+// The launch id each playTopStream call was given.
+const launchIds: (string | undefined)[] = []
 let playerRunning = false
 
 vi.mock("@/lib/player", () => ({
@@ -66,10 +80,12 @@ vi.mock("@/lib/player", () => ({
       mock?: boolean
       shouldLaunch?: () => boolean | Promise<boolean>
       startAtSec?: number
+      launchId?: string
     },
   ) => {
     const key = `${imdbId}:${season}:${episode}`
     startOffsets.push(opts?.startAtSec ?? 0)
+    launchIds.push(opts?.launchId)
     const ok = await new Promise<boolean>((resolve) => {
       pending.push({ key, release: (value = true) => resolve(value) })
     })
@@ -100,6 +116,10 @@ async function waitForPending(count: number) {
 beforeEach(() => {
   vi.useFakeTimers()
   metaGate = null
+  metaGateIds = null
+  metaFail = false
+  for (const key of Object.keys(episodeCounts)) delete episodeCounts[key]
+  launchIds.length = 0
   playerRunning = false
   orch.clearEpisodeCache()
   pending.length = 0
@@ -161,9 +181,12 @@ describe("Stop while a stream is still resolving", () => {
   it("clears the 'Starting stream' message", async () => {
     await orch.startTv()
     await waitForPending(1)
-    expect(memStore.runtime.lastError).toMatch(/^Starting stream/)
+    // A neutral note while the stream resolves, not a warning.
+    expect(memStore.runtime.notice).toMatch(/^Starting stream/)
+    expect(memStore.runtime.lastError).toBeUndefined()
 
     await orch.stopTv()
+    expect(memStore.runtime.notice ?? "").not.toMatch(/Starting stream/)
     expect(memStore.runtime.lastError).toBeUndefined()
   })
 })
@@ -374,7 +397,7 @@ describe("Sleep timer", () => {
     memStore.runtime.notice = "Stopped by the sleep timer"
     memStore.runtime.sleep = { at: new Date(Date.now() - 1000).toISOString() }
     await orch.startTv()
-    expect(memStore.runtime.notice).toBeUndefined()
+    expect(memStore.runtime.notice).not.toBe("Stopped by the sleep timer")
     expect(memStore.runtime.sleep).toBeUndefined()
   })
 })
@@ -513,5 +536,292 @@ describe("Closing the player window", () => {
     expect(memStore.runtime.running).toBe(false)
     expect(memStore.runtime.notice).toBeUndefined()
     expect(memStore.runtime.resume).toBeUndefined()
+  })
+})
+
+// ---- Regression tests for the playback-core fixes ---------------------------
+
+function addShow(id: string, imdbId: string, extra: Partial<AppStore["shows"][number]> = {}) {
+  memStore.shows.push({ ...memStore.shows[0]!, id, imdbId, name: `Show ${id.toUpperCase()}`, ...extra })
+}
+
+/** Start TV mode and let the first stream open. */
+async function startAndPlay() {
+  const before = pending.length
+  await orch.startTv()
+  await waitForPending(before + 1)
+  pending.at(-1)!.release(true)
+  await flush()
+}
+
+describe("A film or one-episode show", () => {
+  it("plays once, then hops, instead of repeating for the whole binge", async () => {
+    vi.spyOn(Math, "random").mockReturnValue(0)
+    memStore.shows = [{ ...memStore.shows[0]!, id: "m", imdbId: "tt9", name: "Film", kind: "movie" }]
+    addShow("a", "tt1")
+    memStore.policy.bingeCount = 3
+    await startAndPlay()
+    expect(pending[0]!.key).toBe("tt9:1:1")
+    expect(memStore.runtime.bingeRemaining).toBe(0)
+
+    await orch.advance("ended")
+    await waitForPending(2)
+    expect(pending[1]!.key.startsWith("tt1:")).toBe(true)
+  })
+
+  it("treats a series with a single episode the same way", async () => {
+    vi.spyOn(Math, "random").mockReturnValue(0)
+    episodeCounts.tt1 = 1
+    addShow("b", "tt2")
+    memStore.policy.bingeCount = 3
+    await startAndPlay()
+    expect(pending[0]!.key).toBe("tt1:1:1")
+
+    await orch.advance("ended")
+    await waitForPending(2)
+    expect(pending[1]!.key.startsWith("tt2:")).toBe(true)
+  })
+
+  it("random mode never picks the episode that was just on while there's another", async () => {
+    vi.spyOn(Math, "random").mockReturnValue(0)
+    memStore.policy.mode = "random-episode"
+    await startAndPlay()
+    expect(pending[0]!.key).toBe("tt1:1:1")
+
+    await orch.advance("ended")
+    await waitForPending(2)
+    expect(pending[1]!.key).not.toBe("tt1:1:1")
+  })
+})
+
+describe("An automatic advance that can't pick an episode", () => {
+  async function failNextAdvance() {
+    await startAndPlay()
+    orch.clearEpisodeCache()
+    metaFail = true
+    await orch.advance("ended")
+    await flush()
+  }
+
+  it("tries again later instead of leaving TV mode on with nothing playing", async () => {
+    await failNextAdvance()
+    expect(memStore.runtime.running).toBe(true)
+    expect(memStore.runtime.lastError).toMatch(/trying again in 30 s/)
+    expect(pending).toHaveLength(1)
+
+    metaFail = false
+    await vi.advanceTimersByTimeAsync(30_000)
+    await waitForPending(2)
+    expect(memStore.runtime.running).toBe(true)
+  })
+
+  it("backs off, then turns TV mode off properly", async () => {
+    memStore.policy.stayAwake = true
+    await failNextAdvance()
+    await vi.advanceTimersByTimeAsync(30_000)
+    await flush()
+    expect(memStore.runtime.lastError).toMatch(/trying again in 2 min/)
+    await vi.advanceTimersByTimeAsync(2 * 60_000)
+    await flush()
+    expect(memStore.runtime.lastError).toMatch(/trying again in 5 min/)
+    await vi.advanceTimersByTimeAsync(5 * 60_000)
+    await flush()
+
+    expect(memStore.runtime.running).toBe(false)
+    expect(memStore.runtime.lastError).toMatch(/gave up/)
+    expect(stayAwakeCalls.at(-1)).toBe(false)
+    await vi.advanceTimersByTimeAsync(60 * 60_000)
+    expect(pending).toHaveLength(1)
+  })
+})
+
+describe("Picking a show", () => {
+  it("passes over a show with no episodes for another one", async () => {
+    vi.spyOn(Math, "random").mockReturnValue(0)
+    episodeCounts.tt1 = 0
+    addShow("b", "tt2")
+    await orch.startTv()
+    await waitForPending(1)
+    expect(pending[0]!.key.startsWith("tt2:")).toBe(true)
+  })
+
+  it("asks for a show to be turned on only when none is", async () => {
+    memStore.shows[0]!.enabled = false
+    await orch.startTv()
+    expect(memStore.runtime.lastError).toBe("Turn on at least one show on your shelf first.")
+    expect(memStore.runtime.running).toBe(false)
+  })
+
+  it("says so when the shows are on but none has episodes", async () => {
+    episodeCounts.tt1 = 0
+    await orch.startTv()
+    expect(memStore.runtime.lastError).toMatch(/has episodes to play/)
+  })
+
+  it("shows Cinemeta's error when that is what failed", async () => {
+    metaFail = true
+    await orch.startTv()
+    expect(memStore.runtime.lastError).toMatch(/Cinemeta/)
+  })
+})
+
+describe("A slow pick that a newer action replaced", () => {
+  it("doesn't take over the live episode's timer", async () => {
+    vi.spyOn(Math, "random").mockReturnValue(0)
+    addShow("b", "tt2")
+    await startAndPlay() // Show A, binge still running
+
+    orch.clearEpisodeCache()
+    let open!: () => void
+    metaGate = new Promise((resolve) => (open = resolve))
+    metaGateIds = ["tt1"]
+    const slow = orch.advance("next") // stays with Show A; held at episode loading
+    await flush()
+
+    await orch.advance("skip-show") // Show B, not held
+    await waitForPending(2)
+    pending[1]!.release(true)
+    await flush()
+
+    open() // the stale pick finishes last
+    await slow
+    await flush()
+
+    await vi.advanceTimersByTimeAsync(25 * 60_000)
+    await waitForPending(3)
+  })
+})
+
+describe("Exit reports from mpv", () => {
+  it("skips ahead right away when mpv couldn't open the stream", async () => {
+    await startAndPlay()
+    await orch.playerFailed(launchIds[0], 2)
+    await waitForPending(2)
+    expect(memStore.runtime.running).toBe(true)
+    expect(memStore.runtime.recentLaunches.some((l) => /couldn't play/.test(l.detail ?? ""))).toBe(true)
+  })
+
+  it("gives up when mpv keeps failing on every stream", async () => {
+    await startAndPlay()
+    for (let i = 1; i <= 9; i++) {
+      await orch.playerFailed(launchIds.at(-1), 2)
+      await flush()
+      if (!memStore.runtime.running) break
+      await waitForPending(i + 1)
+      pending.at(-1)!.release(true)
+      await flush()
+    }
+    expect(memStore.runtime.running).toBe(false)
+    expect(memStore.runtime.lastError).toMatch(/gave up/)
+  })
+
+  it("ignores the old mpv ending on its own while Next resolves the new stream", async () => {
+    await startAndPlay()
+    const oldLaunch = launchIds[0]
+    await orch.advance("next")
+    await waitForPending(2)
+    expect(memStore.runtime.nowPlaying?.launchId).not.toBe(oldLaunch)
+
+    await orch.playerEnded(oldLaunch)
+    await orch.playerFailed(oldLaunch, 2)
+    await flush()
+    expect(pending).toHaveLength(2)
+    await orch.playerClosed({ position: 600, duration: 1400 }, oldLaunch)
+    expect(memStore.runtime.running).toBe(true)
+  })
+
+  it("still trusts a report without a launch id (older wrapper script)", async () => {
+    await startAndPlay()
+    await orch.playerEnded(undefined)
+    await waitForPending(2)
+  })
+
+  it("doesn't save the old episode's spot under the new one on Stop during Next", async () => {
+    await startAndPlay()
+    await orch.advance("next")
+    await waitForPending(2)
+    // mpv still shows the previous episode, 10 minutes in.
+    playbackState = { paused: false, position: 600, duration: 1440, volume: 100 }
+    await orch.stopTv()
+    expect(memStore.runtime.resume).toBeUndefined()
+  })
+})
+
+describe("The 90-minute cap past the expected end", () => {
+  it("waits for a paused mpv instead of skipping its episode", async () => {
+    await startAndPlay()
+    playerRunning = true
+    playbackState = { paused: true, position: 700, duration: 1440, volume: 100 }
+    await vi.advanceTimersByTimeAsync(24 * 60_000 + 95 * 60_000)
+    await flush()
+    expect(pending).toHaveLength(1)
+
+    playerRunning = false
+    playbackState = null
+    await vi.advanceTimersByTimeAsync(61_000)
+    await waitForPending(2)
+  })
+
+  it("moves on once mpv is stuck at the same spot", async () => {
+    await startAndPlay()
+    playerRunning = true
+    playbackState = { paused: false, position: 1440, duration: 1440, volume: 100 }
+    await vi.advanceTimersByTimeAsync(24 * 60_000 + 92 * 60_000)
+    await waitForPending(2)
+  })
+})
+
+describe("A server restart while TV mode runs", () => {
+  it("sets the advance timer and stay-awake up again on the first status check", async () => {
+    memStore.policy.stayAwake = true
+    await startAndPlay()
+    // A new server process: no timers, fresh in-memory state.
+    const g = globalThis as { __nightscreenOrch?: unknown }
+    const old = g.__nightscreenOrch as { timer: ReturnType<typeof setTimeout> | null }
+    if (old.timer) clearTimeout(old.timer)
+    delete g.__nightscreenOrch
+    stayAwakeCalls.length = 0
+
+    await orch.getStatus()
+    expect(stayAwakeCalls).toEqual([true])
+    await vi.advanceTimersByTimeAsync(25 * 60_000)
+    await waitForPending(2)
+  })
+})
+
+describe("Continue mode", () => {
+  it("carries on after a saved episode that is no longer in the list", async () => {
+    // S1E2 under an id the episode list no longer uses.
+    memStore.progress.a = "old-id:1:2"
+    await orch.startTv()
+    await waitForPending(1)
+    expect(pending[0]!.key).toBe("tt1:1:3")
+  })
+})
+
+describe("Late writes after Stop", () => {
+  it("a failed Start doesn't overwrite the panel after Stop", async () => {
+    let open!: () => void
+    metaGate = new Promise((resolve) => (open = resolve))
+    metaFail = true
+    const starting = orch.startTv()
+    await flush()
+    await orch.stopTv()
+    open()
+    await starting
+    await flush()
+    expect(memStore.runtime.lastError).toBeUndefined()
+    expect(memStore.runtime.running).toBe(false)
+  })
+})
+
+describe("Replay", () => {
+  it("gives the new launch its own id", async () => {
+    await startAndPlay()
+    const first = memStore.runtime.nowPlaying!.launchId
+    await orch.replayCurrent()
+    await waitForPending(2)
+    expect(memStore.runtime.nowPlaying!.launchId).not.toBe(first)
+    expect(launchIds.at(-1)).toBe(memStore.runtime.nowPlaying!.launchId)
   })
 })

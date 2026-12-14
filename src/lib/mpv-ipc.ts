@@ -31,27 +31,38 @@ export function mpvSocketPath(): string {
 
 let nextRequestId = 1
 
-/** Send one command and wait for its reply. Rejects if mpv isn't reachable. */
-export function mpvCommand(command: unknown[], timeoutMs = 1500): Promise<unknown> {
+type Reply = { ok: true; data: unknown } | { ok: false; error: string }
+
+/**
+ * Send several commands over one connection and wait for every reply. Each
+ * command gets its own request_id, so replies can arrive in any order and
+ * mpv's unrelated events on the same socket are skipped. Rejects only when
+ * mpv can't be reached or doesn't answer in time; a command mpv refuses
+ * comes back as { ok: false }.
+ */
+export function mpvRequests(commands: unknown[][], timeoutMs = 1500): Promise<Reply[]> {
   const socketPath = mpvSocketPath()
-  const requestId = nextRequestId++
+  const ids = commands.map(() => nextRequestId++)
   return new Promise((resolve, reject) => {
+    const replies = new Map<number, Reply>()
     const socket = net.createConnection(socketPath)
     let buffer = ""
     let settled = false
-    const finish = (err: Error | null, value?: unknown) => {
+    const finish = (err: Error | null) => {
       if (settled) return
       settled = true
       clearTimeout(timer)
       socket.destroy()
       if (err) reject(err)
-      else resolve(value)
+      else resolve(ids.map((id) => replies.get(id)!))
     }
     const timer = setTimeout(() => finish(new Error("mpv did not answer")), timeoutMs)
 
     socket.setEncoding("utf8")
     socket.on("connect", () => {
-      socket.write(`${JSON.stringify({ command, request_id: requestId })}\n`)
+      socket.write(
+        commands.map((command, i) => `${JSON.stringify({ command, request_id: ids[i] })}\n`).join(""),
+      )
     })
     socket.on("data", (chunk: string) => {
       buffer += chunk
@@ -67,13 +78,17 @@ export function mpvCommand(command: unknown[], timeoutMs = 1500): Promise<unknow
           continue
         }
         // mpv also sends unrelated events on the same socket; skip them.
-        if (message.request_id !== requestId) continue
-        if (message.error && message.error !== "success") {
-          finish(new Error(`mpv: ${message.error}`))
-        } else {
-          finish(null, message.data)
+        if (typeof message.request_id !== "number" || !ids.includes(message.request_id)) continue
+        replies.set(
+          message.request_id,
+          message.error && message.error !== "success"
+            ? { ok: false, error: message.error }
+            : { ok: true, data: message.data },
+        )
+        if (replies.size === ids.length) {
+          finish(null)
+          return
         }
-        return
       }
     })
     socket.on("error", (err) => finish(err))
@@ -81,29 +96,41 @@ export function mpvCommand(command: unknown[], timeoutMs = 1500): Promise<unknow
   })
 }
 
-async function getNumber(property: string): Promise<number | null> {
-  try {
-    const value = await mpvCommand(["get_property", property])
-    return typeof value === "number" && Number.isFinite(value) ? value : null
-  } catch {
-    return null
-  }
+/** Send one command and wait for its reply. Rejects if mpv isn't reachable. */
+export async function mpvCommand(command: unknown[], timeoutMs = 1500): Promise<unknown> {
+  const [reply] = await mpvRequests([command], timeoutMs)
+  if (!reply!.ok) throw new Error(`mpv: ${reply!.error}`)
+  return reply!.data
 }
 
-/** Current playback, or null when no mpv is listening. */
+function asNumber(reply: Reply | undefined): number | null {
+  return reply?.ok && typeof reply.data === "number" && Number.isFinite(reply.data) ? reply.data : null
+}
+
+/**
+ * Current playback, or null when no mpv is listening. All four properties
+ * are asked for over one connection (the panel polls this every few seconds).
+ */
 export async function getPlaybackState(): Promise<PlaybackState | null> {
-  let paused: unknown
+  let replies: Reply[]
   try {
-    paused = await mpvCommand(["get_property", "pause"])
+    replies = await mpvRequests([
+      ["get_property", "pause"],
+      ["get_property", "time-pos"],
+      ["get_property", "duration"],
+      ["get_property", "volume"],
+    ])
   } catch {
     return null
   }
-  const [position, duration, volume] = await Promise.all([
-    getNumber("time-pos"),
-    getNumber("duration"),
-    getNumber("volume"),
-  ])
-  return { paused: paused === true, position, duration, volume }
+  const [paused, position, duration, volume] = replies
+  if (!paused?.ok) return null
+  return {
+    paused: paused.data === true,
+    position: asNumber(position),
+    duration: asNumber(duration),
+    volume: asNumber(volume),
+  }
 }
 
 export async function togglePause(): Promise<void> {

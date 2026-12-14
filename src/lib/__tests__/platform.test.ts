@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { currentOs, findExecutable, installHint } from "@/lib/platform"
-import { exitReport } from "@/lib/player"
+import { exitReport, systemdRunArgs } from "@/lib/player"
 import { stayAwakeCommand } from "@/lib/stremio"
 
 const only = (...files: string[]) => (file: string) => files.includes(file)
@@ -68,6 +68,16 @@ describe("findExecutable", () => {
     expect(found).toBe("/opt/mpv/mpv")
   })
 
+  it("prefers mpv.exe over the mpv.com console wrapper on Windows", () => {
+    expect(
+      findExecutable("mpv", {
+        platform: "win32",
+        env: { Path: "C:\\Tools", PATHEXT: ".COM;.EXE;.BAT" },
+        exists: only("C:\\Tools\\mpv.com", "C:\\Tools\\mpv.exe"),
+      }),
+    ).toBe("C:\\Tools\\mpv.exe")
+  })
+
   it("returns null when the program is nowhere", () => {
     expect(findExecutable("mpv", { platform: "linux", env: { PATH: "/usr/bin" }, exists: () => false })).toBeNull()
   })
@@ -92,10 +102,20 @@ describe("exitReport", () => {
     expect(exitReport(7, "nope")).toEqual({ action: "closed", position: -1, duration: -1 })
   })
 
-  it("reports nothing when Nightscreen stopped mpv or mpv failed", () => {
+  it("reports nothing when Nightscreen or a signal stopped mpv", () => {
     expect(exitReport(4, null)).toBeNull()
-    expect(exitReport(1, null)).toBeNull()
+    expect(exitReport(143, null)).toBeNull()
     expect(exitReport(null, null)).toBeNull()
+  })
+
+  it("reports a stream mpv couldn't open, so the next one starts now", () => {
+    expect(exitReport(2, null)).toEqual({ action: "failed", code: 2 })
+    expect(exitReport(1, null)).toEqual({ action: "failed", code: 1 })
+  })
+
+  it("tags the report with the launch id, and drops a malformed one", () => {
+    expect(exitReport(0, null, "abc-123")).toEqual({ action: "ended", launchId: "abc-123" })
+    expect(exitReport(0, null, "bad id; rm")).toEqual({ action: "ended" })
   })
 })
 
@@ -117,5 +137,32 @@ describe("stayAwakeCommand", () => {
   it("uses systemd-inhibit on Linux, and nothing when it's missing", () => {
     expect(stayAwakeCommand("linux", () => "/usr/bin/systemd-inhibit")?.command).toBe("/usr/bin/systemd-inhibit")
     expect(stayAwakeCommand("linux", () => null)).toBeNull()
+  })
+
+  it("ties the Linux inhibit to the server's life, not 'sleep infinity'", () => {
+    const args = stayAwakeCommand("linux", () => "/usr/bin/systemd-inhibit", 4242)?.args ?? []
+    expect(args).not.toContain("infinity")
+    expect(args.at(-1)).toBe("while kill -0 4242 2>/dev/null; do sleep 30; done")
+  })
+})
+
+describe("systemdRunArgs", () => {
+  it("runs Nightscreen's mpv under its own unit and passes the launch id", () => {
+    const args = systemdRunArgs(
+      { HOME: "/home/k", DISPLAY: ":0", NIGHTSCREEN_PORT: "3847", NIGHTSCREEN_LAUNCH_ID: "abc-1" },
+      "bash",
+      ["/app/scripts/mpv-play.sh", "--", "http://x/0"],
+      { unit: "nightscreen-mpv", extraEnv: { NIGHTSCREEN_LAUNCH_ID: "abc-1" } },
+    )
+    expect(args).toContain("--unit=nightscreen-mpv")
+    expect(args).toContain("--collect")
+    expect(args).toContain("--setenv=NIGHTSCREEN_LAUNCH_ID=abc-1")
+    expect(args).toContain("--setenv=DISPLAY=:0")
+    expect(args.slice(-4)).toEqual(["bash", "/app/scripts/mpv-play.sh", "--", "http://x/0"])
+  })
+
+  it("gives other programs (Stremio) no fixed unit name", () => {
+    const args = systemdRunArgs({ HOME: "/home/k" }, "/usr/bin/stremio", [])
+    expect(args.some((a) => a.startsWith("--unit="))).toBe(false)
   })
 })

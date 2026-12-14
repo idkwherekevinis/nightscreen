@@ -61,6 +61,14 @@ export type NowPlaying = {
   poster?: string
   /** Seconds into the episode where playback started, when resuming. */
   resumedFromSec?: number
+  /**
+   * Tags the mpv started for this episode. mpv's exit report carries it back,
+   * so a report from an older mpv (still open while Next resolves a stream)
+   * can't stop or skip the episode that replaced it.
+   */
+  launchId?: string
+  /** True once mpv has been started for this episode (its position is this episode's). */
+  playerStarted?: boolean
 }
 
 export type LaunchLogEntry = {
@@ -108,7 +116,9 @@ export type SleepTimer = {
 
 /** A Stremio addon that answers /stream requests. */
 export type StreamSource = {
-  /** Addon base URL, without /manifest.json. */
+  /** Stable id for the row (hash of the full URL), sent by the API. */
+  id?: string
+  /** Addon base URL, without /manifest.json. The API sends it redacted. */
   url: string
   /** Name from the addon's manifest, when known. */
   name?: string

@@ -91,10 +91,7 @@ export function findExecutable(name: string, opts: FindOptions = {}): string | n
 
   const pathVar = env.PATH ?? env.Path ?? ""
   const dirs = pathVar.split(osName === "windows" ? ";" : ":").filter(Boolean)
-  const exts =
-    osName === "windows"
-      ? (env.PATHEXT || ".EXE;.CMD;.BAT;.COM").split(";").filter(Boolean).map((e) => e.toLowerCase())
-      : [""]
+  const exts = osName === "windows" ? windowsExtensions(env.PATHEXT) : [""]
   for (const dir of dirs) {
     for (const ext of exts) {
       const candidate = join(dir, name + ext)
@@ -107,6 +104,16 @@ export function findExecutable(name: string, opts: FindOptions = {}): string | n
   return null
 }
 
+/**
+ * Extensions to try on Windows, .exe first. PATHEXT usually lists .COM first,
+ * and mpv ships an mpv.com console wrapper beside mpv.exe: started through the
+ * wrapper, the pid Nightscreen holds isn't mpv's own.
+ */
+function windowsExtensions(pathext: string | undefined): string[] {
+  const listed = (pathext || ".EXE;.CMD;.BAT;.COM").split(";").filter(Boolean).map((e) => e.toLowerCase())
+  return [".exe", ...listed.filter((e) => e !== ".exe")]
+}
+
 /** Where Stremio's desktop app lives on a Mac, if it's installed. */
 export function macStremioApp(exists: (file: string) => boolean = fs.existsSync): string | null {
   const home = process.env.HOME || os.homedir()
@@ -114,6 +121,35 @@ export function macStremioApp(exists: (file: string) => boolean = fs.existsSync)
     if (exists(/*turbopackIgnore: true*/ app)) return app
   }
   return null
+}
+
+/** True while the process with this id runs. */
+export function isPidAlive(pid: number | undefined): boolean {
+  if (!pid) return false
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch (err) {
+    // EPERM: it exists but belongs to someone else.
+    return (err as NodeJS.ErrnoException).code === "EPERM"
+  }
+}
+
+/**
+ * Stop one process and what it started, and nothing else: the process group
+ * of a detached child on Linux and macOS, the process tree on Windows.
+ */
+export async function killProcessTree(pid: number | undefined, detached: boolean): Promise<void> {
+  if (!pid) return
+  if (currentOs() === "windows") {
+    await execFile("taskkill", ["/PID", String(pid), "/T", "/F"], { windowsHide: true }).catch(() => undefined)
+    return
+  }
+  try {
+    process.kill(detached ? -pid : pid, "SIGTERM")
+  } catch {
+    // Already gone.
+  }
 }
 
 /** True while a process with this program name runs (mpv, not mpv-something). */

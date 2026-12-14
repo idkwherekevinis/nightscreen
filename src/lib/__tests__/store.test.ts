@@ -65,4 +65,44 @@ describe("store", () => {
     const store = await readStore()
     expect(store.progress.b).toBe("2")
   })
+
+  it("sets an unreadable store.json aside and starts from the defaults", async () => {
+    await fs.writeFile(path.join(dir, "data", "store.json"), '{"shows": [oops')
+    const { readStore } = await import("@/lib/store")
+    const store = await readStore()
+    expect(store.shows).toEqual([])
+    const files = await fs.readdir(path.join(dir, "data"))
+    const copies = files.filter((f) => f.startsWith("store.json.corrupt-"))
+    expect(copies).toHaveLength(1)
+    expect(await fs.readFile(path.join(dir, "data", copies[0]!), "utf8")).toBe('{"shows": [oops')
+    // The new store.json is valid again.
+    JSON.parse(await fs.readFile(path.join(dir, "data", "store.json"), "utf8"))
+  })
+
+  it.skipIf(process.platform === "win32")("keeps store.json private to this user", async () => {
+    const { updateStore } = await import("@/lib/store")
+    await updateStore((s) => {
+      s.progress.a = "1"
+    })
+    const mode = (await fs.stat(path.join(dir, "data", "store.json"))).mode & 0o777
+    expect(mode).toBe(0o600)
+  })
+
+  it("shares one write queue between copies of the module", async () => {
+    // The production build bundles store.ts more than once.
+    const first = await import("@/lib/store")
+    vi.resetModules()
+    const second = await import("@/lib/store")
+    expect(second).not.toBe(first)
+    await first.readStore()
+    await Promise.all(
+      Array.from({ length: 20 }, (_, i) =>
+        (i % 2 ? first : second).updateStore((s) => {
+          s.progress[`show-${i}`] = `ep-${i}`
+        }),
+      ),
+    )
+    const store = await first.readStore()
+    expect(Object.keys(store.progress)).toHaveLength(20)
+  })
 })

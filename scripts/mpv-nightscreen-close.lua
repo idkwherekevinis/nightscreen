@@ -1,8 +1,9 @@
--- Closing the player yourself (q, Q or the window's close button) means "stop",
--- not "this episode is over". mpv exits with code 0 in both cases, so these keys
--- quit with code 7 instead, and scripts/mpv-play.sh tells Nightscreen to stop
--- TV mode rather than start the next episode. Where you were is written to
--- $NIGHTSCREEN_CLOSE_FILE so Start can pick up from there.
+-- Closing the player yourself (q, Q, the window's close button or a media
+-- Stop/Power key) means "stop", not "this episode is over". mpv exits with
+-- code 0 in both cases, so these keys quit with code 7 instead, and
+-- scripts/mpv-play.sh tells Nightscreen to stop TV mode rather than start the
+-- next episode. Where you were is written to $NIGHTSCREEN_CLOSE_FILE so Start
+-- can pick up from there.
 local CLOSED_BY_USER = 7
 
 local function close()
@@ -19,6 +20,8 @@ local function close()
   mp.commandv("quit", tostring(CLOSED_BY_USER))
 end
 
-for _, key in ipairs({ "q", "Q", "CLOSE_WIN" }) do
+-- STOP and POWER are remote and media keys; mpv binds them to a plain quit
+-- (code 0), which would read as the end of the episode and start the next one.
+for _, key in ipairs({ "q", "Q", "CLOSE_WIN", "STOP", "POWER" }) do
   mp.add_forced_key_binding(key, "nightscreen-close-" .. key, close)
 end
