@@ -83,6 +83,7 @@ export function ShelfTransfer({
       {message ? (
         <p
           className={`text-xs ${message.error ? "text-[var(--ns-warn)]" : "text-[var(--ns-muted)]"}`}
+          role="status"
         >
           {message.text}
         </p>

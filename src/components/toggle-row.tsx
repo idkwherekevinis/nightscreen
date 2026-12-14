@@ -1,10 +1,21 @@
 "use client"
 
+import {
+  switchThumbClass,
+  switchThumbOff,
+  switchThumbOn,
+  switchTrackClass,
+  switchTrackOff,
+  switchTrackOn,
+} from "@/components/ui/switch"
+
+/** A labelled on/off row; the whole row is the switch. Looks like ui/switch. */
 export function ToggleRow(props: {
   id: string
   label: string
   checked: boolean
   onChange: (value: boolean) => void
+  disabled?: boolean
 }) {
   return (
     <button
@@ -12,20 +23,19 @@ export function ToggleRow(props: {
       id={props.id}
       role="switch"
       aria-checked={props.checked}
-      className="flex w-full items-center justify-between gap-4 rounded-md py-1.5 text-left transition-colors hover:bg-white/5"
+      disabled={props.disabled}
+      className="flex w-full min-w-0 items-center justify-between gap-4 py-1.5 text-left transition-colors hover:bg-white/5 disabled:cursor-not-allowed disabled:opacity-50 motion-reduce:transition-none"
       onClick={() => props.onChange(!props.checked)}
     >
-      <span className="text-sm font-medium text-[var(--ns-ink)]">{props.label}</span>
+      <span className="min-w-0 break-words text-sm font-medium text-[var(--ns-ink)]">
+        {props.label}
+      </span>
       <span
         aria-hidden
-        className={`relative inline-flex h-[18px] w-8 shrink-0 items-center transition-colors ${
-          props.checked ? "bg-[var(--ns-hot)]" : "bg-white/20"
-        }`}
+        className={`${switchTrackClass} ${props.checked ? switchTrackOn : switchTrackOff}`}
       >
         <span
-          className={`block size-3.5 bg-[var(--ns-on-hot)] transition-transform ${
-            props.checked ? "translate-x-[16px]" : "translate-x-[2px]"
-          }`}
+          className={`${switchThumbClass} ${props.checked ? switchThumbOn : switchThumbOff}`}
         />
       </span>
     </button>

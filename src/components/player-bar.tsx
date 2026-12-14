@@ -1,10 +1,13 @@
 "use client"
 
-import { useEffect, useState, useTransition } from "react"
+import { useEffect, useRef, useState, useTransition } from "react"
 import { FastForward, Pause, Play, Rewind, Volume1, Volume2 } from "lucide-react"
+import { usePoll } from "@/hooks/use-poll"
 import type { PlaybackState } from "@/lib/mpv-ipc"
 
 const POLL_MS = 2000
+/** Polls in a row without an answer from mpv before we call it disconnected. */
+const MISSES_BEFORE_DISCONNECTED = 3
 
 export function formatClock(totalSeconds: number | null): string {
   if (totalSeconds == null) return "--:--"
@@ -15,10 +18,33 @@ export function formatClock(totalSeconds: number | null): string {
   return h > 0 ? `${h}:${String(m).padStart(2, "0")}:${sec}` : `${m}:${sec}`
 }
 
-/** True when a key press is meant for a text field, not for the player. */
-function typingInField(target: EventTarget | null): boolean {
-  if (!(target instanceof HTMLElement)) return false
-  return target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName)
+/** Elements that have their own use for Space and the arrow keys. */
+const OWNS_KEYS =
+  "[role=switch], a, input, textarea, select, button, [role=listbox], ul, [contenteditable]:not([contenteditable=false])"
+
+/** A progress bar that says "12:03 of 23:40" to screen readers. */
+export function ProgressBar({ playback }: { playback: PlaybackState | null }) {
+  const position = playback?.position ?? null
+  const duration = playback?.duration ?? null
+  const progress =
+    position != null && duration ? Math.min(100, (position / duration) * 100) : 0
+  const known = position != null && duration != null && duration > 0
+  return (
+    <div
+      className="h-1.5 w-full overflow-hidden bg-[var(--ns-line)]"
+      role="progressbar"
+      aria-label="Episode progress"
+      aria-valuemin={0}
+      aria-valuemax={known ? Math.round(duration) : undefined}
+      aria-valuenow={known ? Math.round(Math.min(position, duration)) : undefined}
+      aria-valuetext={known ? `${formatClock(position)} of ${formatClock(duration)}` : "Unknown"}
+    >
+      <div
+        className="h-full bg-[var(--ns-hot)] transition-[width] duration-700 motion-reduce:transition-none"
+        style={{ width: `${progress}%` }}
+      />
+    </div>
+  )
 }
 
 /**
@@ -27,34 +53,35 @@ function typingInField(target: EventTarget | null): boolean {
  */
 export function PlayerBar({
   active,
+  mock = false,
   onError,
 }: {
   /** Something is playing (or starting), so it's worth asking mpv. */
   active: boolean
+  /** Mock launches are on, so no mpv will ever answer. */
+  mock?: boolean
   onError: (message: string) => void
 }) {
   const [playback, setPlayback] = useState<PlaybackState | null>(null)
+  const [misses, setMisses] = useState(0)
   const [pending, startTransition] = useTransition()
+  const bar = useRef<HTMLDivElement>(null)
 
-  useEffect(() => {
-    if (!active) return
-    let cancelled = false
-    const poll = async () => {
+  usePoll(
+    async () => {
       try {
         const res = await fetch("/api/player", { cache: "no-store" })
-        if (!cancelled && res.ok) setPlayback((await res.json()).playback ?? null)
+        if (!res.ok) throw new Error("player poll failed")
+        const next = ((await res.json()).playback ?? null) as PlaybackState | null
+        setPlayback(next)
+        setMisses((n) => (next ? 0 : n + 1))
       } catch {
-        // The next poll tries again.
+        setMisses((n) => n + 1)
       }
-    }
-    const first = setTimeout(poll, 0)
-    const id = setInterval(poll, POLL_MS)
-    return () => {
-      cancelled = true
-      clearTimeout(first)
-      clearInterval(id)
-    }
-  }, [active])
+    },
+    POLL_MS,
+    { enabled: active && !mock },
+  )
 
   function send(action: "pause" | "seek" | "volume", value?: number) {
     startTransition(async () => {
@@ -73,12 +100,13 @@ export function PlayerBar({
     })
   }
 
-  const live = active && playback != null
+  const live = active && !mock && playback != null
+  const disconnected = mock || misses >= MISSES_BEFORE_DISCONNECTED
 
   useEffect(() => {
     if (!live) return
     const onKey = (event: KeyboardEvent) => {
-      if (event.altKey || event.ctrlKey || event.metaKey || typingInField(event.target)) return
+      if (event.altKey || event.ctrlKey || event.metaKey || event.defaultPrevented) return
       const actions: Record<string, () => void> = {
         " ": () => send("pause"),
         ArrowLeft: () => send("seek", -10),
@@ -88,8 +116,16 @@ export function PlayerBar({
       }
       const run = actions[event.key]
       if (!run) return
-      // Buttons also react to Space; let them, so nothing fires twice.
-      if (event.key === " " && event.target instanceof HTMLButtonElement) return
+      const target = event.target instanceof Element ? event.target : null
+      const inBar = target != null && bar.current?.contains(target) === true
+      // Switches, links, fields, lists and other buttons keep their own keys.
+      if (target && !inBar && target.closest(OWNS_KEYS)) return
+      if (target instanceof HTMLElement && target.isContentEditable) return
+      // Arrows scroll the page unless focus is on nothing or on the player.
+      const onBody = target == null || target === document.body || target === document.documentElement
+      if (event.key.startsWith("Arrow") && !onBody && !inBar) return
+      // The player's own buttons already react to Space; don't fire twice.
+      if (event.key === " " && target instanceof HTMLButtonElement) return
       event.preventDefault()
       run()
     }
@@ -101,23 +137,24 @@ export function PlayerBar({
 
   if (!active) return null
 
-  const progress =
-    playback?.position != null && playback.duration
-      ? Math.min(100, (playback.position / playback.duration) * 100)
-      : 0
-
   return (
-    <div className="space-y-3" aria-label="Player">
+    <div ref={bar} className="space-y-3" role="group" aria-label="Player">
       <div className="space-y-1">
-        <div className="h-1.5 w-full overflow-hidden bg-[var(--ns-line)]">
-          <div
-            className="h-full bg-[var(--ns-hot)] transition-[width] duration-700"
-            style={{ width: `${progress}%` }}
-          />
-        </div>
-        <div className="flex justify-between text-xs tabular-nums text-[var(--ns-muted)]">
-          <span>{formatClock(playback?.position ?? null)}</span>
-          <span>{live ? formatClock(playback?.duration ?? null) : "Waiting for the player…"}</span>
+        <ProgressBar playback={live ? playback : null} />
+        <div className="flex flex-wrap justify-between gap-x-3 text-xs tabular-nums text-[var(--ns-muted)]">
+          <span>{formatClock(live ? (playback?.position ?? null) : null)}</span>
+          {live ? (
+            <span>{formatClock(playback?.duration ?? null)}</span>
+          ) : disconnected ? (
+            <span role="status">
+              mpv isn&apos;t connected.{" "}
+              <a href="#setup" className="text-[var(--ns-ink)] underline underline-offset-2">
+                See Setup.
+              </a>
+            </span>
+          ) : (
+            <span role="status">Waiting for the player…</span>
+          )}
         </div>
       </div>
       <div className="flex flex-wrap items-center gap-1.5">
@@ -140,7 +177,7 @@ export function PlayerBar({
           <Volume1 />
         </IconButton>
         <span className="w-10 text-center text-xs tabular-nums text-[var(--ns-muted)]">
-          {playback?.volume != null ? `${Math.round(playback.volume)}%` : ""}
+          {live && playback?.volume != null ? `${Math.round(playback.volume)}%` : "--%"}
         </span>
         <IconButton label="Volume up (↑)" disabled={!live || pending} onClick={() => send("volume", 5)}>
           <Volume2 />

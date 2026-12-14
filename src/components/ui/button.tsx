@@ -5,7 +5,7 @@ import { cn } from "cn"
 // Square, monospace and uppercase, with a hard shadow that the button
 // presses into when clicked.
 const buttonVariants = cva(
-  "group/button inline-flex shrink-0 items-center justify-center border-2 border-transparent bg-clip-padding font-mono text-xs font-bold tracking-[0.12em] whitespace-nowrap uppercase transition-[transform,box-shadow,background-color,color,border-color] duration-75 outline-none select-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 active:not-aria-[haspopup]:translate-x-[3px] active:not-aria-[haspopup]:translate-y-[3px] active:not-aria-[haspopup]:shadow-none disabled:pointer-events-none disabled:opacity-40 aria-invalid:border-destructive aria-invalid:ring-3 aria-invalid:ring-destructive/20 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+  "group/button inline-flex shrink-0 items-center justify-center border-2 border-transparent bg-clip-padding font-mono text-xs font-bold tracking-[0.12em] whitespace-nowrap uppercase transition-[transform,box-shadow,background-color,color,border-color] duration-75 motion-reduce:transition-none outline-none select-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ns-ink)] active:not-aria-[haspopup]:translate-x-[3px] active:not-aria-[haspopup]:translate-y-[3px] active:not-aria-[haspopup]:shadow-none disabled:pointer-events-none disabled:opacity-40 aria-invalid:border-destructive aria-invalid:ring-3 aria-invalid:ring-destructive/20 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
   {
     variants: {
       variant: {
@@ -18,7 +18,7 @@ const buttonVariants = cva(
         ghost:
           "text-[var(--ns-muted)] hover:bg-muted hover:text-foreground aria-expanded:bg-muted aria-expanded:text-foreground",
         destructive:
-          "border-destructive bg-transparent text-destructive hover:bg-destructive hover:text-background focus-visible:border-destructive/40 focus-visible:ring-destructive/20",
+          "border-destructive bg-transparent text-destructive hover:bg-destructive hover:text-background",
         link: "normal-case tracking-normal text-primary underline-offset-4 hover:underline",
       },
       size: {

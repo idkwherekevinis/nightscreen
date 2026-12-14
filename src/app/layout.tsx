@@ -5,6 +5,9 @@ import "./globals.css"
 /** Monospace for everything you read and press. */
 const mono = JetBrains_Mono({
   variable: "--font-jetbrains",
+  // Only the weights the UI uses: regular, medium and bold, no italics.
+  weight: ["400", "500", "700"],
+  style: ["normal"],
   subsets: ["latin"],
 })
 

@@ -104,14 +104,16 @@ export function StreamSources() {
       </div>
 
       {!data && !error ? (
-        <p className="flex items-center gap-2 text-sm text-[var(--ns-muted)]">
-          <LoaderCircle className="size-4 animate-spin" /> Loading sources…
+        <p className="flex items-center gap-2 text-sm text-[var(--ns-muted)]" role="status">
+          <LoaderCircle className="size-4 animate-spin motion-reduce:animate-none" /> Loading sources…
         </p>
       ) : null}
 
       {data && data.fromEnv.length > 0 ? (
-        <p className="text-xs text-[var(--ns-muted)]">
-          {data.fromEnv.length} more from NIGHTSCREEN_STREAM_ADDONS, always asked first.
+        <p className="break-words text-xs text-[var(--ns-muted)] [overflow-wrap:anywhere]">
+          {data.fromEnv.length} more from{" "}
+          <code className="break-all font-mono text-[var(--ns-ink)]">NIGHTSCREEN_STREAM_ADDONS</code>,
+          always asked first.
         </p>
       ) : null}
 
@@ -121,8 +123,8 @@ export function StreamSources() {
             const { title, detail } = describeSource(source)
             return (
               <li
-                key={source.url}
-                className="rounded-md border border-[var(--ns-line)] px-3 py-2"
+                key={source.id ?? source.url}
+                className="min-w-0 border-2 border-[var(--ns-line)] px-3 py-2"
               >
                 <ToggleRow
                   id={`source-${index}`}
@@ -176,13 +178,13 @@ export function StreamSources() {
       ) : null}
 
       {data && enabledCount === 0 ? (
-        <p className="text-sm text-[var(--ns-warn)]">
+        <p className="text-sm text-[var(--ns-warn)]" role="status">
           No sources are on, so nothing can play until you add or turn one on.
         </p>
       ) : null}
 
       <form
-        className="flex gap-2"
+        className="flex min-w-0 gap-2"
         onSubmit={(e) => {
           e.preventDefault()
           const url = draft.trim()
@@ -203,7 +205,11 @@ export function StreamSources() {
         </Button>
       </form>
 
-      {error ? <p className="text-sm text-[var(--ns-warn)]">{error}</p> : null}
+      {error ? (
+        <p className="break-words text-sm text-[var(--ns-warn)] [overflow-wrap:anywhere]" role="status">
+          {error}
+        </p>
+      ) : null}
 
       {data && !data.usingDefaults ? (
         <Button
