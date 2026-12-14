@@ -60,13 +60,18 @@ export function Dashboard({ initial }: { initial: AppStore }) {
   const [topError, setTopError] = useState<string | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
   const [pending, startTransition] = useTransition()
+  const searchActive = query.trim().length >= 2
   // null until mount — avoids SSR/client Date.now() hydration mismatch on "Next in"
   const [now, setNow] = useState<number | null>(null)
 
   useEffect(() => {
-    setNow(Date.now())
-    const id = setInterval(() => setNow(Date.now()), 1000)
-    return () => clearInterval(id)
+    const tick = () => setNow(Date.now())
+    const first = setTimeout(tick, 0)
+    const id = setInterval(tick, 1000)
+    return () => {
+      clearTimeout(first)
+      clearInterval(id)
+    }
   }, [])
 
   useEffect(() => {
@@ -79,8 +84,8 @@ export function Dashboard({ initial }: { initial: AppStore }) {
   }, [])
 
   useEffect(() => {
+    // topLoading starts true, so there's nothing to set before the fetch.
     let cancelled = false
-    setTopLoading(true)
     void fetch("/api/top-anime?limit=40")
       .then(async (res) => {
         const data = await res.json()
@@ -105,11 +110,8 @@ export function Dashboard({ initial }: { initial: AppStore }) {
   }, [])
 
   useEffect(() => {
-    if (query.trim().length < 2) {
-      setResults([])
-      setSearchError(null)
-      return
-    }
+    // Short queries just hide the results (see searchActive below).
+    if (query.trim().length < 2) return
     const handle = setTimeout(() => {
       setSearching(true)
       void fetch(`/api/search?q=${encodeURIComponent(query.trim())}`)
@@ -372,10 +374,10 @@ export function Dashboard({ initial }: { initial: AppStore }) {
               {searching && (
                 <p className="text-xs text-[var(--ns-muted)]">Searching…</p>
               )}
-              {searchError && (
+              {searchActive && searchError && (
                 <p className="text-xs text-[var(--ns-warn)]">{searchError}</p>
               )}
-              {results.length > 0 && (
+              {searchActive && results.length > 0 && (
                 <ul className="ns-results max-h-56 overflow-auto">
                   {results.map((hit) => {
                     const imdbId = hit.imdb_id || hit.id

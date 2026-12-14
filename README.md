@@ -1,66 +1,84 @@
 # Nightscreen
 
-Hands-off anime TV for a **Linux laptop + external monitor**, driven by **Stremio**.
+Hands-off anime TV for a **Linux laptop + external monitor**.
 
-You curate an allowlist of shows you already have in Stremio. Nightscreen picks what to play next, opens Stremio via deep link, keeps the laptop awake, and advances after each episode’s runtime — so you don’t have to babysit the remote.
+You keep a shelf of shows. Nightscreen picks what to play next, finds a stream through Stremio addons, plays it fullscreen in **mpv** with English subtitles on, keeps the laptop awake, and moves to the next episode when one ends. You don't have to touch the remote.
 
-## Local setup (`~/code`)
+## What you need
+
+- Linux with a desktop session (X11 or Wayland)
+- [Node.js](https://nodejs.org/) 20 or newer
+- [mpv](https://mpv.io/) — plays the episodes
+- [Stremio](https://www.stremio.com/) desktop — Nightscreen uses its local streaming server on port 11470 and starts it if needed
+- Optional: `jq` (nicer output from the `anime` command), `xdotool`
+
+Only add stream addons and sources you're allowed to use.
+
+## Quick start
 
 ```bash
-mkdir -p ~/code
-cd ~/code
-# if this repo isn’t already here:
-# git clone <your-repo-url> nightscreen && cd nightscreen
-cd ~/code/stremio-anime-tv   # or nightscreen — wherever you cloned
-
+git clone <your-repo-url> ~/code/stremio-anime-tv
+cd ~/code/stremio-anime-tv
 npm install
 npm run dev
 ```
 
-Open [http://localhost:3847](http://localhost:3847).
+Open [http://localhost:3847](http://localhost:3847), check the shelf, and press **Start TV mode**.
 
-Optional symlink (matches this agent’s layout):
+### The `anime` command
+
+`scripts/anime` runs Nightscreen as a background service so starting TV is one command:
 
 ```bash
-ln -sfn "$(pwd)" ~/code/stremio-anime-tv
+ln -sfn "$(pwd)/scripts/anime" ~/.local/bin/anime
+
+anime            # start TV mode (starts the server if it isn't running)
+anime --setup    # open the control panel
+anime --stop     # stop playback, keep the server warm
+anime --off      # stop playback and shut the server down
+anime --status
 ```
 
-### Laptop checklist
-
-1. Install [Stremio](https://www.stremio.com/) and confirm `stremio` or `xdg-open stremio://…` works.
-2. Optional but useful: `sudo apt install xdotool` so Nightscreen can press **Enter** to confirm the first stream.
-3. Plug in the monitor, set Stremio to that display, fullscreen it.
-4. In Nightscreen: search/add your anime, disable mock launches, hit **Start TV mode**.
+The first run installs a systemd user service (`nightscreen.service`) pointed at wherever this checkout lives. Without systemd it falls back to a plain background process with logs in `~/.local/state/nightscreen/server.log`.
 
 ## How it works
 
-- **Shelf** — allowlist of series (Cinemeta / IMDb ids).
-- **Start TV mode** — picks a show, builds `stremio:///detail/series/…`, launches Stremio.
-- **Continue-then-hop** (default) — binge N episodes of one show, then jump to another.
-- **Random episodes** — fully shuffle within the shelf.
-- **Stay awake** — `systemd-inhibit` while TV mode is on.
-- **Auto-advance** — uses Cinemeta runtime + a small buffer (override with Next / New show anytime).
+- **Shelf** — the shows and films Nightscreen may pick from (Cinemeta / IMDb ids). Search to add more, or add from the **Top anime** list (from AniList).
+- **Picking** — *random episodes* shuffles across the shelf; *continue then hop* watches a few episodes of one show in order, then switches. Show weights make favourites come up more often.
+- **Playing** — streams come from the configured Stremio addons, are ranked (1080p, subbed releases first, cams last), prepared on Stremio's streaming server and opened in mpv. The next show hop is warmed up in the background so switching is quick.
+- **Next episode** — when mpv reaches the end of the file it tells Nightscreen to move on. A backup timer based on the episode runtime covers the case where that signal never arrives; it waits while mpv is still open, so pausing doesn't skip the episode.
+- **Controls** — Next, New show, Replay and Stop in the panel. Stop also cancels a stream that is still loading.
+- **Stay awake** — `systemd-inhibit` keeps the laptop from sleeping while TV mode is on.
 
-State lives in `data/store.json` (gitignored). A new checkout copies `data/default-shelf.json` into that file, so the allowlist and playback policy are already set. Edit the default file and delete `data/store.json` to apply a new shelf.
+## Your shelf and settings
 
-## Scripts
+State lives in `data/store.json` (not committed). On a fresh checkout it's created from `data/default-shelf.json`, which holds the shelf and playback settings this repo ships with. To make your own default, edit that file and delete `data/store.json`.
 
-| Command        | What it does                          |
-| -------------- | ------------------------------------- |
-| `npm run dev`  | Dev server on `0.0.0.0:3847`          |
-| `npm run build`| Production build                      |
-| `npm start`    | Production server on `0.0.0.0:3847`   |
+## Configuration
 
-### Mock mode (no Stremio)
+Copy `.env.example` to `.env.local` and adjust:
 
-```bash
-NIGHTSCREEN_MOCK=1 npm run dev
-```
+| Variable | Default | What it does |
+| --- | --- | --- |
+| `NIGHTSCREEN_MOCK` | `0` | `1` logs launches instead of opening mpv (UI work, headless boxes) |
+| `NIGHTSCREEN_STREAM_ADDONS` | — | Comma-separated Stremio addon base URLs to ask for streams, tried first |
+| `NIGHTSCREEN_TORRENTIO_URL` | built-in | Replaces the first built-in addon URL |
+| `NIGHTSCREEN_STREAM_SERVER` | `http://127.0.0.1:11470` | Stremio streaming server |
+| `NIGHTSCREEN_PORT` | `3847` | Port the `anime` command and the mpv wrapper talk to |
+| `NIGHTSCREEN_PROD` | `0` | `1` makes the systemd service run the production build (`npm run build` first) |
 
-Or toggle **Mock launches** in the Behavior panel. Useful for UI work and cloud agents.
+## Development
 
-## Notes
+| Command | What it does |
+| --- | --- |
+| `npm run dev` | Dev server on `0.0.0.0:3847` |
+| `npm run build` | Production build |
+| `npm start` | Production server on `0.0.0.0:3847` |
+| `npm test` | Unit tests (vitest) |
+| `npm run lint` | ESLint |
 
-- Desktop Stremio deep links open the episode page; autoplay is best-effort (`autoPlay=true` + optional Enter via `xdotool`).
-- Only use library / sources you’re allowed to stream.
-- Designed as a long-running local Node process (`next dev` / `next start`), not serverless.
+Run with `NIGHTSCREEN_MOCK=1 npm run dev` (or turn on **Mock launches** in the panel) to work on the UI without mpv or Stremio.
+
+The app is a long-running local Node process (`next dev` / `next start`), not a serverless deployment: it keeps timers, spawns mpv and writes to `data/`.
+
+Activity is logged to `data/nightscreen.log`.

@@ -39,10 +39,22 @@ server_up() {
   curl -fsS --max-time 0.4 "${URL}/api/status" >/dev/null 2>&1
 }
 
+# The checked-in unit assumes ~/code/stremio-anime-tv; point it at wherever
+# this checkout actually lives so the service works from any folder.
+render_unit() {
+  NIGHTSCREEN_ROOT="$ROOT" awk '
+    # systemd treats % as a specifier, so a literal % must be written as %%.
+    /^WorkingDirectory=/ { dir = ENVIRON["NIGHTSCREEN_ROOT"]; gsub(/%/, "%%", dir); print "WorkingDirectory=" dir; next }
+    { print }
+  ' "$UNIT_SRC"
+}
+
 ensure_unit_installed() {
   mkdir -p "$(dirname "$UNIT_DST")"
-  if [[ ! -f "$UNIT_DST" ]] || ! cmp -s "$UNIT_SRC" "$UNIT_DST" 2>/dev/null; then
-    cp "$UNIT_SRC" "$UNIT_DST"
+  local rendered
+  rendered="$(render_unit)"
+  if [[ ! -f "$UNIT_DST" ]] || [[ "$(cat "$UNIT_DST")" != "$rendered" ]]; then
+    printf '%s\n' "$rendered" >"$UNIT_DST"
     systemctl --user daemon-reload 2>/dev/null || true
   fi
 }
