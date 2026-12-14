@@ -1,7 +1,9 @@
 import { clientStore } from "@/lib/client-store"
-import { rejectCrossSite } from "@/lib/request-guard"
+import { isChannelId } from "@/lib/channels"
+import { readJsonBody, rejectCrossSite } from "@/lib/request-guard"
 import { cleanLaunchId } from "@/lib/player"
 import {
+  ChannelError,
   NotPlayingError,
   advance,
   notThisOne,
@@ -12,6 +14,7 @@ import {
   setSleepTimer,
   startTv,
   stopTv,
+  switchChannel,
 } from "@/lib/orchestrator"
 
 export const runtime = "nodejs"
@@ -30,11 +33,15 @@ type Action =
   | "skip"
   | "never"
   | "drop-show"
+  | "channel"
 
 export async function POST(request: Request) {
   const blocked = rejectCrossSite(request)
   if (blocked) return blocked
-  const body = ((await request.json().catch(() => null)) ?? {}) as {
+  const read = await readJsonBody(request)
+  if (!read.ok) return read.response
+  const raw = read.body
+  const body = (raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {}) as {
     action?: Action
     /** For "sleep": minutes, "episode", or null for off. */
     value?: unknown
@@ -50,6 +57,10 @@ export async function POST(request: Request) {
      * launchId (above) names that very launch, so a reopened episode counts as changed.
      */
     episodeId?: unknown
+    /** For "channel": the channel to pick from, or null for Everything. */
+    channelId?: unknown
+    /** For "channel": start it now (as Next does) instead of after this episode. */
+    now?: unknown
   }
   const action = body.action
   const launchId = cleanLaunchId(body.launchId)
@@ -106,13 +117,24 @@ export async function POST(request: Request) {
       }
       case "replay":
         return json(await replayCurrent())
+      case "channel": {
+        const channelId = body.channelId
+        if (channelId !== null && !isChannelId(channelId)) {
+          return Response.json({ error: "channelId must be a channel id, or null for Everything" }, { status: 400 })
+        }
+        if (body.now !== undefined && typeof body.now !== "boolean") {
+          return Response.json({ error: "now must be true or false" }, { status: 400 })
+        }
+        return json(await switchChannel(channelId, { now: body.now === true }))
+      }
       default:
         return Response.json({ error: "Unknown action" }, { status: 400 })
     }
   } catch (err) {
     const message = err instanceof Error ? err.message : "TV action failed"
     // 409: the screen changed under the button; the client just refreshes.
-    return Response.json({ error: message }, { status: err instanceof NotPlayingError ? 409 : 400 })
+    const status = err instanceof NotPlayingError ? 409 : err instanceof ChannelError ? err.status : 400
+    return Response.json({ error: message }, { status })
   }
 }
 

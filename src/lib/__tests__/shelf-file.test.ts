@@ -90,3 +90,16 @@ describe("per-show settings in a shelf file", () => {
     )
   })
 })
+
+describe("channels in a shelf file", () => {
+  it("a file without channels (the default shelf too) reads as none", () => {
+    expect(parseShelf(defaultShelf)!.channels).toEqual([])
+    expect(exportShelf({ shows: defaultShelf.shows })).not.toHaveProperty("channels")
+  })
+
+  it("round-trip with their overrides", () => {
+    const channels = [{ id: "ch-a", name: "Comfy", showIds: [defaultShelf.shows[0].imdbId], skipSpecials: false }]
+    const file = JSON.parse(JSON.stringify(exportShelf({ shows: defaultShelf.shows, channels })))
+    expect(parseShelf(file)!.channels).toEqual(channels)
+  })
+})

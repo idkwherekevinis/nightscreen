@@ -49,6 +49,47 @@ describe("store", () => {
     expect(store.progress).toEqual(old.progress)
   })
 
+  it("loads a store.json from before channels as Everything, and the default shelf unchanged", async () => {
+    const old = {
+      shows: [{ id: "a", imdbId: "tt1", name: "A", enabled: true, weight: 1 }],
+      policy: { bingeCount: 3, mode: "random-episode", skipSpecials: true },
+      runtime: { running: false, nowPlaying: null, bingeRemaining: 0, recentLaunches: [] },
+      progress: {},
+    }
+    await fs.writeFile(path.join(dir, "data", "store.json"), JSON.stringify(old))
+    const { readStore } = await import("@/lib/store")
+    const { activeChannel } = await import("@/lib/channels")
+    const store = await readStore()
+    expect(store).not.toHaveProperty("channels")
+    expect(store.runtime.activeChannelId).toBeUndefined()
+    expect(activeChannel(store)).toBeNull()
+
+    const shelf = JSON.parse(await fs.readFile(path.join(cwd, "data", "default-shelf.json"), "utf8"))
+    await fs.rm(path.join(dir, "data", "store.json"))
+    await fs.writeFile(path.join(dir, "data", "default-shelf.json"), JSON.stringify(shelf))
+    vi.resetModules()
+    const seeded = await (await import("@/lib/store")).readStore()
+    expect(seeded.shows).toEqual(shelf.shows)
+    expect(seeded).not.toHaveProperty("channels")
+  })
+
+  it("keeps channels and the active one, and cleans up bad entries", async () => {
+    const saved = {
+      shows: [{ id: "a", imdbId: "tt1", name: "A", enabled: true, weight: 1 }],
+      channels: [
+        { id: "ch-1", name: "Comfy", showIds: ["tt1", "tt404"], order: "inOrder" },
+        { id: "ch-2", name: "", showIds: [] },
+        "junk",
+      ],
+      runtime: { running: false, nowPlaying: null, bingeRemaining: 0, recentLaunches: [], activeChannelId: "ch-1" },
+    }
+    await fs.writeFile(path.join(dir, "data", "store.json"), JSON.stringify(saved))
+    const { readStore } = await import("@/lib/store")
+    const store = await readStore()
+    expect(store.channels).toEqual([{ id: "ch-1", name: "Comfy", showIds: ["tt1"], order: "inOrder" }])
+    expect(store.runtime.activeChannelId).toBe("ch-1")
+  })
+
   it("drops play history entries that aren't finite times", async () => {
     const store = {
       shows: [],

@@ -16,7 +16,7 @@ Only add stream addons and sources you're allowed to use.
 
 ## Desktop app
 
-Nightscreen also comes as a desktop app for Linux, macOS and Windows: it runs the server for you, opens the panel in its own window and sits in the tray (the menu bar on a Mac) with **Start TV**, **Next episode**, **New show**, **Stop TV**, the phone remote address and **Start at login**. Closing the window keeps it playing in the background; **Quit Nightscreen** in the tray stops everything.
+Nightscreen also comes as a desktop app for Linux, macOS and Windows: it runs the server for you, opens the panel in its own window and sits in the tray (the menu bar on a Mac) with **Start TV**, **Next episode**, **New show**, a **Channel** menu, **Stop TV**, the phone remote address and **Start at login**. Closing the window keeps it playing in the background; **Quit Nightscreen** in the tray stops everything.
 
 Build it on the system you want it for:
 
@@ -83,6 +83,7 @@ The first run installs a systemd user service (`nightscreen.service`) pointed at
 - **Shelf** — the shows and films Nightscreen may pick from (Cinemeta / IMDb ids). Search to add more, or add from the **Top anime** list (from AniList).
 - **Picking** — *random episodes* shuffles across the shelf; *continue then hop* watches a few episodes of one show in order, then switches. Show weights make favourites come up more often, and a hop never lands on the show that just played while another is on.
 - **Smart shuffle** — Nightscreen remembers when each episode last played (the newest 200 per show). Random picks favour episodes that never played or haven't in a while, and a show's last few picks sit out, so short shows stop repeating.
+- **Channels** — named picks of shows from your shelf ("Comfy", "Action", "Movie night"), each with its own episodes in a row, order and specials if you like. Switch from the panel, the phone remote or the tray; the episode on now keeps playing and the next one comes from the new channel. See [Channels](#channels).
 - **Per-show settings** — the sliders button on a shelf row sets that show's seasons (`2`, `1-3`, `3+` or `1,3,5`), order (in order or random) and episodes in a row. "Same as Behavior" follows the panel-wide settings. API: `PATCH /api/shows/<id>` with `seasons`, `fromSeason`, `toSeason`, `order` (`"random"` or `"inOrder"`), `bingeCount` (1–12) or `excludedEpisodes`; `null` clears a setting.
 - **Not this one** — on the panel and the phone remote: *Skip* plays something else without counting the episode as watched, *Never this episode* keeps it out of future picks (cleared from the show's settings), and *Turn off show* takes the show off the shuffle. API: `POST /api/tv` with `{ "action": "skip" | "never" | "drop-show", "episodeId": … }`.
 - **Up next** — about a minute before an episode ends, mpv shows "Up next: Show · S2E5" for a few seconds, and that is the episode that plays next. Turn it off under Behavior.
@@ -99,9 +100,20 @@ The first run installs a systemd user service (`nightscreen.service`) pointed at
 - **Closing the player** — pressing `q` or closing the mpv window stops TV mode, the same as Stop, rather than jumping to the next episode.
 - **Resume** — Stop (or the sleep timer, or closing the player) remembers where the episode was, and the next Start picks it up a few seconds earlier. Points in the first minute or last two minutes are skipped, and anything older than three days starts fresh.
 - **Sleep timer** — stop after this episode, or after 30 minutes, 1 hour or 2 hours. It's on the panel and the phone remote, and survives a restart of the app.
-- **Phone remote** — open `http://<laptop-ip>:3847/remote` on your phone (the panel shows the address) for big buttons: pause/play, skip back 10 s or ahead 30 s, volume, skip intro (while one is on screen), next episode, new show, not this one, start and stop. It talks to mpv over its IPC socket. You can add it to your home screen.
+- **Phone remote** — open `http://<laptop-ip>:3847/remote` on your phone (the panel shows the address) for big buttons: pause/play, skip back 10 s or ahead 30 s, volume, skip intro (while one is on screen), next episode, new show, not this one, start and stop, and a channel switcher once you have channels. It talks to mpv over its IPC socket. You can add it to your home screen.
 - **PIN lock** — the panel listens on your home network, so anyone on the same Wi-Fi can open it. Set `NIGHTSCREEN_PIN` (in `.env.local`) and every page and API asks for that PIN once per device. The `anime` command and the mpv wrapper get through with a private token the server keeps in `data/.internal-token`. After five wrong tries, each further try waits longer (1 minute, doubling up to an hour), counted for all devices together. The desktop app and the `anime` command are never locked out.
 - **Stay awake** — the laptop doesn't sleep while TV mode is on (see *How playback differs by system*).
+
+## Channels
+
+A channel is a named pick of shows from your one shelf, like "Comfy", "Action" or "Movie night". **Everything** is always there: every show that is on, with Behavior as it is, which is how Nightscreen picks without channels.
+
+- **Make one** with **+ New channel** at the top of the panel: give it a name (up to 40 characters), tick its shows, and if you like open **Channel settings** to give it its own episodes in a row, order (in order or random) and whether to skip specials. Up to 20 channels; **Edit channels** renames, changes or deletes them. A show can be in several channels, and its shelf row shows them as tags.
+- **Pick one** from the chips at the top of the panel (arrow keys move between them, Space or Enter picks), the **Channel** list on the phone remote, or the tray's **Channel** menu. While TV mode runs, the episode on now plays to its end and the next pick comes from the new channel; **Switch now** starts the new channel straight away, as Next does.
+- **What still applies:** a show has to be on, on the shelf, to play, and a channel with no show turned on can't be picked. Settings go from the show's own, to the channel's, to Behavior. Deleting the channel that is on goes back to Everything; deleting a show takes it out of every channel.
+- **Export shelf** includes your channels, and **Import shelf** adds channels whose names you don't have yet (shows that aren't on your shelf are left out of them).
+
+API: `POST /api/channels` with `{ "name", "showIds"?, "bingeCount"?, "order"?, "skipSpecials"? }` makes one (show ids are IMDb ids of shows on the shelf); `PATCH /api/channels/<id>` changes any of those (`null` clears a setting); `DELETE /api/channels/<id>` deletes one; `GET /api/channels` lists them with `activeChannelId` (they're in `GET /api/status` too). `POST /api/tv` with `{ "action": "channel", "channelId": "<id>" | null, "now"?: true }` switches (`null` is Everything).
 
 ## Play your own files
 

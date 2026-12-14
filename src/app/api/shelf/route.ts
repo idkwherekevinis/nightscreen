@@ -1,3 +1,4 @@
+import { mergeChannels, parseChannels, pruneChannels } from "@/lib/channels"
 import { rejectCrossSite } from "@/lib/request-guard"
 import { exportShelf, mergeShelf, parseShelf } from "@/lib/shelf-file"
 import { pruneHistory } from "@/lib/shuffle"
@@ -35,6 +36,7 @@ export async function POST(request: Request) {
   }
   const mode = body?.mode === "replace" ? "replace" : "merge"
   let added = 0
+  let channelsAdded = 0
   const store = await updateStore((s) => {
     if (mode === "replace") {
       s.shows = parsed.shows
@@ -48,6 +50,24 @@ export async function POST(request: Request) {
       s.shows = merged.shows
       added = merged.added
     }
+    // Channels in the file: shows they name that aren't on the shelf now are dropped.
+    const incoming = parseChannels(parsed.channels, s.shows)
+    if (mode === "replace" && incoming.length > 0) {
+      s.channels = incoming
+      channelsAdded = incoming.length
+    } else if (incoming.length > 0) {
+      const merged = mergeChannels(s.channels ?? [], incoming)
+      s.channels = merged.channels
+      channelsAdded = merged.added
+    }
+    pruneChannels(s)
   })
-  return Response.json({ shows: store.shows, added, skipped: parsed.skipped, mode })
+  return Response.json({
+    shows: store.shows,
+    channels: store.channels ?? [],
+    added,
+    channelsAdded,
+    skipped: parsed.skipped,
+    mode,
+  })
 }

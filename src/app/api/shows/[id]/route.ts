@@ -1,3 +1,4 @@
+import { activeChannel, channelPolicy, pruneChannels } from "@/lib/channels"
 import { rejectCrossSite } from "@/lib/request-guard"
 import { applySettingsPatch, effectiveBinge, validateSettingsPatch } from "@/lib/show-settings"
 import { pruneHistory } from "@/lib/shuffle"
@@ -33,7 +34,7 @@ export async function PATCH(request: Request, { params }: Params) {
       if (s.runtime.nowPlaying?.showId === show.id && settings.bingeCount !== undefined) {
         s.runtime.bingeRemaining = Math.min(
           s.runtime.bingeRemaining,
-          effectiveBinge(show, s.policy) - 1,
+          effectiveBinge(show, channelPolicy(s.policy, activeChannel(s))) - 1,
         )
       }
     })
@@ -61,6 +62,8 @@ export async function DELETE(request: Request, { params }: Params) {
     s.shows = s.shows.filter((item) => item.id !== id && item.imdbId !== id)
     delete s.progress[id]
     pruneHistory(s)
+    // Channels keep no ids of shows that are gone.
+    pruneChannels(s)
   })
 
   return Response.json({ shows: store.shows })

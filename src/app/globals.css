@@ -373,3 +373,94 @@
 .ns-select:focus-visible {
   border-color: var(--ns-hot);
 }
+
+/* ---- Channels: chips to pick one, tags on shelf rows --------------------- */
+
+.ns-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 2.25rem;
+  padding: 0.25rem 0.75rem;
+  border: 2px solid var(--ns-line-strong);
+  background: var(--ns-panel-2);
+  color: var(--ns-ink);
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  transition:
+    border-color 120ms ease,
+    background 120ms ease;
+}
+
+.ns-chip:hover:not(:disabled) {
+  border-color: var(--ns-ink);
+}
+
+.ns-chip:disabled {
+  cursor: not-allowed;
+  color: var(--ns-line-strong);
+  border-style: dashed;
+}
+
+.ns-chip[aria-checked="true"] {
+  background: var(--ns-hot);
+  border-color: var(--ns-hot);
+  color: var(--ns-on-hot);
+  box-shadow: 3px 3px 0 var(--ns-shadow);
+}
+
+.ns-chip[aria-checked="true"]:hover:not(:disabled) {
+  border-color: var(--ns-ink);
+}
+
+/* A channel with nothing turned on: it can't be picked until one is. */
+.ns-chip[data-empty="true"]:not([aria-checked="true"]) {
+  color: var(--ns-muted);
+  border-style: dashed;
+}
+
+.ns-chip-count {
+  font-weight: 400;
+  opacity: 0.75;
+}
+
+/* Actions next to the channel chips: dashed until they are used. */
+.ns-chip-action {
+  border-style: dashed;
+  color: var(--ns-muted);
+}
+
+.ns-chip-action:hover:not(:disabled),
+.ns-chip-action[aria-expanded="true"] {
+  border-style: solid;
+  color: var(--ns-hot);
+  border-color: var(--ns-hot);
+}
+
+.ns-tag {
+  display: inline-block;
+  max-width: 12rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  border: 1px solid var(--ns-line-strong);
+  padding: 0 0.35rem;
+  font-size: 0.6875rem;
+  line-height: 1.25rem;
+  color: var(--ns-muted);
+}
+
+.ns-tag-hot {
+  border-color: var(--ns-hot);
+  color: var(--ns-hot);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ns-chip {
+    transition: none;
+  }
+}

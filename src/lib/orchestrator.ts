@@ -1,6 +1,14 @@
 import { randomUUID } from "crypto"
 import { limitToLocalEpisodes } from "@/lib/streams"
 import type { AnimeIdsHints } from "@/lib/anime-ids"
+import {
+  activeChannel,
+  activeChannelKey,
+  channelLabel,
+  channelView,
+  emptyChannelMessage,
+  enabledInChannel,
+} from "@/lib/channels"
 import { episodesFromMeta, getSeriesMeta } from "@/lib/cinemeta"
 import { setPresence } from "@/lib/discord"
 import { logEvent } from "@/lib/log"
@@ -35,6 +43,8 @@ import {
 } from "@/lib/types"
 
 type PrefetchSlot = {
+  /** The channel it was picked for (null: Everything); another channel can't use it. */
+  channelId: string | null
   show: AllowlistedShow
   episode: Episode
   prepared: PreparedStream | null
@@ -69,7 +79,7 @@ type GlobalOrchestrator = {
    * The next pick, decided early so "Up next" can name it. Tied to the launch
    * it was announced over; the advance after that launch plays it.
    */
-  upNext?: { launchId: string; target: Target } | null
+  upNext?: { launchId: string; channelId: string | null; target: Target } | null
 }
 
 const globalForOrch = globalThis as typeof globalThis & {
@@ -108,7 +118,6 @@ const OVERRUN_EXTEND_MS = 10 * 60_000
 /** Waits before trying an automatic advance again when no episode could be picked. */
 const ADVANCE_RETRY_DELAYS_MS = [30_000, 2 * 60_000, 5 * 60_000]
 
-const NO_SHOWS_MESSAGE = "Turn on at least one show on your shelf first."
 const NO_EPISODES_MESSAGE = "None of the shows on your shelf has episodes to play right now."
 const STARTING_NOTICE = "Starting stream…"
 
@@ -451,7 +460,7 @@ async function announceUpNext(gen: number, launchId: string) {
 async function planNextPick(gen: number, launchId: string): Promise<Target | null> {
   const state = orchState()
   if (state.upNext?.launchId === launchId) return state.upNext.target
-  const store = await readStore()
+  const store = channelView(await readStore())
   if (!store.runtime.running || store.runtime.nowPlaying?.launchId !== launchId) return null
   // Turned off in Behavior since this episode started.
   if (!store.policy.upNext) return null
@@ -464,7 +473,10 @@ async function planNextPick(gen: number, launchId: string): Promise<Target | nul
     (store.runtime.bingeRemaining <= 0 ? warmTarget(store) : null) ??
     (await pickNextTarget(store).catch(() => null))
   if (!target || !isCurrentGeneration(gen)) return null
-  state.upNext = { launchId, target }
+  // A channel switch while this was picked: its replan announces the new pick.
+  const channelId = activeChannelKey(store)
+  if (activeChannelKey(await readStore()) !== channelId) return null
+  state.upNext = { launchId, channelId, target }
   return target
 }
 
@@ -481,14 +493,15 @@ type Target = {
 
 /**
  * What to play next. Throws with the real reason when nothing can be picked:
- * no show turned on, no episodes anywhere, or Cinemeta failing.
+ * no show turned on, no episodes anywhere, or Cinemeta failing. `store` is
+ * the active channel's view (channelView): only its shows, its settings.
  */
 async function pickNextTarget(
   store: AppStore,
   opts?: { forceNewShow?: boolean },
 ): Promise<Target> {
   const enabled = store.shows.filter((s) => s.enabled)
-  if (enabled.length === 0) throw new Error(NO_SHOWS_MESSAGE)
+  if (enabled.length === 0) throw new Error(emptyChannelMessage(activeChannel(store)))
 
   const current = store.runtime.nowPlaying
   const skipSpecials = store.policy.skipSpecials
@@ -535,7 +548,8 @@ async function pickNextTarget(
     return { show, episode, bingeRemainingAfter: binge - 1, forceNewShow: true }
   }
   if (loadError) throw loadError
-  throw new Error(NO_EPISODES_MESSAGE)
+  const channel = activeChannel(store)
+  throw new Error(channel ? `None of the shows in “${channel.name}” has episodes to play right now.` : NO_EPISODES_MESSAGE)
 }
 
 /** Warm the next *show* hop (Torrentio + create) while the current anime plays. */
@@ -554,7 +568,7 @@ async function warmNextShow(currentShowId: string) {
   state.prefetching = true
   const gen = state.generation
   try {
-    const store = await readStore()
+    const store = channelView(await readStore())
     if (!store.runtime.running || store.runtime.nowPlaying?.showId !== currentShowId) {
       return
     }
@@ -580,6 +594,7 @@ async function warmNextShow(currentShowId: string) {
     if (gen !== state.generation) return
 
     state.prefetch = {
+      channelId: activeChannelKey(store),
       show: target.show,
       episode: target.episode,
       prepared,
@@ -593,12 +608,14 @@ async function warmNextShow(currentShowId: string) {
 }
 
 function takePrefetchFor(
+  store: AppStore,
   showId: string,
   episodeId: string,
 ): PrefetchSlot | null {
   const state = orchState()
   const slot = state.prefetch
   if (!slot) return null
+  if (slot.channelId !== activeChannelKey(store)) return null
   if (slot.show.id !== showId || slot.episode.id !== episodeId) return null
   if (Date.now() - slot.at > 50 * 60_000) return null
   state.prefetch = null
@@ -712,7 +729,7 @@ function playInBackground(
     const episodeLabel = `S${episode.season}E${episode.episode} · ${episode.name}`
     try {
       // Never waste time on season 0 when skip-specials is on (stale cache / race).
-      const storeNow = await readStore()
+      const storeNow = channelView(await readStore())
       if (storeNow.policy.skipSpecials && episode.season <= 0) {
         await updateStore((store) => {
           pushLaunch(store.runtime, {
@@ -989,7 +1006,7 @@ async function chooseAndPlay(
   // "Up next" already named the next episode on screen: play that one.
   const announced = takeAnnouncedPick(store, opts)
   if (announced) {
-    const slot = takePrefetchFor(announced.show.id, announced.episode.id)
+    const slot = takePrefetchFor(store, announced.show.id, announced.episode.id)
     return playEpisode(
       store,
       announced.show,
@@ -1003,7 +1020,7 @@ async function chooseAndPlay(
   // Prefer a warm show-hop prefetch when we're actually hopping shows.
   if (opts?.forceNewShow || store.runtime.bingeRemaining <= 0) {
     const warm = warmTarget(store)
-    const slot = warm && takePrefetchFor(warm.show.id, warm.episode.id)
+    const slot = warm && takePrefetchFor(store, warm.show.id, warm.episode.id)
     if (warm && slot) {
       return playEpisode(store, warm.show, slot.episode, warm.bingeRemainingAfter, slot.prepared, gen)
     }
@@ -1011,7 +1028,7 @@ async function chooseAndPlay(
 
   const target = await pickNextTarget(store, opts)
 
-  const slot = takePrefetchFor(target.show.id, target.episode.id)
+  const slot = takePrefetchFor(store, target.show.id, target.episode.id)
   return playEpisode(
     store,
     target.show,
@@ -1029,6 +1046,8 @@ async function chooseAndPlay(
 function warmTarget(store: AppStore): Target | null {
   const warm = orchState().prefetch
   if (!warm?.forceNewShow || Date.now() - warm.at >= 50 * 60_000) return null
+  // Picked for another channel (switched since): this channel picks afresh.
+  if (warm.channelId !== activeChannelKey(store)) return null
   const show = store.shows.find((s) => s.id === warm.show.id && s.enabled)
   if (!show || show.id === store.runtime.nowPlaying?.showId) return null
   if (!episodeAllowed(show, warm.episode)) return null
@@ -1051,6 +1070,7 @@ function takeAnnouncedPick(store: AppStore, opts?: { forceNewShow?: boolean }): 
   state.upNext = null
   const np = store.runtime.nowPlaying
   if (!planned || !np?.launchId || planned.launchId !== np.launchId) return null
+  if (planned.channelId !== activeChannelKey(store)) return null
   const show = store.shows.find((s) => s.id === planned.target.show.id && s.enabled)
   if (!show || !episodeAllowed(show, planned.target.episode)) return null
   // "New show" must leave the current one; an announced pick from it won't do.
@@ -1240,17 +1260,18 @@ export async function startTv(): Promise<AppStore> {
   }
   if (store.runtime.sleep?.at) armSleepTimer(store.runtime.sleep.at)
 
-  // Warm episode lists for the shelf so show hops don't wait on Cinemeta.
+  // Warm episode lists for the channel so show hops don't wait on Cinemeta.
+  const view = channelView(store)
   void Promise.all(
-    store.shows
+    view.shows
       .filter((s) => s.enabled)
       .slice(0, 12)
-      .map((s) => loadEpisodes(s, store.policy.skipSpecials).catch(() => [])),
+      .map((s) => loadEpisodes(s, view.policy.skipSpecials).catch(() => [])),
   )
 
   const gen = ++state.generation
   try {
-    const played = await chooseAndPlay(store, gen, { resume })
+    const played = await chooseAndPlay(channelView(store), gen, { resume })
     // Stop (or another action) may have landed while episodes were loading.
     if (!isCurrentGeneration(played.gen)) return readStore()
     store = await persistPlayback(played)
@@ -1407,7 +1428,7 @@ export async function advance(
   const gen = ++state.generation
   try {
     // "ended" follows normal binge rules; skip-show always hops.
-    const played = await chooseAndPlay(store, gen, { forceNewShow: reason === "skip-show" })
+    const played = await chooseAndPlay(channelView(store), gen, { forceNewShow: reason === "skip-show" })
     if (!isCurrentGeneration(played.gen)) return readStore()
     state.pickFailStreak = 0
     store = await persistPlayback(played)
@@ -1500,6 +1521,7 @@ export async function notThisOne(kind: NotThisOne, episodeId?: string, launchId?
   let np: NowPlaying | null = null
   let action: NotThisOne = kind
   let enabledLeft = 0
+  let channelName: string | null = null
   const after = await updateStore((s) => {
     const live = s.runtime.nowPlaying
     if (!live) throw new NotPlayingError("Nothing is playing.")
@@ -1518,7 +1540,9 @@ export async function notThisOne(kind: NotThisOne, episodeId?: string, launchId?
     }
     if (current && action === "never") excludeEpisode(current, live.episodeId)
     if (current && action === "drop-show") current.enabled = false
-    enabledLeft = s.shows.filter((item) => item.enabled).length
+    const channel = activeChannel(s)
+    channelName = channel?.name ?? null
+    enabledLeft = enabledInChannel(s, channel)
   })
   const was = np as NowPlaying | null
   if (!was) return after
@@ -1527,16 +1551,81 @@ export async function notThisOne(kind: NotThisOne, episodeId?: string, launchId?
   if (action !== "drop-show") return advance("next")
   const stopped = (why: string) =>
     stopTv({ notice: `Turned off ${was.showName}. ${why}, so TV mode stopped`, forgetSpot: true })
-  if (enabledLeft === 0) return stopped("No other show is on")
+  const inChannel = channelName ? ` in “${channelName}”` : ""
+  if (enabledLeft === 0) return stopped(`No other show${inChannel} is on`)
   try {
     return await advance("skip-show", { throwOnPickFailure: true })
   } catch (err) {
     // The other shows have nothing to play: don't leave the dropped show on screen.
     const message = err instanceof Error ? err.message : String(err)
     return stopped(
-      message === NO_EPISODES_MESSAGE
-        ? "None of the other shows has episodes to play right now"
+      message.startsWith("None of the shows")
+        ? `None of the other shows${inChannel} has episodes to play right now`
         : `No other show could be picked (${message})`,
     )
   }
 }
+
+/** A channel request that can't be done, with the HTTP status to answer with. */
+export class ChannelError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+  ) {
+    super(message)
+  }
+}
+
+/**
+ * Forget picks made for the channel that was active (the prepared show hop
+ * and the "Up next" pick), after a switch or an edit of the active channel.
+ * The episode on screen and its timers stay as they are: no new generation.
+ * When "Up next" was already on screen, the new pick is announced instead,
+ * and the next show of the new channel is warmed while this episode plays.
+ */
+export function replanPicks(): void {
+  const state = orchState()
+  const announced = state.upNext
+  clearPlannedPicks()
+  const gen = state.generation
+  void readStore()
+    .then((store) => {
+      const np = store.runtime.nowPlaying
+      if (!store.runtime.running || !np || !isCurrentGeneration(gen)) return
+      scheduleShowPrefetch(np.showId)
+      if (announced && announced.launchId === np.launchId) return announceUpNext(gen, announced.launchId)
+    })
+    .catch(logFailure("replanning after a channel change failed"))
+}
+
+/**
+ * Pick from another channel (null: Everything). The episode on now keeps
+ * playing and the next pick comes from the new channel; with `now`, the new
+ * channel starts at once, as Next does (and TV mode starts if it was off).
+ * A channel with no show turned on can't be picked.
+ */
+export async function switchChannel(channelId: string | null, opts?: { now?: boolean }): Promise<AppStore> {
+  let changed = false
+  const store = await updateStore((s) => {
+    const target = channelId === null ? null : (s.channels?.find((c) => c.id === channelId) ?? null)
+    if (channelId !== null && !target) throw new ChannelError("That channel doesn't exist any more.", 404)
+    if (target && enabledInChannel(s, target) === 0) throw new ChannelError(emptyChannelMessage(target), 400)
+    changed = activeChannelKey(s) !== (target?.id ?? null)
+    s.runtime.activeChannelId = target?.id ?? null
+    if (!changed) return
+    // A binge of the old channel's show ends here: the next pick is the new channel's.
+    s.runtime.bingeRemaining = 0
+    if (s.runtime.running && !opts?.now) {
+      s.runtime.notice = `Channel: ${channelLabel(target)}. The next pick comes from it.`
+    }
+  })
+  if (changed) {
+    logEvent("play", "channel", { channel: channelLabel(activeChannel(store)), now: !!opts?.now })
+    // Switching now starts afresh below; otherwise plan the new channel's next pick.
+    if (opts?.now) clearPlannedPicks()
+    else replanPicks()
+  }
+  if (opts?.now) return advance("next")
+  return store
+}
+

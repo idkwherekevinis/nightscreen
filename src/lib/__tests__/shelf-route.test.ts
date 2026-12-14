@@ -128,3 +128,49 @@ describe("POST /api/shelf", () => {
     expect(memStore.shows).toHaveLength(2)
   })
 })
+
+describe("channels in a shelf file", () => {
+  it("are exported when there are any, and left out when there are none", async () => {
+    expect(await (await GET()).json()).not.toHaveProperty("channels")
+    memStore.channels = [{ id: "ch-comfy", name: "Comfy", showIds: ["tt0000001"], bingeCount: 2 }]
+    const body = await (await GET()).json()
+    expect(body.channels).toEqual(memStore.channels)
+  })
+
+  it("merge adds channels with free names and drops shows that aren't on the shelf", async () => {
+    memStore.channels = [{ id: "ch-comfy", name: "Comfy", showIds: ["tt0000001"] }]
+    const res = await post({
+      shelf: {
+        shows: [show("tt0000003", "New")],
+        channels: [
+          { id: "ch-comfy", name: "comfy", showIds: ["tt0000003"] },
+          { id: "ch-x", name: "Action", showIds: ["tt0000003", "tt0000002", "tt0000999"], order: "random", bingeCount: "x" },
+          "junk",
+        ],
+      },
+    })
+    expect(res.status).toBe(200)
+    const body = await res.json()
+    expect(body.channelsAdded).toBe(1)
+    expect(memStore.channels).toEqual([
+      { id: "ch-comfy", name: "Comfy", showIds: ["tt0000001"] },
+      { id: "ch-x", name: "Action", showIds: ["tt0000003", "tt0000002"], order: "random" },
+    ])
+  })
+
+  it("replace takes the file's channels, and keeps one's own (pruned) when the file has none", async () => {
+    memStore.channels = [{ id: "ch-mine", name: "Mine", showIds: ["tt0000001", "tt0000002"] }]
+    memStore.runtime.activeChannelId = "ch-mine"
+    await post({ shelf: { shows: [show("tt0000002", "B")] }, mode: "replace" })
+    expect(memStore.channels).toEqual([{ id: "ch-mine", name: "Mine", showIds: ["tt0000002"] }])
+    expect(memStore.runtime.activeChannelId).toBe("ch-mine")
+
+    await post({
+      shelf: { shows: [show("tt0000002", "B")], channels: [{ id: "ch-new", name: "New", showIds: ["tt0000002"] }] },
+      mode: "replace",
+    })
+    expect(memStore.channels).toEqual([{ id: "ch-new", name: "New", showIds: ["tt0000002"] }])
+    // The channel that was on is gone: back to Everything.
+    expect(memStore.runtime.activeChannelId).toBeNull()
+  })
+})

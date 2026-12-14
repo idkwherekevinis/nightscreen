@@ -640,17 +640,40 @@ function setStartAtLogin(on) {
 
 // ---- Tray -------------------------------------------------------------------
 
-/** @param {string} action */
-async function tv(action) {
+/**
+ * @param {string} action
+ * @param {Record<string, unknown>} [extra] more fields for the request, such as a channel id
+ */
+async function tv(action, extra = {}) {
   try {
-    const res = await api("/api/tv", { method: "POST", body: JSON.stringify({ action }) })
+    const res = await api("/api/tv", { method: "POST", body: JSON.stringify({ action, ...extra }) })
     const body = await res.json().catch(() => ({}))
     if (!res.ok) throw new Error(body.error || `Request failed (${res.status})`)
     lastStatus = body
   } catch (err) {
+    // A radio item has already moved its check: build the menu again from
+    // the last known state, even though nothing in it changed.
+    trayKey = ""
     dialog.showErrorBox(APP_NAME, err instanceof Error ? err.message : String(err))
   }
   refreshTray()
+}
+
+/**
+ * The channels for the tray's Channel menu: Everything first, then the
+ * user's own, with the one picks come from now. A channel id that no longer
+ * exists counts as Everything, as on the server.
+ */
+function trayChannels() {
+  /** @type {{ id: string, name: string }[]} */
+  const list = Array.isArray(lastStatus?.channels)
+    ? lastStatus.channels
+        .filter((/** @type {any} */ c) => c && typeof c.id === "string" && typeof c.name === "string")
+        .map((/** @type {any} */ c) => ({ id: c.id, name: c.name }))
+    : []
+  const wanted = lastStatus?.runtime?.activeChannelId
+  const active = list.some((c) => c.id === wanted) ? wanted : null
+  return { list, active }
 }
 
 async function pollStatus() {
@@ -702,7 +725,8 @@ function refreshTray() {
   const label = nowPlayingLabel()
   const remotes = remoteUrls()
   const atLogin = startsAtLogin()
-  const key = JSON.stringify([label, running, remotes, atLogin])
+  const channels = trayChannels()
+  const key = JSON.stringify([label, running, remotes, atLogin, channels])
   if (key === trayKey) return
   trayKey = key
   /** @type {Electron.MenuItemConstructorOptions[]} */
@@ -714,6 +738,18 @@ function refreshTray() {
       : { label: "Start TV", click: () => void tv("start") },
     { label: "Next episode", enabled: running, click: () => void tv("next") },
     { label: "New show", enabled: running, click: () => void tv("skip-show") },
+    {
+      label: "Channel",
+      submenu: [{ id: null, name: "Everything" }, ...channels.list].map((channel) => ({
+        // "&" would mark a keyboard shortcut on Windows and Linux.
+        label: IS_MAC ? channel.name : channel.name.replace(/&/g, "&&"),
+        type: "radio",
+        checked: channel.id === channels.active,
+        click: () => {
+          if (channel.id !== channels.active) void tv("channel", { channelId: channel.id, now: false })
+        },
+      })),
+    },
     { type: "separator" },
     { label: "Open Nightscreen", click: () => showWindow() },
     {

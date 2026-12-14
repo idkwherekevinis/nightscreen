@@ -9,8 +9,23 @@ vi.mock("@/lib/orchestrator", () => {
       return {}
     }
   class NotPlayingError extends Error {}
+  class ChannelError extends Error {
+    constructor(
+      message: string,
+      readonly status: number,
+    ) {
+      super(message)
+    }
+  }
   return {
     NotPlayingError,
+    ChannelError,
+    switchChannel: async (channelId: string | null, opts?: { now?: boolean }) => {
+      calls.push(["switchChannel", channelId, opts])
+      if (channelId === "ch-gone") throw new ChannelError("That channel doesn't exist any more.", 404)
+      if (channelId === "ch-empty") throw new ChannelError("None of the shows in “Empty” is turned on.", 400)
+      return { shows: [], channels: [], history: { a: { "x:1:1": 1 } }, runtime: { activeChannelId: channelId } }
+    },
     notThisOne: async (kind: string, episodeId?: string, launchId?: string) => {
       calls.push(["notThisOne", kind, episodeId, launchId])
       if (episodeId === "gone:1:1") throw new NotPlayingError("That episode isn't playing any more.")
@@ -119,5 +134,48 @@ describe("POST /api/tv answers", () => {
     expect(text).not.toContain("SECRETKEY")
     expect(JSON.parse(text).sources[0]).toMatchObject({ name: "Debrid", url: expect.stringContaining("…") })
     expect(JSON.parse(text)).not.toHaveProperty("history")
+  })
+})
+
+describe("POST /api/tv channel", () => {
+  it("switches channel for the next pick by default", async () => {
+    const res = await post({ action: "channel", channelId: "ch-comfy" })
+    expect(res.status).toBe(200)
+    expect(calls).toEqual([["switchChannel", "ch-comfy", { now: false }]])
+    const data = await res.json()
+    expect(data).not.toHaveProperty("history")
+    expect(data.runtime.activeChannelId).toBe("ch-comfy")
+  })
+
+  it("goes back to Everything with null, and can switch now", async () => {
+    const res = await post({ action: "channel", channelId: null, now: true })
+    expect(res.status).toBe(200)
+    expect(calls).toEqual([["switchChannel", null, { now: true }]])
+  })
+
+  it("rejects a missing or odd channel id and a non-boolean now", async () => {
+    for (const body of [
+      { action: "channel" },
+      { action: "channel", channelId: 5 },
+      { action: "channel", channelId: "../etc" },
+      { action: "channel", channelId: "ch-ok", now: "yes" },
+    ]) {
+      const res = await post(body)
+      expect(res.status).toBe(400)
+    }
+    expect(calls).toEqual([])
+  })
+
+  it("answers 404 for a channel that is gone and 400 for an empty one", async () => {
+    expect((await post({ action: "channel", channelId: "ch-gone" })).status).toBe(404)
+    const empty = await post({ action: "channel", channelId: "ch-empty" })
+    expect(empty.status).toBe(400)
+    expect((await empty.json()).error).toMatch(/Empty/)
+  })
+
+  it("refuses a body over the size limit", async () => {
+    const res = await post({ action: "channel", channelId: "ch-a", pad: "x".repeat(70 * 1024) })
+    expect(res.status).toBe(413)
+    expect(calls).toEqual([])
   })
 })

@@ -154,6 +154,11 @@ export type TvRuntime = {
   /** Where playback was stopped, so the next Start can pick up there. */
   resume?: ResumePoint
   recentLaunches: LaunchLogEntry[]
+  /**
+   * The channel picks come from (see channels.ts). null or missing: the
+   * implicit "Everything" channel, every show that is on, as before channels.
+   */
+  activeChannelId?: string | null
 }
 
 export type ResumePoint = {
@@ -200,8 +205,33 @@ export type FolderSource = {
 /** One row of the Stream sources list: an addon or a folder. */
 export type SourceRow = StreamSource | FolderSource
 
+/**
+ * A named selection of shows from the shelf, with optional overrides of
+ * Behavior. A show's own settings still win over these (show > channel >
+ * Behavior). Missing overrides follow Behavior.
+ */
+export type Channel = {
+  /** Stable id, made when the channel is created. */
+  id: string
+  /** 1 to 40 characters, unique (case ignored). */
+  name: string
+  /** IMDb ids of shows on the shelf. A show still has to be on to play. */
+  showIds: string[]
+  /** Episodes in a row before hopping shows, for shows without their own. */
+  bingeCount?: number
+  /** Random or in order, for shows without their own. */
+  order?: EpisodeOrder
+  /** Skip season 0 in this channel. */
+  skipSpecials?: boolean
+}
+
 export type AppStore = {
   shows: AllowlistedShow[]
+  /**
+   * Channels made in the panel. Missing (stores from before channels): only
+   * the implicit "Everything" channel exists.
+   */
+  channels?: Channel[]
   /**
    * Stream addons and folders chosen in the panel. Missing means "use the
    * built-in list", so existing installs keep working exactly as before.

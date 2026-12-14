@@ -1467,3 +1467,208 @@ describe("skipping openings and endings", () => {
   })
 })
 
+
+describe("Channels", () => {
+  const nearEnd = { paused: false, position: 24 * 60 - 65, duration: 24 * 60, volume: 100 }
+
+  function addChannel(id: string, showIds: string[], extra: Partial<NonNullable<AppStore["channels"]>[number]> = {}) {
+    memStore.channels = [...(memStore.channels ?? []), { id, name: `Channel ${id}`, showIds, ...extra }]
+  }
+
+  beforeEach(() => {
+    addShow("b", "tt2")
+    addShow("c", "tt3")
+  })
+
+  it("picks only from the shows in the active channel", async () => {
+    vi.spyOn(Math, "random").mockReturnValue(0)
+    memStore.policy.bingeCount = 1
+    addChannel("ch-x", ["tt2", "tt3"])
+    memStore.runtime.activeChannelId = "ch-x"
+    await startAndPlay()
+    expect(pending[0]!.key.startsWith("tt2:")).toBe(true)
+    for (let i = 1; i <= 4; i++) {
+      await orch.advance("ended")
+      await waitForPending(i + 1)
+      expect(pending[i]!.key.startsWith("tt1:")).toBe(false)
+      pending[i]!.release(true)
+      await flush()
+    }
+  })
+
+  it("Everything (no channel, or a deleted one) picks from the whole shelf", async () => {
+    vi.spyOn(Math, "random").mockReturnValue(0)
+    memStore.runtime.activeChannelId = "ch-deleted"
+    await startAndPlay()
+    expect(pending[0]!.key.startsWith("tt1:")).toBe(true)
+  })
+
+  it("applies the channel's overrides, under a show's own settings", async () => {
+    vi.spyOn(Math, "random").mockReturnValue(0)
+    memStore.policy.bingeCount = 3
+    memStore.progress.b = "tt2:1:1"
+    addChannel("ch-x", ["tt2", "tt3"], { bingeCount: 2, order: "inOrder" })
+    memStore.runtime.activeChannelId = "ch-x"
+    memStore.policy.mode = "random-episode"
+    await startAndPlay()
+    // In order, from the channel: the episode after the saved one.
+    expect(pending[0]!.key).toBe("tt2:1:2")
+    expect(memStore.runtime.bingeRemaining).toBe(1)
+    await orch.stopTv({ forgetSpot: true })
+
+    memStore.shows.find((s) => s.id === "b")!.bingeCount = 1
+    await startAndPlay()
+    expect(memStore.runtime.bingeRemaining).toBe(0)
+  })
+
+  it("can't switch to a channel with no show turned on, and says why", async () => {
+    memStore.shows.find((s) => s.id === "c")!.enabled = false
+    addChannel("ch-empty", ["tt3"])
+    await expect(orch.switchChannel("ch-empty")).rejects.toThrow(/None of the shows in “Channel ch-empty” is turned on/)
+    await expect(orch.switchChannel("ch-missing")).rejects.toBeInstanceOf(orch.ChannelError)
+    expect(memStore.runtime.activeChannelId).toBeUndefined()
+  })
+
+  it("won't start a channel whose shows were all turned off since", async () => {
+    addChannel("ch-x", ["tt3"])
+    memStore.runtime.activeChannelId = "ch-x"
+    memStore.shows.find((s) => s.id === "c")!.enabled = false
+    const after = await orch.startTv()
+    expect(after.runtime.running).toBe(false)
+    expect(after.runtime.lastError).toMatch(/“Channel ch-x”/)
+    expect(pending).toEqual([])
+  })
+
+  it("switching mid-episode keeps the episode on and takes the next pick from the new channel", async () => {
+    vi.spyOn(Math, "random").mockReturnValue(0)
+    memStore.policy.bingeCount = 3
+    addChannel("ch-x", ["tt3"])
+    await startAndPlay()
+    expect(pending[0]!.key).toBe("tt1:1:1")
+    const playing = memStore.runtime.nowPlaying
+
+    await orch.switchChannel("ch-x")
+    await flush()
+    expect(pending).toHaveLength(1)
+    expect(memStore.runtime.nowPlaying).toEqual(playing)
+    expect(memStore.runtime.activeChannelId).toBe("ch-x")
+    expect(memStore.runtime.notice).toMatch(/Channel ch-x/)
+
+    // The binge of Show A ends with the switch: the next episode is the channel's.
+    await orch.playerEnded(launchIds[0])
+    await waitForPending(2)
+    expect(pending[1]!.key.startsWith("tt3:")).toBe(true)
+  })
+
+  it("a fallback timer of the episode on still moves on after a switch", async () => {
+    vi.spyOn(Math, "random").mockReturnValue(0)
+    addChannel("ch-x", ["tt3"])
+    await startAndPlay()
+    await orch.switchChannel("ch-x")
+    await vi.advanceTimersByTimeAsync(30 * 60_000)
+    await waitForPending(2)
+    expect(pending[1]!.key.startsWith("tt3:")).toBe(true)
+  })
+
+  it("drops the show prepared for the old channel", async () => {
+    vi.spyOn(Math, "random").mockReturnValue(0)
+    memStore.policy.bingeCount = 1
+    addChannel("ch-x", ["tt3"])
+    await startAndPlay()
+    // The next-show prefetch (8 s in) prepares Show B from Everything.
+    await vi.advanceTimersByTimeAsync(10_000)
+    for (let i = 0; i < 5; i++) await flush()
+
+    await orch.switchChannel("ch-x")
+    await orch.advance("ended")
+    await waitForPending(2)
+    expect(pending[1]!.key.startsWith("tt3:")).toBe(true)
+  })
+
+  it("replaces an Up next from the old channel and plays the new channel's pick", async () => {
+    vi.spyOn(Math, "random").mockReturnValue(0)
+    memStore.policy.bingeCount = 1
+    addChannel("ch-x", ["tt3"])
+    await startAndPlay()
+    playbackState = nearEnd
+    await vi.advanceTimersByTimeAsync(20 * 60_000)
+    await flush()
+    expect(osd).toEqual(["Up next: Show B · S1E1"])
+
+    await orch.switchChannel("ch-x")
+    for (let i = 0; i < 5; i++) await flush()
+    expect(osd.at(-1)).toBe("Up next: Show C · S1E1")
+
+    await orch.playerEnded(launchIds[0])
+    await waitForPending(2)
+    expect(pending[1]!.key).toBe("tt3:1:1")
+  })
+
+  it("switch now starts the new channel at once, and the old player's report is ignored", async () => {
+    vi.spyOn(Math, "random").mockReturnValue(0)
+    addChannel("ch-x", ["tt3"])
+    await startAndPlay()
+    await orch.switchChannel("ch-x", { now: true })
+    await waitForPending(2)
+    expect(pending[1]!.key.startsWith("tt3:")).toBe(true)
+    expect(memStore.runtime.nowPlaying?.showId).toBe("c")
+
+    await orch.playerEnded(launchIds[0])
+    await flush()
+    expect(pending).toHaveLength(2)
+  })
+
+  it("switch now while TV mode is off starts it on that channel", async () => {
+    addChannel("ch-x", ["tt3"])
+    await orch.switchChannel("ch-x", { now: true })
+    await waitForPending(1)
+    expect(pending[0]!.key.startsWith("tt3:")).toBe(true)
+    expect(memStore.runtime.running).toBe(true)
+  })
+
+  it("after the active channel is deleted, the next pick comes from Everything", async () => {
+    vi.spyOn(Math, "random").mockReturnValue(0)
+    memStore.policy.bingeCount = 1
+    addChannel("ch-x", ["tt3"])
+    memStore.runtime.activeChannelId = "ch-x"
+    await startAndPlay()
+    expect(pending[0]!.key.startsWith("tt3:")).toBe(true)
+    await vi.advanceTimersByTimeAsync(10_000)
+    for (let i = 0; i < 5; i++) await flush()
+
+    // What DELETE /api/channels/<id> does.
+    memStore.channels = []
+    memStore.runtime.activeChannelId = null
+    orch.replanPicks()
+    await orch.advance("ended")
+    await waitForPending(2)
+    expect(pending[1]!.key.startsWith("tt1:")).toBe(true)
+  })
+
+  it("starts afresh in the channel instead of resuming a show from outside it", async () => {
+    addChannel("ch-x", ["tt3"])
+    memStore.runtime.activeChannelId = "ch-x"
+    memStore.runtime.resume = {
+      showId: "a",
+      episodeId: "tt1:1:2",
+      season: 1,
+      episode: 2,
+      episodeName: "Ep 2",
+      positionSec: 300,
+      savedAt: new Date().toISOString(),
+    }
+    await orch.startTv()
+    await waitForPending(1)
+    expect(pending[0]!.key.startsWith("tt3:")).toBe(true)
+    expect(startOffsets[0]).toBe(0)
+  })
+
+  it("turning off the channel's last show stops TV mode and names the channel", async () => {
+    addChannel("ch-x", ["tt3"])
+    memStore.runtime.activeChannelId = "ch-x"
+    await startAndPlay()
+    const after = await orch.notThisOne("drop-show")
+    expect(after.runtime.running).toBe(false)
+    expect(after.runtime.notice).toMatch(/No other show in “Channel ch-x” is on/)
+  })
+})

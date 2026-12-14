@@ -23,6 +23,7 @@ import type { AppStore } from "@/lib/types"
 import type { PlaybackState } from "@/lib/mpv-ipc"
 import { goToUnlockIfLocked } from "@/lib/locked"
 import { effectiveOrder } from "@/lib/show-settings"
+import { activeChannel, channelHasShow, channelLabel, enabledInChannel } from "@/lib/channels"
 
 const POLL_MS = 2000
 /** Failed status polls in a row before we say the connection is lost. */
@@ -38,6 +39,7 @@ const ACTION_NAMES: Record<string, string> = {
   seek: "seek",
   volume: "change the volume",
   skip: "skip that part",
+  channel: "switch channels",
 }
 
 async function postJson(url: string, body: unknown) {
@@ -98,11 +100,11 @@ export function Remote({ initial }: { initial: AppStore }) {
     { enabled: onAir },
   )
 
-  function tv(action: string) {
+  function tv(action: string, extra?: Record<string, unknown>) {
     setError(null)
     startTransition(async () => {
       try {
-        setStore(await postJson("/api/tv", { action }))
+        setStore(await postJson("/api/tv", { action, ...extra }))
       } catch (err) {
         setError(describeError(action, err))
       }
@@ -133,7 +135,12 @@ export function Remote({ initial }: { initial: AppStore }) {
   const lostConnection = statusFails >= FAILS_BEFORE_LOST
   const problem = error ?? store.runtime.lastError ?? null
   const notice = problem ? null : (store.runtime.notice ?? null)
-  const noneEnabled = store.shows.every((s) => !s.enabled)
+  const channels = store.channels ?? []
+  const channel = activeChannel(store)
+  // Start picks from the shows that are on in the active channel.
+  const noneEnabled = enabledInChannel(store, channel) === 0
+  // What's on came from another channel: the next pick won't.
+  const fromElsewhere = onAir && !!channel && !!npShow && !channelHasShow(channel, npShow)
   const hint = !hasPlayer && !problem && !notice && !(noneEnabled && !onAir)
     ? onAir && mock
       ? "Mock mode: nothing opens in mpv, so these controls stay off."
@@ -176,6 +183,9 @@ export function Remote({ initial }: { initial: AppStore }) {
           <div className="min-w-0 flex-1 space-y-1">
             <p className="ns-kicker">
               {np ? (shown?.paused ? "Paused" : "Now playing") : "Nothing playing"}
+              {channels.length > 0 ? (
+                <span className="text-[var(--ns-muted)]"> · {channelLabel(channel)}</span>
+              ) : null}
             </p>
             <h1 className="line-clamp-2 break-words font-display text-2xl leading-none min-[360px]:text-3xl text-[var(--ns-ink)]">
               {np?.showName ?? "Ready when you are"}
@@ -188,6 +198,48 @@ export function Remote({ initial }: { initial: AppStore }) {
             )}
           </div>
         </section>
+
+        {channels.length > 0 ? (
+          <section aria-label="Channel" className="flex items-end gap-3">
+            <div className="min-w-0 flex-1 space-y-1">
+              <label htmlFor="remote-channel" className="ns-kicker block text-[var(--ns-muted)]">
+                Channel
+              </label>
+              <select
+                id="remote-channel"
+                className="ns-select h-12"
+                value={channel?.id ?? ""}
+                disabled={pending}
+                aria-describedby={fromElsewhere ? "remote-channel-note" : undefined}
+                onChange={(e) => tv("channel", { channelId: e.target.value || null, now: false })}
+              >
+                <option value="">
+                  {channelLabel(null)} ({enabledInChannel(store, null)} on)
+                </option>
+                {channels.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name} ({enabledInChannel(store, c)} on)
+                  </option>
+                ))}
+              </select>
+            </div>
+            {fromElsewhere ? (
+              <RemoteButton
+                label={`Start ${channelLabel(channel)} now`}
+                wide
+                disabled={pending}
+                onClick={() => tv("channel", { channelId: channel?.id ?? null, now: true })}
+              >
+                <SkipForward className="size-5 shrink-0" /> Now
+              </RemoteButton>
+            ) : null}
+          </section>
+        ) : null}
+        {fromElsewhere ? (
+          <p id="remote-channel-note" className="-mt-4 text-xs text-[var(--ns-muted)]">
+            The next pick comes from {channelLabel(channel)}.
+          </p>
+        ) : null}
 
         <section aria-label="Progress" className="space-y-1">
           <ProgressBar playback={shown} />
@@ -301,7 +353,9 @@ export function Remote({ initial }: { initial: AppStore }) {
 
         {noneEnabled && !onAir ? (
           <p className="-mt-2 text-center text-xs text-[var(--ns-muted)]">
-            Turn on a show in the full panel to start.
+            {channel
+              ? `No show in ${channel.name} is on. Pick another channel, or turn one on in the full panel.`
+              : "Turn on a show in the full panel to start."}
           </p>
         ) : null}
 

@@ -1,5 +1,6 @@
 import { promises as fs } from "fs"
 import path from "path"
+import { parseChannels } from "@/lib/channels"
 import { logEvent } from "@/lib/log"
 import { dataDir, defaultShelfPath } from "@/lib/paths"
 import {
@@ -60,8 +61,11 @@ function withDefaults(raw: Partial<AppStore> | null | undefined): AppStore {
   if (process.env.NIGHTSCREEN_MOCK === "1") {
     policy.mockLaunch = true
   }
+  const shows = raw?.shows ?? []
   return {
-    shows: raw?.shows ?? [],
+    shows,
+    // Stores from before channels have none: only "Everything" exists.
+    ...(Array.isArray(raw?.channels) ? { channels: parseChannels(raw.channels, shows) } : {}),
     ...(Array.isArray(raw?.sources) ? { sources: raw.sources } : {}),
     policy,
     runtime: {
@@ -155,6 +159,7 @@ async function seedStore(): Promise<AppStore> {
     ...DEFAULT_STORE,
     shows: seeded.shows ?? [],
     sources: seeded.sources,
+    channels: seeded.channels,
     policy: seeded.policy,
   })
   await writeFileAtomic(store)

@@ -116,8 +116,12 @@ Project
    on the remote and the panel. Timestamps come from AniSkip and need a MAL
    mapping, so some shows and episodes won't have them.
 3. **Skip filler** using Jikan's filler and recap flags. *S after 1*
-4. **Channels.** Several shelves with their own settings ("Comfy", "Action",
-   "Movie night"), switchable from the tray and the remote. *M*
+4. **done** **Channels.** Named picks of shows from the shelf ("Comfy",
+   "Action", "Movie night") with their own episodes in a row, order and
+   specials (a show's own settings still win), switchable from the panel, the
+   tray and the remote. The episode on keeps playing and the next pick comes
+   from the new channel, or *Switch now*. Exported and imported with the
+   shelf. Still to do: time-slot schedules per channel (see *Later*).
 5. **Tracker sync (opt-in).** Trakt scrobbling and AniList progress. In random
    mode, record history only so lists don't jump around. *M*
 6. **done** (local folders) **Your own library as a source.** Folders of your

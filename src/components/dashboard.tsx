@@ -26,6 +26,7 @@ import { Label } from "@/components/ui/label"
 import { Switch } from "@/components/ui/switch"
 import { Badge } from "@/components/ui/badge"
 import { Separator } from "@/components/ui/separator"
+import { Channels } from "@/components/channels"
 import { NotThisOne } from "@/components/not-this-one"
 import { PlayerBar } from "@/components/player-bar"
 import { ShowSettings } from "@/components/show-settings"
@@ -35,6 +36,7 @@ import { ToggleRow } from "@/components/toggle-row"
 import { PosterArt } from "@/components/poster-art"
 import { usePoll } from "@/hooks/use-poll"
 import { goToUnlockIfLocked } from "@/lib/locked"
+import { activeChannel, channelsForShow, enabledInChannel } from "@/lib/channels"
 import type { HealthReport } from "@/lib/health"
 import { effectiveOrder, type SettingsPatch } from "@/lib/show-settings"
 import type { AllowlistedShow, AppStore, PlaybackPolicy } from "@/lib/types"
@@ -240,6 +242,8 @@ export function Dashboard({
     const data = await res.json()
     if (!res.ok) throw new Error(data.error || "Remove failed")
     setStore((prev) => ({ ...prev, shows: data.shows }))
+    // The show also left its channels: fetch them as the server has them now.
+    if (store.channels?.length) void refreshStatus()
   }
 
   async function savePolicy(patch: Partial<PlaybackPolicy>) {
@@ -263,7 +267,10 @@ export function Dashboard({
   const npInOrder = !!npShow && npShow.kind !== "movie" && effectiveOrder(npShow, store.policy) === "inOrder"
   const onAir = store.runtime.running
   const mock = store.policy.mockLaunch
-  const enabledCount = store.shows.filter((s) => s.enabled).length
+  const channel = activeChannel(store)
+  const shelfOnCount = store.shows.filter((s) => s.enabled).length
+  // What Start can pick from: the shows that are on in the active channel.
+  const enabledCount = enabledInChannel(store, channel)
   const lostConnection = statusFails >= FAILS_BEFORE_LOST
   const errorText = actionError || store.runtime.lastError
   const noResults =
@@ -329,6 +336,10 @@ export function Dashboard({
               </p>
             ) : null}
 
+            {store.channels?.length || store.shows.length > 0 ? (
+              <Channels store={store} onStore={setStore} onError={setActionError} />
+            ) : null}
+
             {np ? (
               <div className="flex flex-col gap-5 sm:flex-row sm:items-stretch">
                 <div className="ns-poster relative aspect-[2/3] w-full max-w-[160px] shrink-0 overflow-hidden">
@@ -378,8 +389,10 @@ export function Dashboard({
                 </h2>
                 <p className="max-w-sm text-[var(--ns-muted)]">
                   {enabledCount > 0
-                    ? `${enabledCount} show${enabledCount === 1 ? "" : "s"} on your shelf. Hit Start TV mode and one opens fullscreen in mpv.`
-                    : store.shows.length > 0
+                    ? `${enabledCount} show${enabledCount === 1 ? "" : "s"} ${channel ? `in ${channel.name}` : "on your shelf"}. Hit Start TV mode and one opens fullscreen in mpv.`
+                    : channel
+                      ? `No show in ${channel.name} is turned on. Edit the channel, turn one of its shows on, or pick Everything.`
+                      : store.shows.length > 0
                       ? "Turn on a show on your shelf, then hit Start TV mode. Nightscreen plays a pick fullscreen in mpv and moves on by itself."
                       : "Add a show to your shelf, then hit Start TV mode. Nightscreen plays a pick fullscreen in mpv and moves on by itself."}
                 </p>
@@ -452,7 +465,7 @@ export function Dashboard({
             ) : null}
             {!onAir && enabledCount === 0 ? (
               <p id="start-hint" className="mt-3 text-sm text-[var(--ns-muted)]">
-                Turn on a show to start.
+                {channel ? `Turn on a show in ${channel.name}, or pick another channel, to start.` : "Turn on a show to start."}
               </p>
             ) : null}
 
@@ -487,11 +500,15 @@ export function Dashboard({
                 </p>
               </div>
               <span className="text-sm text-[var(--ns-muted)]">
-                {enabledCount} of {store.shows.length} on
+                {shelfOnCount} of {store.shows.length} on
               </span>
             </div>
 
-            <ShelfTransfer onShows={(shows) => setStore((prev) => ({ ...prev, shows }))} />
+            <ShelfTransfer
+              onShows={(shows, channels) =>
+                setStore((prev) => ({ ...prev, shows, ...(channels ? { channels } : {}) }))
+              }
+            />
 
             <div className="space-y-2">
               <Label htmlFor="search">Add a show</Label>
@@ -625,6 +642,7 @@ export function Dashboard({
                   const favorite = show.weight > 1
                   const settingsOpen = settingsFor === show.id
                   const settingsId = `show-settings-${show.id}`
+                  const tags = channelsForShow(store.channels, show)
                   return (
                     <li key={show.id} className="ns-show-row flex-wrap">
                       <div className="relative size-14 shrink-0 overflow-hidden bg-[var(--ns-panel-2)]">
@@ -639,6 +657,19 @@ export function Dashboard({
                           {favorite ? " · favorite" : ""}
                           {describeShowSettings(show)}
                         </p>
+                        {tags.length > 0 ? (
+                          <ul className="mt-1 flex flex-wrap gap-1" aria-label="Channels">
+                            {tags.map((tag) => (
+                              <li
+                                key={tag.id}
+                                className={`ns-tag ${tag.id === channel?.id ? "ns-tag-hot" : ""}`}
+                                title={tag.name}
+                              >
+                                {tag.name}
+                              </li>
+                            ))}
+                          </ul>
+                        ) : null}
                       </div>
                       <div className="ml-auto flex shrink-0 items-center gap-1 sm:gap-3">
                         <Button
