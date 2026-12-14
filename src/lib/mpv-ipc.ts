@@ -133,6 +133,35 @@ export async function getPlaybackState(): Promise<PlaybackState | null> {
   }
 }
 
+export type StreamHealth = {
+  /** mpv has run out of buffered data and waits for more (it is not a pause the viewer chose). */
+  pausedForCache: boolean
+  /** What mpv opened: a URL or a file path. */
+  path: string | null
+}
+
+/**
+ * Whether mpv is starved for data, and what it is playing. Null when no mpv
+ * is listening. Separate from getPlaybackState, which the panel polls and
+ * shows, because only TV mode's watch needs these.
+ */
+export async function getStreamHealth(): Promise<StreamHealth | null> {
+  let replies: Reply[]
+  try {
+    replies = await mpvRequests([
+      ["get_property", "paused-for-cache"],
+      ["get_property", "path"],
+    ])
+  } catch {
+    return null
+  }
+  const [starved, opened] = replies
+  return {
+    pausedForCache: starved?.ok === true && starved.data === true,
+    path: opened?.ok && typeof opened.data === "string" ? opened.data : null,
+  }
+}
+
 export async function togglePause(): Promise<void> {
   await mpvCommand(["cycle", "pause"])
 }

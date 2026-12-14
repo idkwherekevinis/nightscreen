@@ -125,3 +125,59 @@ describe("torrents that stalled before", () => {
     forgetEngines()
   })
 })
+
+describe("a torrent the streaming server can't open in time", () => {
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.unstubAllGlobals()
+  })
+
+  it("is kept out of the next picks and dropped from the server", async () => {
+    const { resolveFirstPlayable } = await import("@/lib/streams")
+    const { isDead, forgetEngines } = await import("@/lib/stream-engines")
+    const slow = "e".repeat(40)
+    const good = "f".repeat(40)
+    const opened: string[] = []
+    vi.stubGlobal("fetch", async (url: string) => {
+      opened.push(url)
+      if (url.includes(`${slow}/create`)) {
+        const err = new Error("The operation was aborted due to timeout")
+        err.name = "TimeoutError"
+        throw err
+      }
+      return new Response("{}")
+    })
+    const result = await resolveFirstPlayable([
+      { infoHash: slow, fileIdx: 3, title: "No peers" },
+      { infoHash: good, fileIdx: 0, title: "Healthy" },
+    ])
+    expect(result?.stream.infoHash).toBe(good)
+    expect(isDead(slow)).toBe(true)
+    await Promise.resolve()
+    expect(opened.some((u) => u.endsWith(`${slow}/remove`))).toBe(true)
+    forgetEngines()
+  })
+
+  it("stops trying more streams once the episode's time is up", async () => {
+    const { resolveFirstPlayable } = await import("@/lib/streams")
+    const { forgetEngines } = await import("@/lib/stream-engines")
+    vi.useFakeTimers()
+    const tries: string[] = []
+    vi.stubGlobal("fetch", async (url: string) => {
+      if (url.endsWith("/create")) {
+        tries.push(url)
+        vi.advanceTimersByTime(40_000)
+        return new Response("busy", { status: 500 })
+      }
+      return new Response("{}")
+    })
+    const result = await resolveFirstPlayable(
+      ["1", "2", "3", "4", "5"].map((c) => ({ infoHash: c.repeat(40), title: c })),
+      5,
+      75_000,
+    )
+    expect(result).toBeNull()
+    expect(tries).toHaveLength(2)
+    forgetEngines()
+  })
+})

@@ -13,7 +13,7 @@ import {
 import { episodesFromMeta, getSeriesMeta } from "@/lib/cinemeta"
 import { setPresence } from "@/lib/discord"
 import { logEvent } from "@/lib/log"
-import { getPlaybackState, showText } from "@/lib/mpv-ipc"
+import { getPlaybackState, getStreamHealth, showText } from "@/lib/mpv-ipc"
 import {
   isPlayerRunning,
   playTopStream,
@@ -23,7 +23,7 @@ import {
   streamServerUp,
   type PreparedStream,
 } from "@/lib/player"
-import { markDead, playingEngine, releaseEngines } from "@/lib/stream-engines"
+import { engineOf, markDead, playingEngine, releaseEngines } from "@/lib/stream-engines"
 import { STREAM_SERVER } from "@/lib/streams"
 import {
   effectiveBinge,
@@ -95,6 +95,8 @@ type GlobalOrchestrator = {
   watchFor?: { launchId: string; at: number } | null
   /** Streams that stalled for an episode, so a stuck episode is left after a couple of tries. */
   stalls?: { episodeId: string; count: number } | null
+  /** mpv started waiting for data (paused-for-cache) at this position, for this launch. */
+  cacheWait?: { launchId: string; since: number; position: number } | null
 }
 
 const globalForOrch = globalThis as typeof globalThis & {
@@ -483,6 +485,8 @@ function scheduleWatch(store: AppStore, gen: number) {
     if (!isCurrentGeneration(gen)) return
     const playback = await getPlaybackState().catch(() => null)
     if (!isCurrentGeneration(gen)) return
+    const health = playback ? await getStreamHealth().catch(() => null) : null
+    if (!isCurrentGeneration(gen)) return
     const watch = state.watchFor
     if (playback?.position != null && playback.position > 0) {
       state.lastSeen = { launchId, position: playback.position, duration: playback.duration ?? null }
@@ -495,8 +499,23 @@ function scheduleWatch(store: AppStore, gen: number) {
       state.lastSeen?.launchId !== launchId &&
       Date.now() - watch.at >= STALL_AFTER_MS
     ) {
-      await handleStall(gen, launchId)
+      await handleStall(gen, launchId, { path: health?.path ?? null })
       return
+    }
+    // mpv played for a while, then ran out of data and has been waiting at
+    // the same spot since (the torrent stopped sending). The viewer didn't
+    // pause it, so nothing else would ever move TV mode on.
+    if (playback && !playback.paused && playback.position != null && health?.pausedForCache) {
+      const wait = state.cacheWait
+      if (wait?.launchId !== launchId || Math.abs(wait.position - playback.position) > CACHE_STALL_SLACK_SEC) {
+        state.cacheWait = { launchId, since: Date.now(), position: playback.position }
+      } else if (Date.now() - wait.since >= CACHE_STALL_AFTER_MS) {
+        state.cacheWait = null
+        await handleStall(gen, launchId, { at: playback.position, path: health.path })
+        return
+      }
+    } else if (state.cacheWait?.launchId === launchId) {
+      state.cacheWait = null
     }
     state.watchTimer = setTimeout(() => void look().catch(logFailure("watch failed")), WATCH_EVERY_MS)
   }
@@ -507,25 +526,49 @@ function scheduleWatch(store: AppStore, gen: number) {
 const STALL_AFTER_MS = 90_000
 /** Other streams tried for one episode after stalls, before moving on to another episode. */
 const STALL_RETRIES = 2
+/** mpv waiting for data at one spot this long, mid-episode, means the stream has stopped. */
+const CACHE_STALL_AFTER_MS = 2 * 60_000
+/** Position changes smaller than this while starved don't count as playing. */
+const CACHE_STALL_SLACK_SEC = 0.5
 
 /**
- * The stream never started. Keep its torrent out of future picks (a pack
+ * The stream never started (no `at`), or stopped sending data partway in
+ * (`at`: where mpv froze). Keep its torrent out of future picks (a pack
  * holding the whole series would otherwise come back on Next), then try the
- * episode's next stream, or move on after STALL_RETRIES.
+ * episode's next stream from where it was, or move on after STALL_RETRIES.
+ * `path` is what mpv says it opened: it names the torrent even when this
+ * server has lost track of it (it was restarted since the launch, say).
  */
-async function handleStall(gen: number, launchId: string) {
+async function handleStall(gen: number, launchId: string, opts: { at?: number; path?: string | null } = {}) {
   const store = await readStore()
   const np = store.runtime.nowPlaying
   if (!store.runtime.running || !np || np.launchId !== launchId || !isCurrentGeneration(gen)) return
   const state = orchState()
-  const hash = playingEngine()
+  const hash = playingEngine() ?? (opts.path ? engineOf(STREAM_SERVER, opts.path) : null)
   if (hash) markDead(hash)
   const tries = state.stalls?.episodeId === np.episodeId ? state.stalls.count : 0
   state.stalls = { episodeId: np.episodeId, count: tries + 1 }
   const what = `${np.showName} S${np.season}E${np.episode}`
-  logEvent("play", "stream stalled", { episode: what, torrent: !!hash, attempt: tries + 1 })
-  if (hash && tries < STALL_RETRIES) {
-    await replayCurrent({ notice: `The stream for ${what} never started, so I'm trying another one` })
+  const midway = opts.at != null
+  logEvent("play", midway ? "stream stopped mid-episode" : "stream stalled", {
+    episode: what,
+    torrent: !!hash,
+    attempt: tries + 1,
+    ...(midway ? { at: Math.floor(opts.at!) } : {}),
+  })
+  // Partway in, another try is worth it even for a plain URL: the viewer
+  // would lose the rest of the episode otherwise.
+  if ((hash || midway) && tries < STALL_RETRIES) {
+    await replayCurrent(
+      midway
+        ? {
+            startAtSec: Math.max(0, Math.floor(opts.at!) - RESCUE_REWIND_SEC),
+            notice: hash
+              ? `The stream for ${what} stopped sending data, so I'm picking up where it froze on another one`
+              : `The stream for ${what} stopped sending data, so I opened it again where it froze`,
+          }
+        : { notice: `The stream for ${what} never started, so I'm trying another one` },
+    )
     return
   }
   await updateStore((s) => {
@@ -1486,6 +1529,7 @@ export async function stopTv(opts?: {
   orchState().rescues = null
   orchState().watchFor = null
   orchState().stalls = null
+  orchState().cacheWait = null
   // Free the torrents Nightscreen opened on the streaming server.
   void releaseEngines(STREAM_SERVER)
   return updateStore((store) => {

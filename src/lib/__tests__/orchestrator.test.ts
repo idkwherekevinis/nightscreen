@@ -27,8 +27,11 @@ vi.mock("@/lib/log", () => ({ logEvent: () => undefined }))
 let playbackState: { paused: boolean; position: number | null; duration: number | null; volume: number | null } | null = null
 // What was put on mpv's screen with show-text.
 const osd: string[] = []
+// What mpv says about its buffer and the file it opened (null: no mpv).
+let streamHealth: { pausedForCache: boolean; path: string | null } | null = null
 vi.mock("@/lib/mpv-ipc", () => ({
   getPlaybackState: async () => playbackState,
+  getStreamHealth: async () => streamHealth,
   showText: async (text: string) => {
     osd.push(text)
   },
@@ -176,6 +179,7 @@ beforeEach(() => {
   startOffsets.length = 0
   stayAwakeCalls.length = 0
   playbackState = null
+  streamHealth = null
   serverUp = true
   memStore = structuredClone({
     ...DEFAULT_STORE,
@@ -1806,6 +1810,67 @@ describe("A stream that never starts", () => {
     await startAndPlay()
     playbackState = { paused: false, position: 3, duration: 1440, volume: 100 }
     await vi.advanceTimersByTimeAsync(5 * 60_000)
+    expect(pending).toHaveLength(1)
+  })
+})
+
+describe("A stream that stops sending data mid-episode", () => {
+  const frozen = { paused: false, position: 1186.811, duration: 1466.474, volume: 100 }
+  const hash = "d".repeat(40)
+  const starved = { pausedForCache: true, path: `http://127.0.0.1:11470/${hash}/40` }
+
+  afterEach(async () => {
+    const { forgetEngines } = await import("@/lib/stream-engines")
+    forgetEngines()
+  })
+
+  it("picks the episode up where it froze on another stream, and keeps the pack out", async () => {
+    const { isDead } = await import("@/lib/stream-engines")
+    await startAndPlay()
+    playbackState = frozen
+    streamHealth = starved
+    await vi.advanceTimersByTimeAsync(3 * 60_000)
+    await waitForPending(2)
+    expect(pending[1]!.key).toBe(pending[0]!.key)
+    expect(startOffsets[1]).toBe(1176)
+    // Found from mpv's own path: this server had lost track of the torrent.
+    expect(isDead(hash)).toBe(true)
+    expect(memStore.runtime.notice).toMatch(/stopped sending data/)
+  })
+
+  it("moves on to another episode after two tries", async () => {
+    await startAndPlay()
+    for (let i = 0; i < 2; i++) {
+      playbackState = frozen
+      streamHealth = starved
+      await vi.advanceTimersByTimeAsync(3 * 60_000)
+      await waitForPending(i + 2)
+      pending[i + 1]!.release()
+      await flush()
+    }
+    playbackState = frozen
+    streamHealth = starved
+    await vi.advanceTimersByTimeAsync(3 * 60_000)
+    await waitForPending(4)
+    expect(pending[3]!.key).not.toBe(pending[0]!.key)
+  })
+
+  it("waits out a short buffer", async () => {
+    await startAndPlay()
+    playbackState = frozen
+    streamHealth = starved
+    await vi.advanceTimersByTimeAsync(80_000)
+    playbackState = { ...frozen, position: 1200 }
+    streamHealth = { ...starved, pausedForCache: false }
+    await vi.advanceTimersByTimeAsync(5 * 60_000)
+    expect(pending).toHaveLength(1)
+  })
+
+  it("leaves it alone when the viewer paused", async () => {
+    await startAndPlay()
+    playbackState = { ...frozen, paused: true }
+    streamHealth = starved
+    await vi.advanceTimersByTimeAsync(10 * 60_000)
     expect(pending).toHaveLength(1)
   })
 })

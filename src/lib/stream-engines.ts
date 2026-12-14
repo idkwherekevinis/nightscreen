@@ -75,6 +75,19 @@ export function trackedEngines(): string[] {
   return [...engines()]
 }
 
+/**
+ * Ask the streaming server to drop a torrent and stop tracking it (a create
+ * that timed out, say: the server keeps hunting for peers otherwise).
+ * Never throws.
+ */
+export function dropEngine(server: string, infoHash: string): Promise<void> {
+  const hash = infoHash.toLowerCase()
+  const list = engines()
+  const at = list.indexOf(hash)
+  if (at >= 0) list.splice(at, 1)
+  return removeEngine(server, hash)
+}
+
 async function removeEngine(server: string, infoHash: string): Promise<void> {
   try {
     await fetch(`${server}/${infoHash}/remove`, {
