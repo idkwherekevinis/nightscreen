@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import {
   changeVolume,
   getPlaybackState,
+  getStreamHealth,
   mpvCommand,
   seekBy,
   showText,
@@ -17,7 +18,14 @@ let dir: string
 let server: net.Server | null = null
 const received: unknown[][] = []
 let connections = 0
-const props: Record<string, unknown> = { pause: false, "time-pos": 61.5, duration: 1420, volume: 80 }
+const props: Record<string, unknown> = {
+  pause: false,
+  "time-pos": 61.5,
+  duration: 1420,
+  volume: 80,
+  "paused-for-cache": true,
+  path: "http://127.0.0.1:11470/abc/40",
+}
 
 async function startFakeMpv() {
   server = net.createServer((sock) => {
@@ -161,5 +169,16 @@ describe("POST /api/player skip", () => {
   it("says so when no mpv is open", async () => {
     const res = await post({ action: "skip" })
     expect(res.status).toBe(409)
+  })
+})
+
+describe("getStreamHealth", () => {
+  it("says whether mpv is waiting for data, and what it opened", async () => {
+    await startFakeMpv()
+    expect(await getStreamHealth()).toEqual({ pausedForCache: true, path: "http://127.0.0.1:11470/abc/40" })
+  })
+
+  it("is null when no mpv is listening", async () => {
+    expect(await getStreamHealth()).toBeNull()
   })
 })

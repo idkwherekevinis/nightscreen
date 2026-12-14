@@ -35,7 +35,7 @@ import {
   trustedAddonUrls,
 } from "@/lib/sources"
 import { readStore } from "@/lib/store"
-import { isDead, noteEngine } from "@/lib/stream-engines"
+import { dropEngine, isDead, markDead, noteEngine } from "@/lib/stream-engines"
 import type { AllowlistedShow, AppStore, MediaKind } from "@/lib/types"
 
 /** Stremio's local streaming server, which turns torrents into HTTP streams. */
@@ -235,6 +235,14 @@ export function pickTopStream(streams: AddonStream[]): AddonStream | null {
   return streams[0] ?? null
 }
 
+/**
+ * How long Stremio's streaming server gets to open a torrent. It answers once
+ * it has the torrent's metadata, which a torrent with peers has in seconds;
+ * one that takes longer than this rarely plays, and every try is time with
+ * nothing on screen.
+ */
+export const CREATE_TIMEOUT_MS = 25_000
+
 export async function resolvePlayableUrl(stream: AddonStream): Promise<string> {
   if (stream.url && !stream.infoHash) return stream.url
 
@@ -246,12 +254,24 @@ export async function resolvePlayableUrl(stream: AddonStream): Promise<string> {
 
   const fileIdx = stream.fileIdx ?? 0
 
-  const createRes = await fetch(`${SERVER}/${infoHash}/create`, {
-    method: "GET",
-    cache: "no-store",
-    // A stuck create would otherwise leave TV mode waiting forever.
-    signal: AbortSignal.timeout(45_000),
-  })
+  let createRes: Response
+  try {
+    createRes = await fetch(`${SERVER}/${infoHash}/create`, {
+      method: "GET",
+      cache: "no-store",
+      // A stuck create would otherwise leave TV mode waiting forever.
+      signal: AbortSignal.timeout(CREATE_TIMEOUT_MS),
+    })
+  } catch (err) {
+    if (err instanceof Error && (err.name === "TimeoutError" || err.name === "AbortError")) {
+      // No metadata in time: most likely no peers. Keep it (and every other
+      // episode in it, for a pack) out of the next picks instead of waiting
+      // on it again, and stop the server looking for it.
+      markDead(infoHash)
+      void dropEngine(SERVER, infoHash)
+    }
+    throw err
+  }
   if (!createRes.ok) {
     const body = await createRes.text().catch(() => "")
     throw new Error(
@@ -264,17 +284,26 @@ export async function resolvePlayableUrl(stream: AddonStream): Promise<string> {
   return `${SERVER}/${infoHash}/${fileIdx}`
 }
 
+/** Stop trying more streams for one episode after this long, so TV mode moves on. */
+export const RESOLVE_BUDGET_MS = 75_000
+
 /** Try top N streams until one creates successfully. */
 export async function resolveFirstPlayable(
   streams: AddonStream[],
   maxAttempts = 5,
+  budgetMs = RESOLVE_BUDGET_MS,
 ): Promise<{ stream: AddonStream; playUrl: string } | null> {
   // A torrent that stalled before (often a pack holding every episode) stays out.
   const live = streams.filter((s) => !isDead(s.infoHash))
   if (live.length < streams.length) {
     logEvent("stream", "passed over torrents that stalled before", { count: streams.length - live.length })
   }
+  const started = Date.now()
   for (const stream of live.slice(0, maxAttempts)) {
+    if (Date.now() - started >= budgetMs) {
+      logEvent("stream", "gave up on this episode's streams", { afterMs: Date.now() - started })
+      break
+    }
     try {
       const playUrl = await resolvePlayableUrl(stream)
       logEvent("stream", "playable", { label: streamLabel(stream), playUrl: redactAddonUrl(playUrl) })
