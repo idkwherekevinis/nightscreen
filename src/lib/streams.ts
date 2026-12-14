@@ -12,15 +12,30 @@ export type AddonStream = {
   }
 }
 
+import path from "path"
+import { episodesFromMeta, getSeriesMeta } from "@/lib/cinemeta"
+import {
+  assignScan,
+  filesForEpisode,
+  getFolderScan,
+  isPlayableLocalFile,
+  localEpisodeKeys,
+  type EpisodeRef,
+  type MatchedFile,
+} from "@/lib/local-library"
 import { logEvent } from "@/lib/log"
 import { currentPrefs } from "@/lib/playback-prefs"
 import {
+  activeFolderPaths,
   activeSourceUrls,
   fetchAddonJson,
+  isFolderSource,
   redactAddonUrl,
+  sourcesFor,
   trustedAddonUrls,
 } from "@/lib/sources"
-import type { MediaKind } from "@/lib/types"
+import { readStore } from "@/lib/store"
+import type { AllowlistedShow, AppStore, MediaKind } from "@/lib/types"
 
 /** Stremio's local streaming server, which turns torrents into HTTP streams. */
 export const STREAM_SERVER =
@@ -274,4 +289,150 @@ export function streamLabel(stream: AddonStream): string {
     stream.infoHash ||
     "stream"
   )
+}
+
+// ---- Your own files -----------------------------------------------------------------
+//
+// Folder sources are asked before any addon: a local file starts at once,
+// costs nothing and needs neither addons nor Stremio's streaming server.
+
+/** Longest a pick waits for a folder scan that is running (a stale list is used after). */
+const LOCAL_SCAN_WAIT_MS = 5000
+const EPISODE_LIST_TTL_MS = 6 * 60 * 60_000
+
+type EpisodeListCache = Map<string, { at: number; episodes: EpisodeRef[] }>
+const globalForStreams = globalThis as typeof globalThis & { __nightscreenEpisodeLists?: EpisodeListCache }
+
+/**
+ * The show's regular episodes in Cinemeta numbering, to place absolute
+ * numbers ("Show - 75") in their season. Only asked when a file needs it.
+ */
+async function cinemetaEpisodes(imdbId: string): Promise<EpisodeRef[] | null> {
+  const cache = (globalForStreams.__nightscreenEpisodeLists ??= new Map())
+  const hit = cache.get(imdbId)
+  if (hit && Date.now() - hit.at < EPISODE_LIST_TTL_MS) return hit.episodes
+  try {
+    const episodes = episodesFromMeta(await getSeriesMeta(imdbId), { skipSpecials: true }).map(
+      ({ season, episode }) => ({ season, episode }),
+    )
+    cache.set(imdbId, { at: Date.now(), episodes })
+    return episodes
+  } catch (err) {
+    logEvent("stream", "episode list failed", {
+      imdbId,
+      error: err instanceof Error ? err.message : String(err),
+    })
+    return null
+  }
+}
+
+export type LocalStream = {
+  /** Absolute path of the file, for mpv. */
+  path: string
+  label: string
+  /** The folder source it came from. */
+  folder: string
+}
+
+async function matchedIn(
+  folder: string,
+  show: AllowlistedShow,
+  shows: AllowlistedShow[],
+  waitMs = LOCAL_SCAN_WAIT_MS,
+): Promise<MatchedFile[]> {
+  const scan = await getFolderScan(folder, { waitMs })
+  if (!scan) return []
+  return assignScan(scan, shows).get(show.id) ?? []
+}
+
+/** Best file first: the same quality and audio preferences as addon streams, then the bigger file. */
+function rankLocal(hits: MatchedFile[], audio: "original" | "dub"): MatchedFile[] {
+  return hits
+    .map((hit, index) => {
+      const filename = path.basename(hit.file.path)
+      const score = scoreStream({ title: filename, behaviorHints: { filename } }, audio)
+      return { hit, index, score }
+    })
+    .sort((a, b) => b.score - a.score || b.hit.file.size - a.hit.file.size || a.index - b.index)
+    .map((row) => row.hit)
+}
+
+/**
+ * A file of your own for this episode (or film), from the folder sources
+ * that are turned on, in list order. Null when there is none, the show isn't
+ * on the shelf, or no folder is set up.
+ */
+export async function findLocalStream(
+  imdbId: string,
+  season: number,
+  episode: number,
+  kind: MediaKind = "series",
+  opts: { audio?: "original" | "dub" } = {},
+): Promise<LocalStream | null> {
+  const folders = await activeFolderPaths()
+  if (folders.length === 0) return null
+  const shows = (await readStore()).shows ?? []
+  const found = shows.find((s) => s.imdbId === imdbId)
+  if (!found) return null
+  const show: AllowlistedShow = { ...found, kind: found.kind ?? kind }
+  const audio = opts.audio ?? (await currentPrefs()).audioPreference
+  for (const folder of folders) {
+    const matched = await matchedIn(folder, show, shows)
+    if (matched.length === 0) continue
+    const hits = (
+      await filesForEpisode(show, matched, season, episode, () => cinemetaEpisodes(imdbId))
+    ).filter((hit) => isPlayableLocalFile(hit.file.path))
+    if (hits.length === 0) continue
+    const best = rankLocal(hits, audio)[0]!
+    const label = path.basename(best.file.path)
+    logEvent("stream", "local file", { imdbId, season, episode, file: best.file.path })
+    return { path: best.file.path, label, folder }
+  }
+  logEvent("stream", "no local file", { imdbId, season, episode, folders: folders.length })
+  return null
+}
+
+/** A show's files across the folder sources that are on: how many, and which episodes. */
+export async function localEpisodesFor(
+  show: AllowlistedShow,
+  opts: { store?: AppStore; waitMs?: number; episodes?: EpisodeRef[] } = {},
+): Promise<{ files: number; episodes: Set<string> }> {
+  const store = opts.store ?? (await readStore())
+  const folders = sourcesFor(store)
+    .sources.filter(isFolderSource)
+    .filter((s) => s.enabled)
+    .map((s) => s.path)
+  const shows = store.shows ?? []
+  let files = 0
+  const episodes = new Set<string>()
+  for (const folder of folders) {
+    const matched = await matchedIn(folder, show, shows, opts.waitMs ?? LOCAL_SCAN_WAIT_MS)
+    files += matched.length
+    let list = opts.episodes
+    if (!list && show.kind !== "movie" && matched.some((m) => m.parsed.number !== undefined)) {
+      list = (await cinemetaEpisodes(show.imdbId)) ?? undefined
+    }
+    for (const key of localEpisodeKeys(show, matched, list)) episodes.add(key)
+  }
+  return { files, episodes }
+}
+
+/**
+ * The episodes worth picking for a show, given your folders: with no addon
+ * turned on only local episodes can play, and the localOnly policy asks for
+ * the same whenever the show has local files. Otherwise unchanged.
+ */
+export async function limitToLocalEpisodes<T extends EpisodeRef>(
+  show: AllowlistedShow,
+  episodes: T[],
+): Promise<T[]> {
+  const store = await readStore()
+  const hasFolders = sourcesFor(store).sources.some((s) => isFolderSource(s) && s.enabled)
+  if (!hasFolders) return episodes
+  const addonsOn = (await activeSourceUrls()).length > 0
+  const localOnly = !!store.policy?.localOnly
+  if (addonsOn && !localOnly) return episodes
+  const { episodes: keys } = await localEpisodesFor(show, { store })
+  if (keys.size === 0) return addonsOn ? episodes : []
+  return episodes.filter((e) => keys.has(`${e.season}:${e.episode}`))
 }

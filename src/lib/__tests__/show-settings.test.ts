@@ -66,6 +66,13 @@ describe("parseSeasonText", () => {
     expect(parseSeasonText("5, 1,3,3")).toEqual({ seasons: [1, 3, 5], fromSeason: null, toSeason: null })
   })
 
+  it("shows a filter with only a last season as 'up to', since season 0 plays too", () => {
+    expect(formatSeasons({ toSeason: 3 })).toBe("up to 3")
+    expect(parseSeasonText("Up to 3")).toEqual({ seasons: null, fromSeason: null, toSeason: 3 })
+    expect(parseSeasonText("-3")).toEqual({ seasons: null, fromSeason: null, toSeason: 3 })
+    expect(parseSeasonText("up to x")).toHaveProperty("error")
+  })
+
   it("says what's wrong with bad input", () => {
     expect(parseSeasonText("3-1")).toHaveProperty("error")
     expect(parseSeasonText("one")).toHaveProperty("error")
@@ -74,7 +81,7 @@ describe("parseSeasonText", () => {
   })
 
   it("round-trips with formatSeasons", () => {
-    for (const text of ["", "2", "1-3", "3+", "1, 3, 5"]) {
+    for (const text of ["", "2", "1-3", "3+", "up to 3", "1, 3, 5"]) {
       const patch = parseSeasonText(text)
       if ("error" in patch) throw new Error(patch.error)
       const show: Partial<AllowlistedShow> = {}

@@ -56,13 +56,14 @@ export function playableEpisodes(
   return episodes.filter((episode) => episodeAllowed(show, episode))
 }
 
-/** Seasons as typed in the panel: "" or "all", "2", "1-3", "1,3,5". */
+/** Seasons as typed in the panel: "" or "all", "2", "1-3", "3+", "up to 3", "1,3,5". */
 export function formatSeasons(show: SeasonFilter): string {
   if (show.seasons && show.seasons.length > 0) return show.seasons.join(", ")
   const { fromSeason: from, toSeason: to } = show
   if (from !== undefined && to !== undefined) return from === to ? String(from) : `${from}-${to}`
   if (from !== undefined) return `${from}+`
-  if (to !== undefined) return `1-${to}`
+  // Not "1-3": with no first season set, season 0 (specials) plays too.
+  if (to !== undefined) return `up to ${to}`
   return ""
 }
 
@@ -88,6 +89,11 @@ function seasonNumber(text: string): number | null {
 export function parseSeasonText(input: string): SeasonPatch | { error: string } {
   const text = input.trim().toLowerCase().replace(/\s+/g, "")
   if (text === "" || text === "all") return CLEAR_SEASONS
+  const upTo = text.match(/^(?:upto|-)(\d+)$/)
+  if (upTo) {
+    const to = seasonNumber(upTo[1]!)
+    return to === null ? seasonError() : { ...CLEAR_SEASONS, toSeason: to }
+  }
   const open = text.match(/^(\d+)\+$/)
   if (open) {
     const from = seasonNumber(open[1]!)
@@ -108,7 +114,7 @@ export function parseSeasonText(input: string): SeasonPatch | { error: string } 
 }
 
 function seasonError() {
-  return { error: `Use season numbers from 0 to ${MAX_SEASON}: 2, 1-3, 3+ or 1,3,5.` }
+  return { error: `Use season numbers from 0 to ${MAX_SEASON}: 2, 1-3, 3+, up to 3 or 1,3,5.` }
 }
 
 function normaliseSeasons(list: number[]): number[] {

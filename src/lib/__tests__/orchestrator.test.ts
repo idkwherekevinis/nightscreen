@@ -3,12 +3,18 @@ import { DEFAULT_POLICY, DEFAULT_STORE, type AppStore } from "@/lib/types"
 
 // ---- In-memory store -------------------------------------------------------
 let memStore: AppStore
+// Runs once, just before the next store update: something else changing the
+// store in the gap between a read and an update.
+let beforeNextUpdate: (() => void) | null = null
 vi.mock("@/lib/store", () => ({
   readStore: async () => structuredClone(memStore),
   writeStore: async (s: AppStore) => {
     memStore = structuredClone(s)
   },
   updateStore: async (mutator: (s: AppStore) => AppStore | void) => {
+    const hook = beforeNextUpdate
+    beforeNextUpdate = null
+    hook?.()
     const current = structuredClone(memStore)
     const next = mutator(current) ?? current
     memStore = structuredClone(next)
@@ -138,6 +144,7 @@ async function waitForPending(count: number) {
 
 beforeEach(() => {
   vi.useFakeTimers()
+  beforeNextUpdate = null
   metaGate = null
   metaGateIds = null
   metaFail = false
@@ -483,6 +490,40 @@ describe("Resume", () => {
     }
     await startPlaying()
     expect(memStore.runtime.nowPlaying?.resumedFromSec).toBeUndefined()
+    expect(startOffsets.at(-1)).toBe(0)
+  })
+
+  it("starts afresh when the saved episode was excluded since", async () => {
+    memStore.shows[0]!.excludedEpisodes = ["tt1:1:3"]
+    memStore.runtime.resume = {
+      showId: "a",
+      episodeId: "tt1:1:3",
+      season: 1,
+      episode: 3,
+      episodeName: "Ep 3",
+      positionSec: 500,
+      savedAt: new Date().toISOString(),
+    }
+    await startPlaying()
+    expect(memStore.runtime.nowPlaying?.episodeId).not.toBe("tt1:1:3")
+    expect(memStore.runtime.nowPlaying?.resumedFromSec).toBeUndefined()
+    expect(startOffsets.at(-1)).toBe(0)
+  })
+
+  it("starts afresh when the saved episode's season is no longer chosen", async () => {
+    seasonCounts.tt1 = 2
+    memStore.shows[0]!.fromSeason = 2
+    memStore.runtime.resume = {
+      showId: "a",
+      episodeId: "tt1:1:2",
+      season: 1,
+      episode: 2,
+      episodeName: "Ep 2",
+      positionSec: 500,
+      savedAt: new Date().toISOString(),
+    }
+    await startPlaying()
+    expect(memStore.runtime.nowPlaying?.season).toBe(2)
     expect(startOffsets.at(-1)).toBe(0)
   })
 
@@ -1032,6 +1073,51 @@ describe("Not this one", () => {
     expect(memStore.runtime.resume).toBeUndefined()
   })
 
+  it("changes nothing when the episode moves on between the check and the save", async () => {
+    await startAndPlay()
+    // Another advance lands in the gap: the episode on screen is a new one.
+    beforeNextUpdate = () => {
+      memStore.runtime.nowPlaying = { ...memStore.runtime.nowPlaying!, episodeId: "tt1:1:2", launchId: "newer" }
+    }
+    await expect(orch.notThisOne("drop-show", "tt1:1:1")).rejects.toBeInstanceOf(orch.NotPlayingError)
+    expect(memStore.shows[0]!.enabled).toBe(true)
+    expect(memStore.runtime.running).toBe(true)
+  })
+
+  it("a refused skip doesn't move on", async () => {
+    await startAndPlay()
+    beforeNextUpdate = () => {
+      memStore.runtime.nowPlaying = { ...memStore.runtime.nowPlaying!, episodeId: "tt1:1:2", launchId: "newer" }
+    }
+    await expect(orch.notThisOne("skip", "tt1:1:1")).rejects.toBeInstanceOf(orch.NotPlayingError)
+    await flush()
+    expect(pending).toHaveLength(1)
+  })
+
+  it("is refused for an older launch of the same episode (reopened in mpv)", async () => {
+    await startAndPlay()
+    const oldLaunch = memStore.runtime.nowPlaying!.launchId
+    await orch.replayCurrent()
+    await expect(orch.notThisOne("never", "tt1:1:1", oldLaunch)).rejects.toBeInstanceOf(orch.NotPlayingError)
+    expect(memStore.shows[0]!.excludedEpisodes).toBeUndefined()
+
+    await orch.notThisOne("never", "tt1:1:1", memStore.runtime.nowPlaying!.launchId)
+    expect(memStore.shows[0]!.excludedEpisodes).toEqual(["tt1:1:1"])
+  })
+
+  it("drop show stops TV mode when no other show has anything to play", async () => {
+    vi.spyOn(Math, "random").mockReturnValue(0)
+    addShow("b", "tt2", { seasons: [7] })
+    await startAndPlay()
+    expect(memStore.runtime.nowPlaying?.showId).toBe("a")
+
+    await orch.notThisOne("drop-show", "tt1:1:1")
+    expect(memStore.shows[0]!.enabled).toBe(false)
+    expect(memStore.runtime.running).toBe(false)
+    expect(memStore.runtime.notice).toMatch(/Turned off Show A\. None of the other shows has episodes/)
+    expect(memStore.runtime.resume).toBeUndefined()
+  })
+
   it("never on a film turns the film off", async () => {
     vi.spyOn(Math, "random").mockReturnValue(0)
     memStore.shows = [{ ...memStore.shows[0]!, id: "m", imdbId: "tt9", name: "Film", kind: "movie" }]
@@ -1049,10 +1135,11 @@ describe("Up next", () => {
 
   it("shows the next episode in mpv about a minute before the end", async () => {
     await startAndPlay()
-    playbackState = nearEnd
+    playbackState = { ...nearEnd, position: 600 }
     await vi.advanceTimersByTimeAsync(18 * 60_000)
     expect(osd).toEqual([])
-    await vi.advanceTimersByTimeAsync(90_000)
+    playbackState = nearEnd
+    await vi.advanceTimersByTimeAsync(2 * 60_000)
     await flush()
     expect(osd).toEqual(["Up next: Show A · S1E2"])
 
@@ -1159,6 +1246,83 @@ describe("Up next", () => {
     await orch.advance("next")
     await waitForPending(3)
     expect(pending[2]!.key).toBe("tt1:1:3")
+  })
+})
+
+describe("Up next, harder cases", () => {
+  const nearEnd = { paused: false, position: 24 * 60 - 65, duration: 24 * 60, volume: 100 }
+
+  it("follows a lowered binge count instead of the one at the announcement", async () => {
+    memStore.policy.bingeCount = 3
+    await startAndPlay()
+    expect(memStore.runtime.bingeRemaining).toBe(2)
+    playbackState = nearEnd
+    await vi.advanceTimersByTimeAsync(20 * 60_000)
+    await flush()
+    expect(osd).toEqual(["Up next: Show A · S1E2"])
+
+    // Behavior now says 2 in a row (the policy route lowers the binge under way).
+    memStore.policy.bingeCount = 2
+    memStore.runtime.bingeRemaining = 1
+    await orch.playerEnded(launchIds[0])
+    await waitForPending(2)
+    expect(pending[1]!.key).toBe("tt1:1:2")
+    expect(memStore.runtime.bingeRemaining).toBe(0)
+  })
+
+  it("hops instead when the binge was cut to one after the announcement", async () => {
+    vi.spyOn(Math, "random").mockReturnValue(0)
+    memStore.policy.bingeCount = 3
+    addShow("b", "tt2")
+    await startAndPlay()
+    playbackState = nearEnd
+    await vi.advanceTimersByTimeAsync(20 * 60_000)
+    await flush()
+    expect(osd).toEqual(["Up next: Show A · S1E2"])
+
+    memStore.shows[0]!.bingeCount = 1
+    memStore.runtime.bingeRemaining = 0
+    await orch.playerEnded(launchIds[0])
+    await waitForPending(2)
+    expect(pending[1]!.key.startsWith("tt2:")).toBe(true)
+  })
+
+  it("is set up again when a manual Next fails and the episode keeps playing", async () => {
+    await startAndPlay()
+    playbackState = { ...nearEnd, position: 300 }
+    metaFail = true
+    orch.clearEpisodeCache()
+    await orch.advance("next")
+    expect(memStore.runtime.lastError).toMatch(/Cinemeta/)
+    expect(pending).toHaveLength(1)
+
+    metaFail = false
+    playbackState = nearEnd
+    await vi.advanceTimersByTimeAsync(12 * 60_000)
+    await flush()
+    expect(osd).toEqual(["Up next: Show A · S1E2"])
+  })
+
+  it("still shows it after a seek back from the last seconds", async () => {
+    await startAndPlay()
+    playbackState = { ...nearEnd, position: 24 * 60 - 5 }
+    await vi.advanceTimersByTimeAsync(11 * 60_000)
+    await flush()
+    expect(osd).toEqual([])
+
+    playbackState = nearEnd
+    await vi.advanceTimersByTimeAsync(20_000)
+    await flush()
+    expect(osd).toEqual(["Up next: Show A · S1E2"])
+  })
+
+  it("looks early enough for a file much shorter than Cinemeta's runtime", async () => {
+    await startAndPlay()
+    // A 12-minute file for an episode Cinemeta says is 24 minutes.
+    playbackState = { paused: false, position: 12 * 60 - 65, duration: 12 * 60, volume: 100 }
+    await vi.advanceTimersByTimeAsync(10 * 60_000 + 30_000)
+    await flush()
+    expect(osd).toEqual(["Up next: Show A · S1E2"])
   })
 })
 

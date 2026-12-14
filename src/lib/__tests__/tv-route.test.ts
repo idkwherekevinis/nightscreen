@@ -11,8 +11,8 @@ vi.mock("@/lib/orchestrator", () => {
   class NotPlayingError extends Error {}
   return {
     NotPlayingError,
-    notThisOne: async (kind: string, episodeId?: string) => {
-      calls.push(["notThisOne", kind, episodeId])
+    notThisOne: async (kind: string, episodeId?: string, launchId?: string) => {
+      calls.push(["notThisOne", kind, episodeId, launchId])
       if (episodeId === "gone:1:1") throw new NotPlayingError("That episode isn't playing any more.")
       return { shows: [], history: { a: { "x:1:1": 1 } } }
     },
@@ -22,7 +22,14 @@ vi.mock("@/lib/orchestrator", () => {
     playerFailed: record("playerFailed"),
     replayCurrent: record("replayCurrent"),
     setSleepTimer: record("setSleepTimer"),
-    startTv: record("startTv"),
+    startTv: async () => {
+      calls.push(["startTv"])
+      return {
+        shows: [],
+        history: {},
+        sources: [{ url: "https://debrid.example/realdebrid=SECRETKEY1234567890abcdef/", name: "Debrid", enabled: true }],
+      }
+    },
     stopTv: record("stopTv"),
   }
 })
@@ -75,12 +82,12 @@ describe("POST /api/tv Not this one", () => {
   it.each(["skip", "never", "drop-show"])("passes %s on with the episode the button showed", async (action) => {
     const res = await post({ action, episodeId: "tt1:1:2" })
     expect(res.status).toBe(200)
-    expect(calls).toEqual([["notThisOne", action, "tt1:1:2"]])
+    expect(calls).toEqual([["notThisOne", action, "tt1:1:2", undefined]])
   })
 
   it("works without an episode id (older clients)", async () => {
     await post({ action: "skip" })
-    expect(calls).toEqual([["notThisOne", "skip", undefined]])
+    expect(calls).toEqual([["notThisOne", "skip", undefined, undefined]])
   })
 
   it("refuses a malformed episode id", async () => {
@@ -94,8 +101,23 @@ describe("POST /api/tv Not this one", () => {
     expect(res.status).toBe(409)
   })
 
+  it("passes the launch id the button was showing", async () => {
+    await post({ action: "skip", episodeId: "tt1:1:2", launchId: "launch-7" })
+    expect(calls).toEqual([["notThisOne", "skip", "tt1:1:2", "launch-7"]])
+  })
+
   it("doesn't send the play history to the client", async () => {
     const res = await post({ action: "skip" })
     expect(await res.json()).toEqual({ shows: [] })
+  })
+})
+
+describe("POST /api/tv answers", () => {
+  it("never contain a raw addon URL (they can hold debrid keys)", async () => {
+    const res = await post({ action: "start" })
+    const text = await res.text()
+    expect(text).not.toContain("SECRETKEY")
+    expect(JSON.parse(text).sources[0]).toMatchObject({ name: "Debrid", url: expect.stringContaining("…") })
+    expect(JSON.parse(text)).not.toHaveProperty("history")
   })
 })

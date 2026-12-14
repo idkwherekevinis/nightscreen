@@ -115,6 +115,16 @@ describe("mpv IPC", () => {
     expect(received).toEqual([["show-text", "Up next: $${path} $$5 Show · S1E2", 6000]])
   })
 
+  it("cuts long text before escaping, by whole characters", async () => {
+    await startFakeMpv()
+    // 199 letters, then "$": cutting after escaping would leave a lone "$".
+    await showText(`${"a".repeat(199)}$\{path}`, 1000)
+    await showText("😀".repeat(201), 1000)
+    const [first, second] = received.map((call) => call[1] as string)
+    expect(first).toBe(`${"a".repeat(199)}$$`)
+    expect(second).toBe("😀".repeat(200))
+  })
+
   it("surfaces mpv errors", async () => {
     await startFakeMpv()
     await expect(mpvCommand(["get_property", "nope"])).rejects.toThrow("property unavailable")

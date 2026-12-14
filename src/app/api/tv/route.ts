@@ -1,6 +1,6 @@
+import { clientStore } from "@/lib/client-store"
 import { rejectCrossSite } from "@/lib/request-guard"
 import { cleanLaunchId } from "@/lib/player"
-import { forClient } from "@/lib/shuffle"
 import {
   NotPlayingError,
   advance,
@@ -41,11 +41,14 @@ export async function POST(request: Request) {
     /** For "closed": seconds into the episode and its length (-1: unknown). */
     position?: unknown
     duration?: unknown
-    /** For "ended", "closed" and "failed": which launch the report is about. */
+    /** For "ended", "closed", "failed" and "Not this one": which launch it is about. */
     launchId?: unknown
     /** For "failed": mpv's exit code. */
     code?: unknown
-    /** For "skip", "never" and "drop-show": the episode the button was showing. */
+    /**
+     * For "skip", "never" and "drop-show": the episode the button was showing.
+     * launchId (above) names that very launch, so a reopened episode counts as changed.
+     */
     episodeId?: unknown
   }
   const action = body.action
@@ -70,7 +73,7 @@ export async function POST(request: Request) {
         if (episodeId !== undefined && (typeof episodeId !== "string" || !/^[\w:.-]{1,80}$/.test(episodeId))) {
           return Response.json({ error: "episodeId must be an episode id" }, { status: 400 })
         }
-        return json(await notThisOne(action, episodeId))
+        return json(await notThisOne(action, episodeId, launchId))
       }
       case "ended":
         // mpv finished cleanly — hop using warm show prefetch when available
@@ -113,9 +116,9 @@ export async function POST(request: Request) {
   }
 }
 
-/** Every action answers with the store, minus the play history (see forClient). */
+/** Every action answers with the store as the panel sees it (see clientStore). */
 function json(store: object) {
-  return Response.json(forClient(store))
+  return Response.json(clientStore(store))
 }
 
 function seconds(value: unknown): number | null {

@@ -71,12 +71,31 @@ function withDefaults(raw: Partial<AppStore> | null | undefined): AppStore {
     },
     progress: raw?.progress ?? {},
     // Stores from before smart shuffle have none: every episode counts as unplayed.
-    history: isRecord(raw?.history) ? raw.history : {},
+    history: cleanHistory(raw?.history),
   }
 }
 
-function isRecord(value: unknown): value is Record<string, Record<string, number>> {
+function isRecord(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === "object" && !Array.isArray(value)
+}
+
+/**
+ * The play history with anything but finite play times dropped: one bad
+ * entry (a string, null, a hand edit) would otherwise sort as NaN and upset
+ * the smart shuffle.
+ */
+function cleanHistory(value: unknown): Record<string, Record<string, number>> {
+  if (!isRecord(value)) return {}
+  const out: Record<string, Record<string, number>> = {}
+  for (const [showId, plays] of Object.entries(value)) {
+    if (!isRecord(plays)) continue
+    const kept: Record<string, number> = {}
+    for (const [episodeId, at] of Object.entries(plays)) {
+      if (typeof at === "number" && Number.isFinite(at)) kept[episodeId] = at
+    }
+    out[showId] = kept
+  }
+  return out
 }
 
 async function readShelfDefaults(): Promise<Partial<AppStore>> {

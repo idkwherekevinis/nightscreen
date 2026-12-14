@@ -93,7 +93,7 @@ export function ShowSettings({
               id={`${base}-seasons-hint`}
               className={`text-xs ${seasonError ? "text-[var(--ns-warn)]" : "text-[var(--ns-muted)]"}`}
             >
-              {seasonError ?? "Blank for all, or 2, 1-3, 3+ or 1,3,5."}
+              {seasonError ?? "Blank for all, or 2, 1-3, 3+, up to 3 or 1,3,5."}
             </p>
           </div>
 

@@ -2,7 +2,8 @@ import { execFile as execFileCb } from "child_process"
 import fs from "fs"
 import { promisify } from "util"
 import { currentOs, findExecutable, installHint, macStremioApp, type OsName } from "@/lib/platform"
-import { activeSourceUrls } from "@/lib/sources"
+import { getFolderScan } from "@/lib/local-library"
+import { activeFolderPaths, activeSourceUrls } from "@/lib/sources"
 import { STREAM_SERVER } from "@/lib/streams"
 import { readStore } from "@/lib/store"
 
@@ -69,8 +70,17 @@ export type HealthProbes = {
   streamServerUp: () => Promise<boolean>
   hasDisplay: () => boolean
   serverScriptExists: () => boolean
+  /** Videos found in these folders (cached scans; a running first scan counts as 0). */
+  localVideos?: (folders: string[]) => Promise<number>
   /** Which system's advice to give; defaults to this one. */
   os?: OsName
+}
+
+async function localVideos(folders: string[]): Promise<number> {
+  const scans = await Promise.all(
+    folders.map((folder) => getFolderScan(folder, { waitMs: 3000 }).catch(() => null)),
+  )
+  return scans.reduce((sum, scan) => sum + (scan?.files.length ?? 0), 0)
 }
 
 const realProbes: HealthProbes = {
@@ -78,15 +88,17 @@ const realProbes: HealthProbes = {
   mpvVersion,
   streamServerUp,
   hasDisplay,
+  localVideos,
   serverScriptExists: () => currentOs() === "linux" && fs.existsSync("/opt/stremio/server.js"),
 }
 
 /** Everything Nightscreen needs to play, in the order people should fix it. */
 export async function runHealthCheck(probes: HealthProbes = realProbes): Promise<HealthReport> {
-  const [store, sources, mpv, hasStremio, hasNode, serverUp, hasCurl, hasInhibit] =
+  const [store, sources, folders, mpv, hasStremio, hasNode, serverUp, hasCurl, hasInhibit] =
     await Promise.all([
       readStore(),
       activeSourceUrls(),
+      activeFolderPaths(),
       probes.mpvVersion(),
       probes.which("stremio"),
       probes.which("node"),
@@ -101,6 +113,9 @@ export async function runHealthCheck(probes: HealthProbes = realProbes): Promise
   const linux = osName === "linux"
   const checks: HealthCheck[] = []
   const mock = store.policy.mockLaunch
+  const videos = folders.length > 0 ? await (probes.localVideos ?? localVideos)(folders) : 0
+  // With only folders of your own files, Stremio's server isn't needed at all.
+  const foldersOnly = sources.length === 0 && videos > 0
 
   if (mock) {
     checks.push({
@@ -138,6 +153,14 @@ export async function runHealthCheck(probes: HealthProbes = realProbes): Promise
       status: "ok",
       detail: "Not running yet. Nightscreen starts it when an episode plays.",
     })
+  } else if (foldersOnly) {
+    checks.push({
+      id: "stream-server",
+      label: "Stremio streaming server",
+      status: "warn",
+      detail: "Not available. Your folders play without it; only addons need it.",
+      fix: installHint("stremio", osName),
+    })
   } else {
     checks.push({
       id: "stream-server",
@@ -148,21 +171,36 @@ export async function runHealthCheck(probes: HealthProbes = realProbes): Promise
     })
   }
 
+  const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`
+  const parts = [
+    ...(sources.length > 0 ? [`${plural(sources.length, "addon")} turned on`] : []),
+    ...(folders.length > 0
+      ? [`${plural(folders.length, "folder")} with ${plural(videos, "video")}`]
+      : []),
+  ]
   checks.push(
-    sources.length > 0
+    sources.length > 0 || videos > 0
       ? {
           id: "sources",
           label: "Stream sources",
           status: "ok",
-          detail: `${sources.length} addon${sources.length === 1 ? "" : "s"} turned on.`,
+          detail: `${parts.join(", ")}.`,
         }
-      : {
-          id: "sources",
-          label: "Stream sources",
-          status: "fail",
-          detail: "No stream addons are turned on, so no episode can be found.",
-          fix: "Add or turn on an addon under Stream sources.",
-        },
+      : folders.length > 0
+        ? {
+            id: "sources",
+            label: "Stream sources",
+            status: "fail",
+            detail: "Your folders have no videos yet (or are still being scanned), and no addon is turned on.",
+            fix: "Put video files in the folder, check its path under Stream sources, or turn on an addon.",
+          }
+        : {
+            id: "sources",
+            label: "Stream sources",
+            status: "fail",
+            detail: "No folders or stream addons are turned on, so no episode can be found.",
+            fix: "Add a folder of your own files or an addon under Stream sources.",
+          },
   )
 
   const shows = store.shows.filter((s) => s.enabled).length

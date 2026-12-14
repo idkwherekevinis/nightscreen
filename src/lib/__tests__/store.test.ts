@@ -49,6 +49,20 @@ describe("store", () => {
     expect(store.progress).toEqual(old.progress)
   })
 
+  it("drops play history entries that aren't finite times", async () => {
+    const store = {
+      shows: [],
+      history: {
+        a: { "tt1:1:1": 1000, "tt1:1:2": "soon", "tt1:1:3": null, "tt1:1:4": 2000 },
+        b: "broken",
+        c: [1, 2],
+      },
+    }
+    await fs.writeFile(path.join(dir, "data", "store.json"), JSON.stringify(store))
+    const { readStore } = await import("@/lib/store")
+    expect((await readStore()).history).toEqual({ a: { "tt1:1:1": 1000, "tt1:1:4": 2000 } })
+  })
+
   it("doesn't lose updates made at the same time", async () => {
     const { updateStore, readStore } = await import("@/lib/store")
     await Promise.all(

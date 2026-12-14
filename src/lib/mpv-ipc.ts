@@ -149,8 +149,10 @@ export async function changeVolume(delta: number): Promise<void> {
 
 /** Show a line of text over the video (mpv's OSD) for `durationMs`. */
 export async function showText(text: string, durationMs = 6000): Promise<void> {
-  // mpv expands ${property} in show-text, so a title can't read mpv's state.
-  const plain = text.replace(/\$/g, "$$$$").slice(0, 200)
+  // Cut first, by code points (an emoji or a CJK surrogate pair stays whole),
+  // then escape: mpv expands ${property} in show-text, so a title can't read
+  // mpv's state, and cutting after escaping could split a "$$" in two.
+  const plain = Array.from(text).slice(0, 200).join("").replace(/\$/g, "$$$$")
   await mpvCommand(["show-text", plain, Math.round(durationMs)])
 }
 

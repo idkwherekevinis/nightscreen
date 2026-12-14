@@ -6,6 +6,7 @@ import { promisify } from "util"
 import { accessPin, internalToken } from "@/lib/access"
 import { lookupAnimeIds, type AnimeIdsHints } from "@/lib/anime-ids"
 import { getSkipTimes, mpvSkipArgs, type SkipTime } from "@/lib/aniskip"
+import { isPlayableLocalFile } from "@/lib/local-library"
 import { logEvent } from "@/lib/log"
 import { dataDir, scriptPath } from "@/lib/paths"
 import { mpvCommand, mpvSocketPath } from "@/lib/mpv-ipc"
@@ -25,6 +26,7 @@ import {
 import {
   STREAM_SERVER,
   fetchSeriesStreams,
+  findLocalStream,
   resolveFirstPlayable,
   streamLabel,
 } from "@/lib/streams"
@@ -70,6 +72,11 @@ export type PreparedStream = {
   playUrl: string
   label: string
   preparedAt: number
+  /**
+   * True only when playUrl is a file a folder source scan found (set by
+   * prepareTopStream, never from addon data): a local path instead of a URL.
+   */
+  local?: boolean
 }
 
 function sessionEnv(): NodeJS.ProcessEnv {
@@ -386,6 +393,23 @@ export async function prepareTopStream(
   episode: number,
   kind: MediaKind = "series",
 ): Promise<PreparedStream | null> {
+  // Your own files first: instant, free, and no streaming server needed.
+  const local = await findLocalStream(imdbId, season, episode, kind).catch((err: unknown) => {
+    logEvent("play", "local lookup failed", { error: err instanceof Error ? err.message : String(err) })
+    return null
+  })
+  if (local) {
+    return {
+      key: streamKey(imdbId, season, episode),
+      imdbId,
+      season,
+      episode,
+      playUrl: local.path,
+      label: local.label,
+      preparedAt: Date.now(),
+      local: true,
+    }
+  }
   const streams = await fetchSeriesStreams(imdbId, season, episode, kind)
   if (streams.length === 0) {
     logEvent("play", "no streams", { imdbId, season, episode, kind })
@@ -570,12 +594,18 @@ export async function launchPreparedStream(
     skips?: SkipLookup
   },
 ): Promise<PlayResult> {
-  if (!isSafePlayUrl(prepared.playUrl)) {
+  // A local path only with the flag a folder scan sets; addon data stays http(s).
+  const safe = prepared.local
+    ? isPlayableLocalFile(prepared.playUrl)
+    : isSafePlayUrl(prepared.playUrl)
+  if (!safe) {
     logEvent("play", "unsafe url rejected", { label: prepared.label })
     return {
       ok: false,
       mock: false,
-      detail: "Stream URL isn't http(s), so it wasn't opened",
+      detail: prepared.local
+        ? "That file is gone or isn't a video, so it wasn't opened"
+        : "Stream URL isn't http(s), so it wasn't opened",
       streamTitle: prepared.label,
     }
   }
@@ -683,7 +713,7 @@ export async function playTopStream(
     return {
       ok: false,
       mock: false,
-      detail: "No playable streams from any addon for this episode",
+      detail: "No file in your folders and no playable stream from any addon for this episode",
     }
   }
 

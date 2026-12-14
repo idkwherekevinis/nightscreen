@@ -81,6 +81,7 @@ const BOOLEAN_KEYS = [
   "subtitles",
   "upNext",
   "discordPresence",
+  "localOnly",
 ] as const satisfies readonly (keyof PlaybackPolicy)[]
 
 /** Keep only known settings with the right types, so a bad request can't corrupt the store. */

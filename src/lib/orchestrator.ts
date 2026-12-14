@@ -1,4 +1,5 @@
 import { randomUUID } from "crypto"
+import { limitToLocalEpisodes } from "@/lib/streams"
 import type { AnimeIdsHints } from "@/lib/anime-ids"
 import { episodesFromMeta, getSeriesMeta } from "@/lib/cinemeta"
 import { setPresence } from "@/lib/discord"
@@ -313,7 +314,9 @@ async function loadEpisodes(show: AllowlistedShow, skipSpecials: boolean): Promi
 
 /** The show's episodes that its own settings (seasons, never-pick list) let play. */
 async function playableFor(show: AllowlistedShow, skipSpecials: boolean): Promise<Episode[]> {
-  return playableEpisodes(show, await loadEpisodes(show, skipSpecials))
+  // With a folder source and "only local episodes" on (or no addon on), only
+  // pick what's on disk; otherwise this returns the list unchanged.
+  return limitToLocalEpisodes(show, playableEpisodes(show, await loadEpisodes(show, skipSpecials)))
 }
 
 /**
@@ -371,6 +374,10 @@ const UP_NEXT_LEAD_SEC = 60
 const UP_NEXT_SHOW_MS = 6_000
 /** First look at mpv this long before the expected end: Cinemeta runtimes are rough. */
 const UP_NEXT_FIRST_LOOK_SEC = 5 * 60
+/** ...but never later than this after the episode starts: some files are much shorter. */
+const UP_NEXT_FIRST_LOOK_MAX_MS = 10 * 60_000
+/** In the last seconds (too late to show it), look again this often in case of a seek back. */
+const UP_NEXT_END_RECHECK_MS = 15_000
 /** Look again at most this far apart, so a seek or a pause is noticed. */
 const UP_NEXT_RECHECK_MAX_MS = 2 * 60_000
 const UP_NEXT_RECHECK_MIN_MS = 5_000
@@ -400,8 +407,9 @@ function scheduleUpNext(store: AppStore, gen: number) {
     if (!isCurrentGeneration(gen)) return
     const left = secondsLeft(playback)
     if (left === null) return later(UP_NEXT_NO_PLAYER_MS)
-    // Too close to the end to be any use.
-    if (left < 10) return
+    // Too close to the end to be any use now, but a seek back may still
+    // leave time for it: keep looking while this launch plays.
+    if (left < 10) return later(UP_NEXT_END_RECHECK_MS)
     if (playback!.paused || left > UP_NEXT_LEAD_SEC + 10) {
       const wait = (left - UP_NEXT_LEAD_SEC) * 1000
       return later(Math.min(UP_NEXT_RECHECK_MAX_MS, Math.max(UP_NEXT_RECHECK_MIN_MS, wait)))
@@ -411,7 +419,10 @@ function scheduleUpNext(store: AppStore, gen: number) {
 
   const bufferMs = store.policy.advanceBufferMinutes * 60_000
   const endsInMs = Date.parse(np.advanceAt) - bufferMs - Date.now()
-  later(Math.max(10_000, endsInMs - UP_NEXT_FIRST_LOOK_SEC * 1000))
+  // No later than UP_NEXT_FIRST_LOOK_MAX_MS in, so a file much shorter than
+  // Cinemeta's runtime still gets the message; from then on mpv's own length decides.
+  const firstLook = Math.min(endsInMs - UP_NEXT_FIRST_LOOK_SEC * 1000, UP_NEXT_FIRST_LOOK_MAX_MS)
+  later(Math.max(10_000, Number.isFinite(firstLook) ? firstLook : UP_NEXT_FIRST_LOOK_MAX_MS))
 }
 
 function secondsLeft(playback: Awaited<ReturnType<typeof getPlaybackState>>): number | null {
@@ -943,15 +954,25 @@ async function chooseAndPlay(
 ): Promise<Played> {
   const resume = opts?.resume
   const resumeShow = resume && store.shows.find((s) => s.id === resume.showId && s.enabled)
-  if (resume && resumeShow) {
-    const episodes = await loadEpisodes(resumeShow, store.policy.skipSpecials).catch(() => [])
-    const episode =
-      episodes.find((e) => e.id === resume.episodeId) ?? {
-        id: resume.episodeId,
-        season: resume.season,
-        episode: resume.episode,
-        name: resume.episodeName,
-      }
+  const skipSpecials = store.policy.skipSpecials
+  const all = resumeShow ? await loadEpisodes(resumeShow, skipSpecials).catch(() => []) : []
+  const resumeEpisode: Episode | undefined = resume && (all.find((e) => e.id === resume.episodeId) ?? {
+    id: resume.episodeId,
+    season: resume.season,
+    episode: resume.episode,
+    name: resume.episodeName,
+  })
+  // The show's settings may have changed since Stop (episode excluded, seasons
+  // narrowed, specials turned off): then start afresh instead.
+  if (
+    resume &&
+    resumeShow &&
+    resumeEpisode &&
+    episodeAllowed(resumeShow, resumeEpisode) &&
+    !(skipSpecials && resumeShow.kind !== "movie" && resumeEpisode.season <= 0)
+  ) {
+    const episode = resumeEpisode
+    const episodes = playableEpisodes(resumeShow, all)
     // A film or one-episode show (when known) doesn't binge.
     const once = resumeShow.kind === "movie" || episodes.length === 1
     return playEpisode(
@@ -984,7 +1005,7 @@ async function chooseAndPlay(
     const warm = warmTarget(store)
     const slot = warm && takePrefetchFor(warm.show.id, warm.episode.id)
     if (warm && slot) {
-      return playEpisode(store, warm.show, slot.episode, slot.bingeRemainingAfter, slot.prepared, gen)
+      return playEpisode(store, warm.show, slot.episode, warm.bingeRemainingAfter, slot.prepared, gen)
     }
   }
 
@@ -1014,7 +1035,8 @@ function warmTarget(store: AppStore): Target | null {
   return {
     show,
     episode: warm.episode,
-    bingeRemainingAfter: warm.bingeRemainingAfter,
+    // The show's binge count may have been lowered since it was prepared.
+    bingeRemainingAfter: Math.max(0, Math.min(warm.bingeRemainingAfter, effectiveBinge(show, store.policy) - 1)),
     forceNewShow: true,
   }
 }
@@ -1033,9 +1055,15 @@ function takeAnnouncedPick(store: AppStore, opts?: { forceNewShow?: boolean }): 
   if (!show || !episodeAllowed(show, planned.target.episode)) return null
   // "New show" must leave the current one; an announced pick from it won't do.
   if (opts?.forceNewShow && show.id === np.showId) return null
+  const sameShow = show.id === np.showId
   // Never the episode that is on now (a skip or "never" of it).
-  if (planned.target.episode.id === np.episodeId && show.id === np.showId) return null
-  return { ...planned.target, show }
+  if (sameShow && planned.target.episode.id === np.episodeId) return null
+  // The binge count may have been lowered since the announcement: a binge
+  // that is over by now hops instead, and the count left never grows.
+  if (sameShow && store.runtime.bingeRemaining <= 0) return null
+  const limits = [planned.target.bingeRemainingAfter, effectiveBinge(show, store.policy) - 1]
+  if (sameShow) limits.push(store.runtime.bingeRemaining - 1)
+  return { ...planned.target, show, bingeRemainingAfter: Math.max(0, Math.min(...limits)) }
 }
 
 /** Resume points older than this are dropped; by then you'd rather start fresh. */
@@ -1343,7 +1371,14 @@ type AdvanceReason = "auto" | "next" | "skip-show" | "ended"
 
 export async function advance(
   reason: AdvanceReason = "next",
-  opts?: { requireRunning?: boolean },
+  opts?: {
+    requireRunning?: boolean
+    /**
+     * Throw when no episode can be picked, instead of keeping the old one on
+     * (for a caller that can't leave it playing: "Not this one" → Turn off show).
+     */
+    throwOnPickFailure?: boolean
+  },
 ): Promise<AppStore> {
   let store = await readStore()
   // Automatic advances (timer, mpv exit, skip after a failure) must never turn
@@ -1388,8 +1423,13 @@ export async function advance(
     logEvent("play", "advance failed", { reason, error: message })
     // Nothing plays after an automatic advance, so keep trying for a while.
     if (automatic) return retryAdvanceLater(message, reason, gen)
-    // A manual Next that failed leaves the old episode playing: keep its timer.
-    if (wasRunning && playing) scheduleAdvance(playing.advanceAt, gen, store.policy.mockLaunch)
+    if (opts?.throwOnPickFailure) throw err
+    // A manual Next that failed leaves the old episode playing: keep its
+    // timers (the fallback advance and "Up next", which clearTimers dropped).
+    if (wasRunning && playing) {
+      scheduleAdvance(playing.advanceAt, gen, store.policy.mockLaunch)
+      if (playing.playerStarted) scheduleUpNext(store, gen)
+    }
     return updateStore((s) => {
       s.runtime.lastError = message
     })
@@ -1451,43 +1491,52 @@ export class NotPlayingError extends Error {}
  * - never: also never pick this episode again (the show's excludedEpisodes).
  * - drop-show: turn the show off on the shelf and hop to another one; with no
  *   other show on, TV mode stops.
- * `episodeId` is what the button was showing: if something else is on by
- * now, nothing changes, so a late tap can't exclude the wrong episode.
+ * `episodeId` and `launchId` are what the button was showing: if something
+ * else is on by now (or the same episode was reopened), nothing changes and
+ * NotPlayingError is thrown, so a late tap can't hit the wrong episode. The
+ * check runs inside the store update, so nothing can slip in between.
  */
-export async function notThisOne(kind: NotThisOne, episodeId?: string): Promise<AppStore> {
-  const store = await readStore()
-  const np = store.runtime.nowPlaying
-  if (!np) throw new Error("Nothing is playing.")
-  if (episodeId && episodeId !== np.episodeId) {
-    throw new NotPlayingError("That episode isn't playing any more.")
-  }
-  const show = store.shows.find((s) => s.id === np.showId)
-  // A film has one "episode": never playing it again is turning it off.
-  const action = kind === "never" && show?.kind === "movie" ? "drop-show" : kind
+export async function notThisOne(kind: NotThisOne, episodeId?: string, launchId?: string): Promise<AppStore> {
+  let np: NowPlaying | null = null
+  let action: NotThisOne = kind
   let enabledLeft = 0
   const after = await updateStore((s) => {
-    if (s.runtime.nowPlaying?.episodeId !== np.episodeId) return
-    const current = s.shows.find((item) => item.id === np.showId)
-    // Every way out of "Not this one" means it wasn't watched.
-    const before = s.runtime.nowPlaying.playedBefore
-    if (before !== undefined) {
-      unrecordPlay(s, np.showId, np.episodeId, before)
-      delete s.runtime.nowPlaying.playedBefore
+    const live = s.runtime.nowPlaying
+    if (!live) throw new NotPlayingError("Nothing is playing.")
+    if ((episodeId && episodeId !== live.episodeId) || (launchId && launchId !== live.launchId)) {
+      throw new NotPlayingError("That episode isn't playing any more.")
     }
-    if (current && action === "never") excludeEpisode(current, np.episodeId)
+    np = { ...live }
+    const current = s.shows.find((item) => item.id === live.showId)
+    // A film has one "episode": never playing it again is turning it off.
+    action = kind === "never" && current?.kind === "movie" ? "drop-show" : kind
+    // Every way out of "Not this one" means it wasn't watched.
+    const before = live.playedBefore
+    if (before !== undefined) {
+      unrecordPlay(s, live.showId, live.episodeId, before)
+      delete live.playedBefore
+    }
+    if (current && action === "never") excludeEpisode(current, live.episodeId)
     if (current && action === "drop-show") current.enabled = false
     enabledLeft = s.shows.filter((item) => item.enabled).length
   })
-  logEvent("play", "not this one", { action, show: np.showName, episode: np.episodeId })
+  const was = np as NowPlaying | null
+  if (!was) return after
+  logEvent("play", "not this one", { action, show: was.showName, episode: was.episodeId })
   if (!after.runtime.running) return after
-  if (action === "drop-show") {
-    if (enabledLeft === 0) {
-      return stopTv({
-        notice: `Turned off ${np.showName}. No other show is on, so TV mode stopped`,
-        forgetSpot: true,
-      })
-    }
-    return advance("skip-show")
+  if (action !== "drop-show") return advance("next")
+  const stopped = (why: string) =>
+    stopTv({ notice: `Turned off ${was.showName}. ${why}, so TV mode stopped`, forgetSpot: true })
+  if (enabledLeft === 0) return stopped("No other show is on")
+  try {
+    return await advance("skip-show", { throwOnPickFailure: true })
+  } catch (err) {
+    // The other shows have nothing to play: don't leave the dropped show on screen.
+    const message = err instanceof Error ? err.message : String(err)
+    return stopped(
+      message === NO_EPISODES_MESSAGE
+        ? "None of the other shows has episodes to play right now"
+        : `No other show could be picked (${message})`,
+    )
   }
-  return advance("next")
 }

@@ -120,8 +120,14 @@ Project
    "Movie night"), switchable from the tray and the remote. *M*
 5. **Tracker sync (opt-in).** Trakt scrobbling and AniList progress. In random
    mode, record history only so lists don't jump around. *M*
-6. **Your own library as a source.** A local folder or Jellyfin, for a fully
-   legal setup with no addons. *M*
+6. **done** (local folders) **Your own library as a source.** Folders of your
+   own files are checked before any addon and play with no addons and no
+   Stremio: names are matched to the shelf (fansub, scene and
+   `Season N/` layouts, absolute numbers placed through Cinemeta's episode
+   list, films by name and year), scans are cached and capped, and links
+   never lead outside the folder. Still to do: **Jellyfin** as a source, and
+   AniList romaji/English names stored on shelf rows (the `aliases` field is
+   read but nothing fills it yet). *M*
 7. **Phone pairing.** Bind to this computer only by default; turning on the
    phone remote opens the LAN and shows a QR code with a one-time pairing
    token. *M*

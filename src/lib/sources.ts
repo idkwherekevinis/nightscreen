@@ -2,7 +2,7 @@ import { createHash } from "crypto"
 import { lookup } from "dns/promises"
 import net from "net"
 import { readStore } from "@/lib/store"
-import type { AppStore, StreamSource } from "@/lib/types"
+import type { AppStore, FolderSource, SourceRow, StreamSource } from "@/lib/types"
 
 const MAX_SOURCES = 20
 const MAX_URL_LENGTH = 600
@@ -63,7 +63,7 @@ export function localAddonsAllowed(): boolean {
 }
 
 export function sourcesFor(store: Pick<AppStore, "sources">): {
-  sources: StreamSource[]
+  sources: SourceRow[]
   usingDefaults: boolean
 } {
   if (Array.isArray(store.sources)) {
@@ -72,10 +72,27 @@ export function sourcesFor(store: Pick<AppStore, "sources">): {
   return { sources: builtInSources(), usingDefaults: true }
 }
 
+/** A row that names a folder of your own files (rows without a kind are addons). */
+export function isFolderSource(source: SourceRow | null | undefined): source is FolderSource {
+  return !!source && source.kind === "folder" && typeof source.path === "string"
+}
+
+/** A Stremio addon row. */
+export function isAddonSource(source: SourceRow | null | undefined): source is StreamSource {
+  return !!source && source.kind !== "folder" && typeof (source as StreamSource).url === "string"
+}
+
 export async function activeSourceUrls(): Promise<string[]> {
   const { sources } = sourcesFor(await readStore())
-  const enabled = sources.filter((s) => s.enabled).map((s) => s.url)
+  const enabled = sources.filter((s) => isAddonSource(s) && s.enabled).map((s) => (s as StreamSource).url)
   return [...new Set([...envSourceUrls(), ...enabled])]
+}
+
+/** Folders of your own files that are turned on, in list order. */
+export async function activeFolderPaths(): Promise<string[]> {
+  const { sources } = sourcesFor(await readStore())
+  const paths = sources.filter(isFolderSource).filter((s) => s.enabled).map((s) => s.path)
+  return [...new Set(paths)]
 }
 
 /**
@@ -111,6 +128,16 @@ export function sourceId(url: string): string {
   return createHash("sha256").update(url).digest("hex").slice(0, 16)
 }
 
+/** The id of a folder row (kept apart from addon ids). */
+export function folderSourceId(folder: string): string {
+  return sourceId(`folder:${folder}`)
+}
+
+/** Any row's id. */
+export function rowId(source: SourceRow): string {
+  return isFolderSource(source) ? folderSourceId(source.path) : sourceId(source.url)
+}
+
 /**
  * Find the stored URL a panel row stands for. The panel only ever sees
  * redacted URLs, so it sends back the row's id (or, from an older page, the
@@ -131,24 +158,74 @@ function resolveRowUrl(row: Record<string, unknown>, existing: StreamSource[]): 
 }
 
 /**
- * Clean a list sent by the panel: known or valid URLs only, no duplicates,
- * capped length. `existing` is the list the rows were read from.
+ * The stored path a folder row stands for: an existing row (by id or path),
+ * or a new path the route has already checked (`checked`: as typed → real
+ * path). Anything else is dropped, so an unchecked path never gets stored.
  */
-export function sanitizeSources(raw: unknown, existing: StreamSource[] = []): StreamSource[] | null {
+function resolveRowFolder(
+  row: Record<string, unknown>,
+  existing: FolderSource[],
+  checked: Map<string, string>,
+): string | null {
+  if (typeof row.id === "string") {
+    const match = existing.find((src) => folderSourceId(src.path) === row.id)
+    if (match) return match.path
+  }
+  if (typeof row.path !== "string") return null
+  const exact = existing.find((src) => src.path === row.path)
+  if (exact) return exact.path
+  return checked.get(row.path) ?? null
+}
+
+/** Folder paths in a panel list that aren't stored yet (to be checked before saving). */
+export function newFolderPaths(raw: unknown, existing: SourceRow[]): string[] {
+  if (!Array.isArray(raw)) return []
+  const known = new Set(existing.filter(isFolderSource).map((src) => src.path))
+  const ids = new Set(existing.filter(isFolderSource).map((src) => folderSourceId(src.path)))
+  const out: string[] = []
+  for (const item of raw) {
+    if (!item || typeof item !== "object") continue
+    const row = item as Record<string, unknown>
+    if (row.kind !== "folder" || typeof row.path !== "string") continue
+    if (typeof row.id === "string" && ids.has(row.id)) continue
+    if (!known.has(row.path)) out.push(row.path)
+  }
+  return [...new Set(out)].slice(0, MAX_SOURCES)
+}
+
+/**
+ * Clean a list sent by the panel: known or valid URLs and folders only, no
+ * duplicates, capped length. `existing` is the list the rows were read from;
+ * `checkedFolders` maps new folder paths (as sent) to their checked real path.
+ */
+export function sanitizeSources(
+  raw: unknown,
+  existing: SourceRow[] = [],
+  checkedFolders: Map<string, string> = new Map(),
+): SourceRow[] | null {
   if (!Array.isArray(raw)) return null
-  const out: StreamSource[] = []
+  const addons = existing.filter(isAddonSource)
+  const folders = existing.filter(isFolderSource)
+  const out: SourceRow[] = []
   const seen = new Set<string>()
   for (const item of raw) {
     if (!item || typeof item !== "object") continue
     const row = item as Record<string, unknown>
-    const url = resolveRowUrl(row, existing)
-    if (!url || seen.has(url)) continue
-    seen.add(url)
     const name =
       typeof row.name === "string" && row.name.trim()
         ? row.name.trim().slice(0, 80)
         : undefined
-    out.push({ url, enabled: row.enabled !== false, ...(name ? { name } : {}) })
+    if (row.kind === "folder") {
+      const folder = resolveRowFolder(row, folders, checkedFolders)
+      if (!folder || seen.has(`folder:${folder}`)) continue
+      seen.add(`folder:${folder}`)
+      out.push({ kind: "folder", path: folder, enabled: row.enabled !== false, ...(name ? { name } : {}) })
+    } else {
+      const url = resolveRowUrl(row, addons)
+      if (!url || seen.has(url)) continue
+      seen.add(url)
+      out.push({ url, enabled: row.enabled !== false, ...(name ? { name } : {}) })
+    }
     if (out.length >= MAX_SOURCES) break
   }
   return out
@@ -209,10 +286,19 @@ export function redactAddonUrl(raw: string): string {
   return `${url.protocol}//${url.host}${path === "/" ? "" : path}`
 }
 
-export type PublicSource = StreamSource & { id: string }
+export type PublicAddonSource = StreamSource & { id: string }
+export type PublicFolderSource = FolderSource & { id: string }
+export type PublicSource = PublicAddonSource | PublicFolderSource
 
-/** What the API shows for a source: its id and a redacted URL. */
-export function publicSource(source: StreamSource): PublicSource {
+/**
+ * What the API shows for a source: its id and, for an addon, a redacted URL.
+ * A folder's path is local information but not a secret (the PIN covers it).
+ */
+export function publicSource(source: SourceRow): PublicSource
+// Last, so `addons.map(publicSource)` keeps the addon type.
+export function publicSource(source: StreamSource): PublicAddonSource
+export function publicSource(source: SourceRow): PublicSource {
+  if (isFolderSource(source)) return { ...source, id: folderSourceId(source.path) }
   return { ...source, id: sourceId(source.url), url: redactAddonUrl(source.url) }
 }
 

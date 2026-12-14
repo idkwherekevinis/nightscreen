@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useId, useRef, useState, useTransition } from "react"
+import { useEffect, useId, useRef, useState, useTransition, type TransitionStartFunction } from "react"
 import { Ban, EyeOff, PowerOff, SkipForward } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import type { AppStore } from "@/lib/types"
@@ -15,36 +15,64 @@ const CHOICES: { action: Choice; label: string; hint: string; icon: typeof SkipF
 
 /**
  * "Not this one": a key that opens three ways out of the episode that's on.
- * The episode id goes with the request, so a tap that lands after the
- * episode changed is refused instead of hitting the new one.
+ * The episode and launch ids go with the request, so a tap that lands after
+ * the episode changed (or was reopened) is refused instead of hitting the new one.
  */
 export function NotThisOne({
   episodeId,
+  launchId,
   isFilm = false,
   disabled = false,
   remote = false,
+  startTransition: sharedTransition,
   onStore,
+  onRefresh,
   onError,
 }: {
   episodeId: string
+  /** The launch on screen (nowPlaying.launchId). */
+  launchId?: string
   /** A film has no "episode" to exclude: Never then turns it off. */
   isFilm?: boolean
   disabled?: boolean
   /** Big phone-remote keys instead of panel buttons. */
   remote?: boolean
+  /**
+   * The parent's transition, so its other keys wait for this one too (and
+   * `disabled` carries its pending state back here).
+   */
+  startTransition?: TransitionStartFunction
   onStore: (store: AppStore) => void
+  /** Fetch the status again: the episode changed under the button. */
+  onRefresh?: () => unknown
   onError: (message: string) => void
 }) {
   const [open, setOpen] = useState(false)
-  const [pending, startTransition] = useTransition()
+  const [ownPending, ownTransition] = useTransition()
+  const startTransition = sharedTransition ?? ownTransition
   const groupId = useId()
   const trigger = useRef<HTMLButtonElement>(null)
   const first = useRef<HTMLButtonElement>(null)
+  const busy = disabled || ownPending
 
   // Move focus into the choices when they open, so the keyboard follows.
   useEffect(() => {
     if (open) first.current?.focus()
   }, [open])
+
+  // When the choices close by themselves (a choice went through, or the
+  // episode changed) the focused key goes away with them: put focus back on
+  // the trigger once it can take it again. Never take focus from elsewhere.
+  const wasOpen = useRef(open)
+  const focusBack = useRef(false)
+  useEffect(() => {
+    if (wasOpen.current && !open) focusBack.current = true
+    wasOpen.current = open
+    if (!focusBack.current || busy) return
+    focusBack.current = false
+    const active = document.activeElement
+    if (!open && (!active || active === document.body)) trigger.current?.focus()
+  }, [open, busy])
 
   // A new episode closes the choices: they were about the old one.
   const [shownFor, setShownFor] = useState(episodeId)
@@ -64,9 +92,14 @@ export function NotThisOne({
         const res = await fetch("/api/tv", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ action, episodeId }),
+          body: JSON.stringify({ action, episodeId, ...(launchId ? { launchId } : {}) }),
         })
         const data = await res.json().catch(() => ({}))
+        if (res.status === 409) {
+          // Something else is on by now: show it, and close choices about the old one.
+          setOpen(false)
+          await onRefresh?.()
+        }
         if (!res.ok) throw new Error(data.error || "Couldn't do that")
         onStore(data as AppStore)
         setOpen(false)
@@ -77,7 +110,6 @@ export function NotThisOne({
   }
 
   const choices = isFilm ? CHOICES.filter((c) => c.action !== "never") : CHOICES
-  const busy = disabled || pending
   const keyClass = "ns-key min-h-14 gap-2 px-2 text-xs whitespace-normal text-center leading-tight"
 
   return (
@@ -151,7 +183,7 @@ export function NotThisOne({
             ),
           )}
           {!remote ? (
-            <Button size="sm" variant="ghost" disabled={pending} onClick={close}>
+            <Button size="sm" variant="ghost" disabled={busy} onClick={close}>
               Cancel
             </Button>
           ) : null}

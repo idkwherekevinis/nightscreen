@@ -3,8 +3,12 @@ import { DEFAULT_POLICY, type AppStore } from "@/lib/types"
 
 let store: Partial<AppStore>
 let sources: string[]
+let folders: string[]
 vi.mock("@/lib/store", () => ({ readStore: async () => store }))
-vi.mock("@/lib/sources", () => ({ activeSourceUrls: async () => sources }))
+vi.mock("@/lib/sources", () => ({
+  activeSourceUrls: async () => sources,
+  activeFolderPaths: async () => folders,
+}))
 
 const { runHealthCheck } = await import("@/lib/health")
 type Probes = Parameters<typeof runHealthCheck>[0] & object
@@ -15,6 +19,7 @@ function reset() {
     policy: { ...DEFAULT_POLICY },
   }
   sources = ["https://a.example"]
+  folders = []
 }
 reset()
 afterEach(reset)
@@ -26,6 +31,7 @@ function probes(over: Partial<Probes> = {}): Probes {
     streamServerUp: async () => true,
     hasDisplay: () => true,
     serverScriptExists: () => false,
+    localVideos: async () => 0,
     ...over,
   }
 }
@@ -68,6 +74,44 @@ describe("runHealthCheck", () => {
     const report = await runHealthCheck(probes())
     expect(byId(report, "sources")?.status).toBe("fail")
     expect(byId(report, "shelf")?.status).toBe("fail")
+  })
+
+  it("passes the source check with only a folder that has videos", async () => {
+    sources = []
+    folders = ["/media/anime"]
+    const report = await runHealthCheck(probes({ localVideos: async () => 340 }))
+    expect(byId(report, "sources")).toMatchObject({ status: "ok", detail: "1 folder with 340 videos." })
+  })
+
+  it("fails the source check when the only folder has no videos", async () => {
+    sources = []
+    folders = ["/media/empty"]
+    const report = await runHealthCheck(probes({ localVideos: async () => 0 }))
+    expect(byId(report, "sources")?.status).toBe("fail")
+    expect(byId(report, "sources")?.detail).toMatch(/no videos/)
+  })
+
+  it("names addons and folders together", async () => {
+    folders = ["/a", "/b"]
+    const report = await runHealthCheck(probes({ localVideos: async () => 1 }))
+    expect(byId(report, "sources")?.detail).toBe("1 addon turned on, 2 folders with 1 video.")
+  })
+
+  it("only warns about a missing Stremio when folders are the only sources", async () => {
+    sources = []
+    folders = ["/media/anime"]
+    const noStremio = {
+      streamServerUp: async () => false,
+      which: async (bin: string) => bin !== "stremio",
+      localVideos: async () => 12,
+    }
+    const report = await runHealthCheck(probes(noStremio))
+    expect(byId(report, "stream-server")?.status).toBe("warn")
+    expect(report.ok).toBe(true)
+    // With an addon on as well, Stremio is needed again.
+    sources = ["https://a.example"]
+    const withAddon = await runHealthCheck(probes(noStremio))
+    expect(byId(withAddon, "stream-server")?.status).toBe("fail")
   })
 
   it("only warns about missing players while mock launches are on", async () => {

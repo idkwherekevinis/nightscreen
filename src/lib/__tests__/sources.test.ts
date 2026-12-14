@@ -288,3 +288,59 @@ describe("redacting addon URLs", () => {
     expect(sanitizeSources([{ url: "https://x.example/…", enabled: true }], stored)).toEqual([])
   })
 })
+
+describe("folder rows", () => {
+  it("keeps folders out of the addon list and lists the ones turned on", async () => {
+    const { activeFolderPaths } = await import("@/lib/sources")
+    fakeStore = {
+      sources: [
+        { kind: "folder", path: "/media/anime", enabled: true },
+        { kind: "folder", path: "/media/off", enabled: false },
+        { url: "https://a.example", enabled: true },
+      ],
+    }
+    expect(await activeSourceUrls()).toEqual(["https://a.example"])
+    expect(await activeFolderPaths()).toEqual(["/media/anime"])
+  })
+
+  it("shows a folder's path and keeps addon URLs redacted", async () => {
+    const { folderSourceId } = await import("@/lib/sources")
+    expect(publicSource({ kind: "folder", path: "/media/anime", enabled: true })).toEqual({
+      kind: "folder",
+      path: "/media/anime",
+      enabled: true,
+      id: folderSourceId("/media/anime"),
+    })
+    expect(folderSourceId("/x")).not.toBe(sourceId("/x"))
+  })
+
+  it("keeps stored folders by id or path and drops unchecked new ones", () => {
+    const stored = [
+      { kind: "folder" as const, path: "/media/anime", enabled: true },
+      { url: "https://a.example", enabled: true },
+    ]
+    const shown = stored.map((row) => publicSource(row))
+    expect(sanitizeSources([shown[1], { ...shown[0], enabled: false }], stored)).toEqual([
+      { url: "https://a.example", enabled: true },
+      { kind: "folder", path: "/media/anime", enabled: false },
+    ])
+    expect(sanitizeSources([{ kind: "folder", path: "/media/anime" }], stored)).toEqual([
+      { kind: "folder", path: "/media/anime", enabled: true },
+    ])
+    expect(sanitizeSources([{ kind: "folder", path: "/etc" }], stored)).toEqual([])
+    expect(
+      sanitizeSources([{ kind: "folder", path: "~/new" }], stored, new Map([["~/new", "/home/me/new"]])),
+    ).toEqual([{ kind: "folder", path: "/home/me/new", enabled: true }])
+    // A folder row can't smuggle in an addon URL, and duplicates collapse.
+    expect(
+      sanitizeSources(
+        [
+          { kind: "folder", url: "https://evil.example" },
+          { kind: "folder", path: "/media/anime" },
+          { kind: "folder", path: "/media/anime" },
+        ],
+        stored,
+      ),
+    ).toEqual([{ kind: "folder", path: "/media/anime", enabled: true }])
+  })
+})

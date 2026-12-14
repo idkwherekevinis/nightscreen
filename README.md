@@ -2,13 +2,13 @@
 
 Hands-off anime TV for a laptop and a second screen, on **Linux, macOS and Windows**.
 
-You keep a shelf of shows. Nightscreen picks what to play next, finds a stream through Stremio addons, plays it fullscreen in **mpv** with English subtitles on, keeps the laptop awake, and moves to the next episode when one ends. You don't have to touch the remote.
+You keep a shelf of shows. Nightscreen picks what to play next, finds it in your own folders of video files or through Stremio addons, plays it fullscreen in **mpv** with English subtitles on, keeps the laptop awake, and moves to the next episode when one ends. You don't have to touch the remote.
 
 ## What you need
 
 - Linux with a desktop session (X11 or Wayland), macOS, or Windows 10 or later
 - [mpv](https://mpv.io/) — plays the episodes. Linux: your package manager. macOS: `brew install mpv`. Windows: a build from [mpv.io/installation](https://mpv.io/installation/) or `scoop install mpv`. If mpv lives somewhere unusual, set `NIGHTSCREEN_MPV` to the program's full path.
-- [Stremio](https://www.stremio.com/) desktop — Nightscreen uses its local streaming server on port 11470 and starts it if needed
+- [Stremio](https://www.stremio.com/) desktop, only for Stremio addons — Nightscreen uses its local streaming server on port 11470 and starts it if needed. Playing [your own files](#play-your-own-files) needs neither Stremio nor addons.
 - To run from source: [Node.js](https://nodejs.org/) 20 or newer. The desktop app brings its own.
 - Optional, Linux: `jq` (nicer output from the `anime` command), `xdotool`
 
@@ -31,7 +31,7 @@ npm run desktop:dist
 | Windows | `Nightscreen-Setup-<version>-x64.exe` | Run the installer. It isn't signed, so Windows SmartScreen asks first: **More info**, then **Run anyway**. Allow Nightscreen on private networks when the firewall asks, so the phone remote can reach it. |
 | macOS | `Nightscreen-<version>-arm64.dmg` (Apple silicon) and `-x64.dmg` (Intel), plus `.zip` copies | Drag Nightscreen to Applications. It isn't notarized, so the first time, open it, then go to **System Settings → Privacy & Security** and choose **Open Anyway**. |
 
-You still need mpv and Stremio (for its streaming server); the Setup card tells you what's missing and how to get it on your system. The app keeps your shelf and settings in your user folder, starting from `data/default-shelf.json`:
+You still need mpv, and Stremio (for its streaming server) if you use addons; the Setup card tells you what's missing and how to get it on your system. The app keeps your shelf and settings in your user folder, starting from `data/default-shelf.json`:
 
 - Linux: `~/.config/Nightscreen/data`
 - macOS: `~/Library/Application Support/Nightscreen/data`
@@ -88,12 +88,13 @@ The first run installs a systemd user service (`nightscreen.service`) pointed at
 - **Up next** — about a minute before an episode ends, mpv shows "Up next: Show · S2E5" for a few seconds, and that is the episode that plays next. Turn it off under Behavior.
 - **Skip openings and endings** — for series, Nightscreen looks up the episode's opening, ending and recap times on [AniSkip](https://aniskip.com/) while the stream loads (waiting at most about 3 seconds) and marks them as chapters in mpv. *Show a skip prompt* (the default) shows "Press S to skip intro" in mpv and a **Skip intro** key on the phone remote and the panel's player bar while one is on screen; *Skip automatically* jumps past openings and recaps, and past endings that aren't right at the end of the file. Choose under Behavior. API: `POST /api/player` with `{ "action": "skip" }`.
 - **Discord status** — opt-in: turn on **Show what's playing on Discord** under Behavior and Discord shows "Watching <app name>" with the show, `S1E4 · Episode title` and the time left. It needs your own Discord application id in `NIGHTSCREEN_DISCORD_CLIENT_ID` (see [Configuration](#configuration)) and the Discord desktop app running on the same computer. Nightscreen itself sends nothing over the network for this; it talks to the Discord app's local socket.
-- **Playing** — streams come from the configured Stremio addons, are ranked (1080p, subbed releases first, cams last), prepared on Stremio's streaming server and opened in mpv. The next show hop is warmed up in the background so switching is quick.
+- **Your own files** — folders of your own anime are checked before any addon; a matching file plays straight away, with no addon and no Stremio. See [Play your own files](#play-your-own-files).
+- **Playing** — otherwise streams come from the configured Stremio addons, are ranked (1080p, subbed releases first, cams last), prepared on Stremio's streaming server and opened in mpv. The next show hop is warmed up in the background so switching is quick.
 - **Next episode** — when mpv reaches the end of the file it tells Nightscreen to move on. A backup timer based on the episode runtime covers the case where that signal never arrives; it waits while mpv is still open, so pausing doesn't skip the episode.
 - **Controls** — Next, New show, Replay and Stop in the panel. Stop also cancels a stream that is still loading.
 - **Share a shelf** — Export shelf downloads your shows as a file; Import shelf adds the shows from someone else's file and keeps yours. `data/default-shelf.json` can be imported too. The API is `GET /api/shelf` and `POST /api/shelf` with `{ "shelf": …, "mode": "merge" | "replace" }`.
 - **Setup check** — the panel's Setup card checks for mpv, the Stremio streaming server, stream sources, shows on the shelf, a desktop session and curl, and says how to fix anything missing. The same report is at `GET /api/health`.
-- **Stream sources** — the panel lists the Stremio addons asked for streams. Turn them on or off, reorder them, remove them, or paste an addon's install or manifest link to add one (Nightscreen checks that it serves streams first). "Use the built-in list" goes back to the defaults. Addons in `NIGHTSCREEN_STREAM_ADDONS` are always asked first.
+- **Stream sources** — the panel lists your folders (checked first) and the Stremio addons asked for streams. Turn them on or off, reorder them, remove them, or paste an addon's install or manifest link to add one (Nightscreen checks that it serves streams first). "Use the built-in addon list" goes back to the default addons and keeps your folders. Addons in `NIGHTSCREEN_STREAM_ADDONS` are always asked first.
 - **Audio and subtitles** — choose Japanese with subtitles (the default) or English dub, turn subtitles off, and set subtitle languages in order (e.g. `spa,eng`). The choice also steers which release is picked: subbed releases for Japanese audio, dual-audio or dubbed ones for dub.
 - **Closing the player** — pressing `q` or closing the mpv window stops TV mode, the same as Stop, rather than jumping to the next episode.
 - **Resume** — Stop (or the sleep timer, or closing the player) remembers where the episode was, and the next Start picks it up a few seconds earlier. Points in the first minute or last two minutes are skipped, and anything older than three days starts fresh.
@@ -101,6 +102,36 @@ The first run installs a systemd user service (`nightscreen.service`) pointed at
 - **Phone remote** — open `http://<laptop-ip>:3847/remote` on your phone (the panel shows the address) for big buttons: pause/play, skip back 10 s or ahead 30 s, volume, skip intro (while one is on screen), next episode, new show, not this one, start and stop. It talks to mpv over its IPC socket. You can add it to your home screen.
 - **PIN lock** — the panel listens on your home network, so anyone on the same Wi-Fi can open it. Set `NIGHTSCREEN_PIN` (in `.env.local`) and every page and API asks for that PIN once per device. The `anime` command and the mpv wrapper get through with a private token the server keeps in `data/.internal-token`. After five wrong tries, each further try waits longer (1 minute, doubling up to an hour), counted for all devices together. The desktop app and the `anime` command are never locked out.
 - **Stay awake** — the laptop doesn't sleep while TV mode is on (see *How playback differs by system*).
+
+## Play your own files
+
+Point Nightscreen at a folder of anime you own (ripped discs, purchases, downloads you're allowed to keep) and it plays from there. No addons, no Stremio, no streaming server: just mpv and your files. This is the fully legal setup.
+
+1. Under **Stream sources → Your folders**, type the folder's full path (`/home/you/Anime`, `/Volumes/NAS/Anime`, `D:\Anime`) and press **Add a folder**. Nightscreen checks that it exists and can be read.
+2. The row shows how many videos it found and how many it matched to your shelf (`Folder · /home/you/Anime · 340 videos, 312 matched to your shelf`), with the shows it found.
+3. Add the shows to your shelf as usual (search or Top anime). Their episodes are matched by name.
+4. Optional: turn off the addons you don't want, or turn on **Only pick episodes I have as files** so shows you have locally only pick those episodes. With no addon turned on, only episodes you have as files are picked, and shows without any are passed over.
+
+Folders are checked first, in the order listed; addons are asked only when no file matches. The Setup check passes with only folders, and the Stremio check becomes a warning instead of a failure.
+
+**Naming that works.** Put each show in a folder named after it (the name Nightscreen shows on the shelf, or the part before a colon: `Frieren` for *Frieren: Beyond Journey's End*). Inside, any of these is understood:
+
+| File or path | Read as |
+| --- | --- |
+| `[SubsPlease] Frieren - 12 (1080p) [ABCD1234].mkv` | Frieren, episode 12 |
+| `One.Piece.S01E004.1080p.WEB.x264.mkv` | One Piece, season 1 episode 4 |
+| `Vinland Saga/Season 2/Vinland Saga S02E03.mkv` | season 2 episode 3 |
+| `Vinland Saga/Season 2/Episode 04.mkv` | season 2 episode 4 (show and season from the folders) |
+| `Cowboy Bebop 1x05.mkv`, `Monster Ep 04.mkv`, `Monster E04.mkv` | the numbers you'd expect |
+| `Attack on Titan - 75.mkv` | the 75th regular episode, placed in its season with Cinemeta's episode list |
+| `[Group] Show Name 2nd Season - 03.mkv`, `Show Name S2 - 03.mkv` | season 2 episode 3 |
+| `Your Name (2016).mkv` | the film *Your Name.* (the year must match when both have one) |
+
+Group tags, resolution, codecs and brackets are ignored. Openings, endings, samples, trailers and `Extras` folders are skipped; a `Specials` folder is season 0. Several copies of one episode: the best one by the same rules as addon streams (1080p, your audio choice) wins.
+
+**Limits and safety.** Videos are `.mkv .mp4 .m4v .avi .webm .mov .ts .m2ts`. A scan goes six folders deep and stops at 20 000 videos. Links are followed only when they point inside the folder, and hidden files are skipped. Folders are scanned again in the background when they change or every 10 minutes; **Rescan** does it now. mpv is handed a local path only when it came from a folder scan, never from an addon. The folder paths show in the panel and `GET /api/sources` (protected by the PIN, if set).
+
+API: `POST /api/sources` with `{ "kind": "folder", "path": "/home/you/Anime" }` adds a folder, `{ "rescan": true }` scans again; `PUT /api/sources` takes folder rows (`{ "kind": "folder", "id" | "path", "enabled" }`) alongside addon rows. `GET /api/sources` lists per-folder counts under `folders`.
 
 ## Your shelf and settings
 
@@ -152,7 +183,8 @@ The panel's Setup card (and `GET /api/health`) checks most of this for you and s
 | Problem | What to do |
 | --- | --- |
 | mpv not found | Linux: install it with your package manager (`sudo apt install mpv`). macOS: `brew install mpv`. Windows: `scoop install mpv` or a build from [mpv.io](https://mpv.io/installation/). If it's installed somewhere unusual, set `NIGHTSCREEN_MPV` to the program's full path. The macOS app also looks in `/opt/homebrew/bin` and `/usr/local/bin`. |
-| Stremio streaming server doesn't answer | Nightscreen needs Stremio's server on `http://127.0.0.1:11470`. Open the Stremio desktop app once and leave it running, then check that the address opens in a browser. If your server runs elsewhere, set `NIGHTSCREEN_STREAM_SERVER`. |
+| A file in my folder isn't found | Check the folder row's counts, then the name: the show's folder or file name should be the show's name on the shelf (or the part before a colon), followed by an episode number as in [Play your own files](#play-your-own-files). Press **Rescan** after renaming. |
+| Stremio streaming server doesn't answer | Only needed for addons. Nightscreen needs Stremio's server on `http://127.0.0.1:11470`. Open the Stremio desktop app once and leave it running, then check that the address opens in a browser. If your server runs elsewhere, set `NIGHTSCREEN_STREAM_SERVER`. |
 | No tray icon on GNOME | Install and turn on the AppIndicator extension (Ubuntu has it already). Without a tray, closing the window quits Nightscreen. |
 | The AppImage won't open on Ubuntu 24.04 | It needs FUSE 2: `sudo apt install libfuse2t64`. Or install the `.deb` instead. |
 | Windows or macOS won't open the app the first time | The builds aren't signed. See the SmartScreen and Gatekeeper steps under [Desktop app](#desktop-app). |
@@ -161,13 +193,13 @@ The panel's Setup card (and `GET /api/health`) checks most of this for you and s
 
 ## FAQ
 
-**Where do the streams come from?** From the Stremio addons you add under Stream sources. Nightscreen hosts nothing, and only asks those addons and Stremio's streaming server on your computer (plus Cinemeta for show details, AniList for the Top anime list, and the skip-time lookups below). Only use addons and sources you're allowed to stream.
+**Where do the streams come from?** From your own folders and the Stremio addons you add under Stream sources. Nightscreen hosts nothing, and only asks those addons and Stremio's streaming server on your computer (plus Cinemeta for show details, AniList for the Top anime list, and the skip-time lookups below). Only use addons and sources you're allowed to stream.
 
 **Where do the skip times come from?** From [AniSkip](https://aniskip.com/), a free community database of opening, ending and recap timestamps, looked up by MyAnimeList id. Nightscreen maps the show's IMDb id to MyAnimeList with [Kometa's Anime-IDs list](https://github.com/Kometa-Team/Anime-IDs) (downloaded at most once a day into `data/cache/`). Shows without that mapping, or episodes nobody has timed yet, play without skips, and a release cut differently from the one that was timed can skip at the wrong moment, which is why *Show a skip prompt* is the default. Set **Skip openings and endings** to *Off* under Behavior and neither is asked.
 
 **Is it safe on public Wi-Fi?** It's made for a home network. Anyone on the same network can open the panel unless you set `NIGHTSCREEN_PIN`. On public or shared Wi-Fi, set a PIN, or better, don't run it there. Don't put it on the internet; use a VPN such as Tailscale to reach it from elsewhere.
 
-**Does it work without Stremio?** Not yet. It needs Stremio's streaming server to turn addon results into something mpv can play.
+**Does it work without Stremio?** Yes, with your own files: add a folder under Stream sources and turn the addons off (see [Play your own files](#play-your-own-files)). Stremio's streaming server is only needed to turn addon results into something mpv can play.
 
 ## Security
 

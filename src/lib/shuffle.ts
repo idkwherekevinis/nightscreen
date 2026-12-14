@@ -114,8 +114,9 @@ export function pruneHistory(store: Pick<AppStore, "history" | "shows">) {
 }
 
 /**
- * The store as the panel and remote get it. The play history is only for
- * picking, and sending it with every status poll would make them slow.
+ * The store without the play history, which is only for picking (sending it
+ * with every status poll would make the panel slow). Answers to the client
+ * go through clientStore (client-store.ts), which also redacts addon URLs.
  */
 export function forClient<T extends object>(store: T): Omit<T, "history"> {
   if (!("history" in store)) return store

@@ -47,6 +47,11 @@ export type AllowlistedShow = {
   bingeCount?: number
   /** Episode ids never to pick again ("Not this one" → Never). */
   excludedEpisodes?: string[]
+  /**
+   * Other names the show goes by (romaji, English), used to match files in
+   * your own folders. Missing: only `name` is used.
+   */
+  aliases?: string[]
 }
 
 export type PlaybackPolicy = {
@@ -83,6 +88,12 @@ export type PlaybackPolicy = {
    * "button".
    */
   skipIntros?: SkipIntroMode
+  /**
+   * Pick only episodes you have as files in a folder source, for shows that
+   * have any. Missing in older stores: off. (With no addons turned on, only
+   * local episodes can play anyway.)
+   */
+  localOnly?: boolean
 }
 
 export type NowPlaying = {
@@ -163,8 +174,9 @@ export type SleepTimer = {
   afterEpisode?: boolean
 }
 
-/** A Stremio addon that answers /stream requests. */
+/** A Stremio addon that answers /stream requests. Rows without `kind` are addons. */
 export type StreamSource = {
+  kind?: "addon"
   /** Stable id for the row (hash of the full URL), sent by the API. */
   id?: string
   /** Addon base URL, without /manifest.json. The API sends it redacted. */
@@ -174,13 +186,27 @@ export type StreamSource = {
   enabled: boolean
 }
 
+/** A folder of your own video files on this computer. Asked before any addon. */
+export type FolderSource = {
+  kind: "folder"
+  /** Stable id for the row (hash of the path), sent by the API. */
+  id?: string
+  /** Absolute path of the folder, as resolved when it was added. */
+  path: string
+  name?: string
+  enabled: boolean
+}
+
+/** One row of the Stream sources list: an addon or a folder. */
+export type SourceRow = StreamSource | FolderSource
+
 export type AppStore = {
   shows: AllowlistedShow[]
   /**
-   * Stream addons chosen in the panel. Missing means "use the built-in list",
-   * so existing installs keep working exactly as before.
+   * Stream addons and folders chosen in the panel. Missing means "use the
+   * built-in list", so existing installs keep working exactly as before.
    */
-  sources?: StreamSource[]
+  sources?: SourceRow[]
   policy: PlaybackPolicy
   runtime: TvRuntime
   /** Last episode id played per show, for continue mode. */

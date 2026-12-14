@@ -74,21 +74,19 @@ export function Remote({ initial }: { initial: AppStore }) {
   const [pending, startTransition] = useTransition()
   const onAir = store.runtime.running
 
-  usePoll(
-    async () => {
-      try {
-        const res = await fetch("/api/status", { cache: "no-store" })
-        if (goToUnlockIfLocked(res)) return
-        if (!res.ok) throw new Error("status failed")
-        setStore(await res.json())
-        setStatusFails(0)
-      } catch {
-        setStatusFails((n) => n + 1)
-      }
-    },
-    POLL_MS,
-    { immediate: false },
-  )
+  async function refreshStatus() {
+    try {
+      const res = await fetch("/api/status", { cache: "no-store" })
+      if (goToUnlockIfLocked(res)) return
+      if (!res.ok) throw new Error("status failed")
+      setStore(await res.json())
+      setStatusFails(0)
+    } catch {
+      setStatusFails((n) => n + 1)
+    }
+  }
+
+  usePoll(refreshStatus, POLL_MS, { immediate: false })
 
   // mpv only exists while TV mode runs; don't ask it otherwise.
   usePoll(
@@ -263,9 +261,12 @@ export function Remote({ initial }: { initial: AppStore }) {
           <NotThisOne
             remote
             episodeId={np.episodeId}
+            launchId={np.launchId}
             isFilm={npShow?.kind === "movie"}
             disabled={pending}
+            startTransition={startTransition}
             onStore={setStore}
+            onRefresh={refreshStatus}
             onError={(message) => setError(`Couldn't do that. ${message}`)}
           />
         ) : null}

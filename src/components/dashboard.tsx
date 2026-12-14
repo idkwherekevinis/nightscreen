@@ -109,25 +109,23 @@ export function Dashboard({
   const trimmedQuery = query.trim()
   const searchActive = trimmedQuery.length >= 2
 
-  usePoll(
-    async () => {
-      try {
-        const res = await fetch("/api/status", { cache: "no-store" })
-        if (goToUnlockIfLocked(res)) return
-        if (!res.ok) throw new Error("status failed")
-        const text = await res.text()
-        setStatusFails(0)
-        // Most polls change nothing; skip the re-render when they don't.
-        if (text === lastStatusText.current) return
-        lastStatusText.current = text
-        setStore(JSON.parse(text) as AppStore)
-      } catch {
-        setStatusFails((n) => n + 1)
-      }
-    },
-    STATUS_POLL_MS,
-    { immediate: false },
-  )
+  async function refreshStatus() {
+    try {
+      const res = await fetch("/api/status", { cache: "no-store" })
+      if (goToUnlockIfLocked(res)) return
+      if (!res.ok) throw new Error("status failed")
+      const text = await res.text()
+      setStatusFails(0)
+      // Most polls change nothing; skip the re-render when they don't.
+      if (text === lastStatusText.current) return
+      lastStatusText.current = text
+      setStore(JSON.parse(text) as AppStore)
+    } catch {
+      setStatusFails((n) => n + 1)
+    }
+  }
+
+  usePoll(refreshStatus, STATUS_POLL_MS, { immediate: false })
 
   useEffect(() => {
     // topLoading is already true on the first run; Try again sets it.
@@ -442,9 +440,12 @@ export function Dashboard({
               <div className="mt-3">
                 <NotThisOne
                   episodeId={np.episodeId}
+                  launchId={np.launchId}
                   isFilm={npShow?.kind === "movie"}
                   disabled={pending}
+                  startTransition={startTransition}
                   onStore={setStore}
+                  onRefresh={refreshStatus}
                   onError={setActionError}
                 />
               </div>
@@ -1053,8 +1054,10 @@ function describeShowSettings(show: AllowlistedShow): string {
   const parts: string[] = []
   if (show.seasons?.length) parts.push(`seasons ${show.seasons.join(", ")}`)
   else if (show.fromSeason !== undefined || show.toSeason !== undefined) {
-    const from = show.fromSeason ?? 1
-    parts.push(show.toSeason === undefined ? `seasons ${from}+` : from === show.toSeason ? `season ${from}` : `seasons ${from}-${show.toSeason}`)
+    const { fromSeason: from, toSeason: to } = show
+    // With no first season, season 0 (specials) plays too: "up to", not "1-".
+    if (from === undefined) parts.push(`seasons up to ${to}`)
+    else parts.push(to === undefined ? `seasons ${from}+` : from === to ? `season ${from}` : `seasons ${from}-${to}`)
   }
   if (show.order) parts.push(show.order === "inOrder" ? "in order" : "random")
   if (show.bingeCount) parts.push(`${show.bingeCount} in a row`)
