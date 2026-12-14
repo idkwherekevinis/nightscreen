@@ -23,6 +23,7 @@ import { Badge } from "@/components/ui/badge"
 import { Separator } from "@/components/ui/separator"
 import { StreamSources } from "@/components/stream-sources"
 import { ShelfTransfer } from "@/components/shelf-transfer"
+import { PlayerBar } from "@/components/player-bar"
 import { SleepTimer } from "@/components/sleep-timer"
 import { SystemCheck } from "@/components/system-check"
 import { ToggleRow } from "@/components/toggle-row"
@@ -230,13 +231,13 @@ export function Dashboard({
 
       <header className="relative z-10 mx-auto flex w-full max-w-6xl items-end justify-between gap-6 px-6 pb-2 pt-10 md:px-10 md:pt-14">
         <div className="space-y-3">
-          <p className="ns-kicker animate-in fade-in duration-700">Laptop · Monitor · Stremio</p>
+          <p className="ns-kicker animate-in fade-in duration-700">Anime TV · in the background</p>
           <h1 className="font-display text-5xl leading-none tracking-tight text-[var(--ns-ink)] md:text-7xl">
             Nightscreen
           </h1>
           <p className="max-w-md text-sm text-[var(--ns-muted)] md:text-base">
-            Shuffle your Stremio anime shelf. Pick the shows once, leave the
-            laptop on, and let it keep going.
+            Pick your shows once. Nightscreen plays them one after another in
+            mpv, hops between them, and keeps going while you get on with your day.
           </p>
         </div>
         <div
@@ -282,12 +283,15 @@ export function Dashboard({
                       S{np.season}E{np.episode} · {np.episodeName}
                     </p>
                   </div>
+                  <PlayerBar active={onAir} onError={setActionError} />
                   <div className="flex flex-wrap items-center gap-3 text-sm text-[var(--ns-muted)]">
                     <Badge variant="secondary" className="rounded-sm">
                       Next in {remainingLabel}
                     </Badge>
                     <span>
-                      {store.runtime.bingeRemaining} left in this binge
+                      {store.runtime.bingeRemaining > 0
+                        ? `${store.runtime.bingeRemaining} more before a new show`
+                        : "A new show is next"}
                     </span>
                   </div>
                 </div>
@@ -601,7 +605,7 @@ export function Dashboard({
             <div>
               <h3 className="font-display text-2xl text-[var(--ns-ink)]">Behavior</h3>
               <p className="text-sm text-[var(--ns-muted)]">
-                Tuned for a laptop left on an external monitor.
+                How Nightscreen picks episodes and moves between shows.
               </p>
             </div>
 

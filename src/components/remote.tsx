@@ -14,21 +14,13 @@ import {
   Volume1,
   Volume2,
 } from "lucide-react"
+import { formatClock } from "@/components/player-bar"
 import { SleepTimer } from "@/components/sleep-timer"
 import type { AppStore } from "@/lib/types"
 import type { PlaybackState } from "@/lib/mpv-ipc"
 import { goToUnlockIfLocked } from "@/lib/locked"
 
 const POLL_MS = 2000
-
-function formatClock(totalSeconds: number | null): string {
-  if (totalSeconds == null) return "--:--"
-  const s = Math.max(0, Math.floor(totalSeconds))
-  const h = Math.floor(s / 3600)
-  const m = Math.floor((s % 3600) / 60)
-  const sec = String(s % 60).padStart(2, "0")
-  return h > 0 ? `${h}:${String(m).padStart(2, "0")}:${sec}` : `${m}:${sec}`
-}
 
 async function postJson(url: string, body: unknown) {
   const res = await fetch(url, {
