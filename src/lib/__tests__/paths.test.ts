@@ -37,4 +37,19 @@ describe("paths", () => {
       fs.rmSync(appRoot, { recursive: true, force: true })
     }
   })
+
+  it("ships every mpv script the player loads with the desktop app and the checkout", () => {
+    // The checkout (systemd service, `anime`) reads scripts/ from the working
+    // folder; desktop/prepare.mjs copies the whole folder into app-root.
+    for (const name of [
+      "mpv-play.sh",
+      "mpv-nightscreen-close.lua",
+      "mpv-prefer-dialogue-subs.lua",
+      "mpv-skip.lua",
+    ]) {
+      expect(fs.existsSync(path.join(process.cwd(), "scripts", name)), name).toBe(true)
+    }
+    const prepare = fs.readFileSync(path.join(process.cwd(), "desktop", "prepare.mjs"), "utf8")
+    expect(prepare).toMatch(/cpSync\(path\.join\(root, "scripts"\), path\.join\(appRoot, "scripts"\)/)
+  })
 })

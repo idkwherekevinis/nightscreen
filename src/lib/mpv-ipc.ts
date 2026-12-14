@@ -153,3 +153,11 @@ export async function showText(text: string, durationMs = 6000): Promise<void> {
   const plain = text.replace(/\$/g, "$$$$").slice(0, 200)
   await mpvCommand(["show-text", plain, Math.round(durationMs)])
 }
+
+/**
+ * Skip the opening, ending or recap playback is in. scripts/mpv-skip.lua
+ * listens for this message; with no range under way it does nothing.
+ */
+export async function skipCurrentRange(): Promise<void> {
+  await mpvCommand(["script-message", "nightscreen-skip"])
+}

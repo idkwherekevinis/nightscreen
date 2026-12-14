@@ -1,5 +1,7 @@
 import { randomUUID } from "crypto"
+import type { AnimeIdsHints } from "@/lib/anime-ids"
 import { episodesFromMeta, getSeriesMeta } from "@/lib/cinemeta"
+import { setPresence } from "@/lib/discord"
 import { logEvent } from "@/lib/log"
 import { getPlaybackState, showText } from "@/lib/mpv-ipc"
 import {
@@ -20,14 +22,15 @@ import {
 import { pickFreshEpisode, recordPlay, unrecordPlay } from "@/lib/shuffle"
 import { readStore, updateStore } from "@/lib/store"
 import { buildEpisodeDeepLink, setStayAwake } from "@/lib/stremio"
-import type {
-  AllowlistedShow,
-  AppStore,
-  Episode,
-  LaunchLogEntry,
-  NowPlaying,
-  ResumePoint,
-  TvRuntime,
+import {
+  DEFAULT_POLICY,
+  type AllowlistedShow,
+  type AppStore,
+  type Episode,
+  type LaunchLogEntry,
+  type NowPlaying,
+  type ResumePoint,
+  type TvRuntime,
 } from "@/lib/types"
 
 type PrefetchSlot = {
@@ -133,6 +136,76 @@ function clearPlannedPicks() {
   const state = orchState()
   state.prefetch = null
   state.upNext = null
+}
+
+/**
+ * Discord Rich Presence for an episode mpv has opened (only with the Behavior
+ * toggle on). discord.ts returns at once and never throws; the guard here
+ * keeps it that way whatever happens.
+ */
+function showPresence(
+  np: NowPlaying,
+  opts: { startedAtMs: number; runtimeMinutes: number; film: boolean },
+): void {
+  try {
+    setPresence({
+      show: np.showName,
+      ...(opts.film ? {} : { season: np.season, episode: np.episode }),
+      title: np.episodeName,
+      startedAt: opts.startedAtMs,
+      endsAt: opts.startedAtMs + opts.runtimeMinutes * 60_000,
+    })
+  } catch (err) {
+    logFailure("discord presence failed")(err)
+  }
+}
+
+/** Nothing plays any more: clear the Discord presence (a no-op when none is up). */
+function clearPresence(): void {
+  try {
+    setPresence(null)
+  } catch (err) {
+    logFailure("discord presence failed")(err)
+  }
+}
+
+/**
+ * Put up the presence for what is on now, if anything really plays: after
+ * the toggle is turned on mid-episode, and after a server restart (the
+ * connection to Discord went with the old process). Timing comes from the
+ * advance time, which counts from the real start.
+ */
+export function refreshPresence(store: AppStore): void {
+  const np = store.runtime.nowPlaying
+  if (!store.policy.discordPresence || store.policy.mockLaunch) return
+  if (!store.runtime.running || !np?.playerStarted) return
+  const show = store.shows.find((s) => s.id === np.showId)
+  const runtimeMinutes = show?.runtimeMinutes ?? 22
+  const endsAtMs = Date.parse(np.advanceAt) - store.policy.advanceBufferMinutes * 60_000
+  if (!Number.isFinite(endsAtMs)) return
+  showPresence(np, {
+    startedAtMs: endsAtMs - runtimeMinutes * 60_000,
+    runtimeMinutes,
+    film: show?.kind === "movie",
+  })
+}
+
+/**
+ * Hints for the anime id lookup from episode lists already loaded: the
+ * episode's number counted across seasons, which long runners (absolute
+ * numbering) need. Nothing when a season before it is missing or not loaded.
+ */
+function skipHintsFor(show: AllowlistedShow, episode: Episode, skipSpecials: boolean): AnimeIdsHints | undefined {
+  if (show.kind === "movie" || episode.season <= 1) return undefined
+  const cached = epCache().get(`${show.imdbId}:${skipSpecials ? 1 : 0}`)
+  if (!cached) return undefined
+  let before = 0
+  for (let season = 1; season < episode.season; season++) {
+    const count = cached.episodes.filter((e) => e.season === season).length
+    if (count === 0) return undefined
+    before += count
+  }
+  return { absoluteEpisode: before + episode.episode }
 }
 
 function pushLaunch(runtime: TvRuntime, entry: LaunchLogEntry) {
@@ -540,6 +613,7 @@ function giveUp(detail: string) {
   clearSleepTimer()
   clearPlannedPicks()
   state.generation += 1
+  clearPresence()
   void setStayAwake(false).catch(logFailure("releasing stay-awake failed"))
   void stopPlayer().catch(logFailure("stopping the player failed"))
   void updateStore((store) => {
@@ -652,6 +726,8 @@ function playInBackground(
         shouldLaunch: () => isCurrentGeneration(gen),
         startAtSec,
         launchId,
+        skipIntros: storeNow.policy.skipIntros ?? DEFAULT_POLICY.skipIntros,
+        skipHints: skipHintsFor(show, episode, storeNow.policy.skipSpecials),
       })
       if (launch.cancelled) {
         logEvent("play", "launch cancelled", { show: show.name, episodeLabel })
@@ -677,6 +753,9 @@ function playInBackground(
         if (launch.ok && np?.episodeId === episode.id && (!launchId || np.launchId === launchId)) {
           // From here on, mpv's position is this episode's (see captureResumePoint).
           np.playerStarted = true
+          // What the remote's Skip key can skip (only when mpv got the ranges).
+          if (launch.skips?.length) np.skips = launch.skips
+          else delete np.skips
           // Smart shuffle counts what really started, not what was only picked.
           // A replay keeps the first launch's "before", so Skip still undoes it.
           const before = recordPlay(store, show.id, episode.id)
@@ -696,17 +775,28 @@ function playInBackground(
         if (isCurrentGeneration(gen)) {
           scheduleAdvance(after.runtime.nowPlaying.advanceAt, gen, false)
           scheduleUpNext(after, gen)
+          const np = after.runtime.nowPlaying
+          if (after.policy.discordPresence && np.playerStarted && np.episodeId === episode.id) {
+            // Runtime, not advanceAt: that one includes the buffer minutes.
+            showPresence(np, {
+              startedAtMs: Date.now() - startAtSec * 1000,
+              runtimeMinutes: episode.runtimeMinutes ?? show.runtimeMinutes ?? 22,
+              film: show.kind === "movie",
+            })
+          }
         }
       }
       // A launch that worked doesn't reset failStreak: mpv may still fail to
       // open the stream (see playerFailed). An episode that plays to its end does.
       if (!launch.ok) {
+        if (current) clearPresence()
         scheduleSkipAfterFailure(launch.detail || "No playable stream", gen)
       }
     } catch (err) {
       const message = err instanceof Error ? err.message : "Failed to start stream"
       logEvent("play", "failed", { show: show.name, episodeLabel, error: message })
       if (!isCurrentGeneration(gen)) return
+      clearPresence()
       await updateStore((store) => {
         store.runtime.lastError = message
         if (store.runtime.notice?.startsWith(STARTING_NOTICE)) store.runtime.notice = undefined
@@ -1031,6 +1121,7 @@ function restoreAfterRestart(store: AppStore) {
     scheduleAdvance(np.advanceAt, state.generation, store.policy.mockLaunch)
   }
   if (np?.playerStarted && !state.upNextTimer) scheduleUpNext(store, state.generation)
+  refreshPresence(store)
   if (store.policy.stayAwake) void setStayAwake(true).catch(logFailure("stay-awake failed"))
 }
 
@@ -1165,6 +1256,7 @@ export async function stopTv(opts?: {
   orchState().restored = true
   // Bump first, so a stream that resolves while mpv is asked for its position can't launch.
   orchState().generation += 1
+  clearPresence()
   void setStayAwake(false).catch(logFailure("releasing stay-awake failed"))
   const resume = opts?.forgetSpot ? undefined : await captureResumePoint(opts?.stoppedAt)
   await stopPlayer()
@@ -1224,6 +1316,7 @@ export async function playerFailed(launchId?: string, code?: number): Promise<Ap
   const what = np ? `${np.showName} S${np.season}E${np.episode}` : "the stream"
   const detail = `mpv couldn't play ${what}${code != null && code >= 0 ? ` (exit code ${code})` : ""}`
   logEvent("play", "player failed", { detail, launchId })
+  clearPresence()
   const after = await updateStore((s) => {
     if (!np) return
     // mpv never showed it, so smart shuffle shouldn't count it as watched.
@@ -1323,6 +1416,7 @@ export async function replayCurrent(): Promise<AppStore> {
     if (s.runtime.nowPlaying?.episodeId === np.episodeId) {
       s.runtime.nowPlaying.launchId = launchId
       s.runtime.nowPlaying.playerStarted = false
+      delete s.runtime.nowPlaying.skips
     }
   })
   playInBackground(

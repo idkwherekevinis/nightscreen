@@ -3,6 +3,7 @@
 import { useState, useTransition } from "react"
 import Link from "next/link"
 import {
+  ChevronsRight,
   FastForward,
   Pause,
   Play,
@@ -14,7 +15,7 @@ import {
   Volume2,
 } from "lucide-react"
 import { NotThisOne } from "@/components/not-this-one"
-import { ProgressBar, formatClock } from "@/components/player-bar"
+import { ProgressBar, currentSkip, formatClock } from "@/components/player-bar"
 import { PosterArt } from "@/components/poster-art"
 import { SleepTimer } from "@/components/sleep-timer"
 import { usePoll } from "@/hooks/use-poll"
@@ -36,6 +37,7 @@ const ACTION_NAMES: Record<string, string> = {
   pause: "pause",
   seek: "seek",
   volume: "change the volume",
+  skip: "skip that part",
 }
 
 async function postJson(url: string, body: unknown) {
@@ -109,7 +111,7 @@ export function Remote({ initial }: { initial: AppStore }) {
     })
   }
 
-  function player(action: "pause" | "seek" | "volume", value?: number) {
+  function player(action: "pause" | "seek" | "volume" | "skip", value?: number) {
     setError(null)
     startTransition(async () => {
       try {
@@ -128,6 +130,8 @@ export function Remote({ initial }: { initial: AppStore }) {
   // A stale answer from before Stop doesn't count.
   const hasPlayer = onAir && playback != null
   const shown = hasPlayer ? playback : null
+  // Inside an opening, ending or recap of this episode (see scripts/mpv-skip.lua).
+  const skip = hasPlayer && np?.playerStarted ? currentSkip(np.skips, shown?.position) : null
   const lostConnection = statusFails >= FAILS_BEFORE_LOST
   const problem = error ?? store.runtime.lastError ?? null
   const notice = problem ? null : (store.runtime.notice ?? null)
@@ -223,6 +227,12 @@ export function Remote({ initial }: { initial: AppStore }) {
             <Volume2 className="size-7" />
           </RemoteButton>
         </section>
+
+        {skip ? (
+          <RemoteButton label={skip.label} wide primary disabled={pending} onClick={() => player("skip")}>
+            <ChevronsRight className="size-5 shrink-0" /> {skip.label}
+          </RemoteButton>
+        ) : null}
 
         {hint ? (
           <p className="-mt-2 text-center text-xs text-[var(--ns-muted)]">{hint}</p>

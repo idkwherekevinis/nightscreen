@@ -4,6 +4,8 @@ import os from "os"
 import path from "path"
 import { promisify } from "util"
 import { accessPin, internalToken } from "@/lib/access"
+import { lookupAnimeIds, type AnimeIdsHints } from "@/lib/anime-ids"
+import { getSkipTimes, mpvSkipArgs, type SkipTime } from "@/lib/aniskip"
 import { logEvent } from "@/lib/log"
 import { dataDir, scriptPath } from "@/lib/paths"
 import { mpvCommand, mpvSocketPath } from "@/lib/mpv-ipc"
@@ -26,7 +28,7 @@ import {
   resolveFirstPlayable,
   streamLabel,
 } from "@/lib/streams"
-import type { MediaKind } from "@/lib/types"
+import type { MediaKind, SkipIntroMode, SkipRange } from "@/lib/types"
 
 const DIALOGUE_SUB_SCRIPT = scriptPath("mpv-prefer-dialogue-subs.lua")
 
@@ -51,6 +53,8 @@ export type PlayResult = {
   cancelled?: boolean
   playUrl?: string
   streamTitle?: string
+  /** Openings, endings and recaps mpv was told to skip (or offer to skip). */
+  skips?: SkipRange[]
 }
 
 /** Checked right before mpv starts; return false to drop a launch that is no longer wanted. */
@@ -333,6 +337,44 @@ async function forceStopPlayer(): Promise<void> {
   if (pid !== null) await killProcessTree(pid, false)
 }
 
+/**
+ * Longest a launch waits for skip times. The lookup runs while the stream
+ * resolves, so it is usually done by then; a slow AniSkip or id list never
+ * holds the episode back longer than this, it just plays without skips.
+ */
+export const SKIP_LOOKUP_CAP_MS = 3000
+
+/**
+ * Opening, ending and recap times for a series episode: its MyAnimeList id
+ * (anime-ids.ts), then AniSkip. Resolves to [] when either is unknown, on any
+ * error, or after `capMs` (the lookup carries on in the background and is
+ * cached for next time). Never rejects.
+ */
+export function findSkipTimes(
+  imdbId: string,
+  season: number,
+  episode: number,
+  hints?: AnimeIdsHints,
+  capMs = SKIP_LOOKUP_CAP_MS,
+): Promise<SkipTime[]> {
+  const lookup = (async () => {
+    const ids = await lookupAnimeIds(imdbId, season, episode, hints)
+    if (!ids?.malId) return []
+    return getSkipTimes(ids.malId, ids.episodeInEntry ?? episode)
+  })().catch(() => [] as SkipTime[])
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const cap = new Promise<SkipTime[]>((resolve) => {
+    timer = setTimeout(() => {
+      logEvent("play", "skip times took too long; playing without them", { imdbId, season, episode })
+      resolve([])
+    }, capMs)
+  })
+  return Promise.race([lookup, cap]).finally(() => clearTimeout(timer))
+}
+
+/** Skip lookup handed from playTopStream to the launch. */
+export type SkipLookup = { mode: SkipIntroMode; times: Promise<SkipTime[]> }
+
 export function streamKey(imdbId: string, season: number, episode: number): string {
   return `${imdbId}:${season}:${episode}`
 }
@@ -373,6 +415,8 @@ function launchMpv(
     startAtSec?: number
     launchId?: string
     shouldLaunch?: LaunchGuard
+    /** More mpv options (skip script), added before the "--" separator. */
+    extraArgs?: string[]
   },
 ): void {
   const mpvArgs = [
@@ -400,6 +444,9 @@ function launchMpv(
   if ((useWrapper || watchHere) && fs.existsSync(CLOSE_SCRIPT)) {
     mpvArgs.push(`--script=${CLOSE_SCRIPT}`)
   }
+  // After mpvLanguageArgs' --script-opts=, which these append to (they use
+  // --script-opts-append, so the subtitle script keeps its options).
+  mpvArgs.push(...(opts?.extraArgs ?? []))
   // "--" ends mpv's options, so a stream URL can never be read as an option
   // such as --script=... (which would run arbitrary code).
   mpvArgs.push("--", playUrl)
@@ -519,6 +566,8 @@ export async function launchPreparedStream(
     startAtSec?: number
     /** Tags this launch, so exit reports from an older mpv can be told apart. */
     launchId?: string
+    /** Skip times being looked up for this episode (see findSkipTimes). */
+    skips?: SkipLookup
   },
 ): Promise<PlayResult> {
   if (!isSafePlayUrl(prepared.playUrl)) {
@@ -540,6 +589,9 @@ export async function launchPreparedStream(
       streamTitle: prepared.label,
     }
   }
+  // Skip times (capped, see findSkipTimes), while the old episode still plays.
+  const skipTimes = opts?.skips ? await opts.skips.times.catch(() => []) : []
+  const skipArgs = opts?.skips ? mpvSkipArgs(skipTimes, opts.skips.mode) : []
   // Resolving a stream can take a while; Stop or Next may have happened meanwhile.
   if (opts?.shouldLaunch && !(await opts.shouldLaunch())) {
     return { ok: false, mock: false, cancelled: true, detail: CANCELLED_DETAIL }
@@ -559,6 +611,7 @@ export async function launchPreparedStream(
     startAtSec: opts?.startAtSec,
     launchId: opts?.launchId,
     shouldLaunch: opts?.shouldLaunch,
+    extraArgs: skipArgs,
   })
   return {
     ok: true,
@@ -566,6 +619,10 @@ export async function launchPreparedStream(
     detail: `Playing top stream in mpv (subs on): ${prepared.label}`,
     playUrl: prepared.playUrl,
     streamTitle: prepared.label,
+    // Only when mpv got the skip script: the remote's Skip key talks to it.
+    ...(skipArgs.length > 0
+      ? { skips: skipTimes.map(({ kind, start, end }) => ({ kind, start, end })) }
+      : {}),
   }
 }
 
@@ -583,6 +640,10 @@ export async function playTopStream(
     startAtSec?: number
     /** Tags this launch, so exit reports from an older mpv can be told apart. */
     launchId?: string
+    /** Skip openings, endings and recaps (series only; "off" or missing: don't look). */
+    skipIntros?: SkipIntroMode
+    /** What the caller knows that saves the id lookup a request. */
+    skipHints?: AnimeIdsHints
   },
 ): Promise<PlayResult> {
   const mock = opts?.mock ?? process.env.NIGHTSCREEN_MOCK === "1"
@@ -600,6 +661,14 @@ export async function playTopStream(
     }
   }
 
+  // Looked up while the stream resolves, so it rarely adds any wait.
+  const kind = opts?.kind ?? "series"
+  const skipMode = opts?.skipIntros ?? "off"
+  const skips: SkipLookup | undefined =
+    skipMode !== "off" && kind === "series"
+      ? { mode: skipMode, times: findSkipTimes(imdbId, season, episode, opts?.skipHints) }
+      : undefined
+
   let prepared = opts?.prepared && opts.prepared.key === key ? opts.prepared : null
   // Fresh enough (45 min) — Stremio create URLs stay valid while the swarm is warm.
   if (prepared && Date.now() - prepared.preparedAt > 45 * 60_000) {
@@ -607,10 +676,10 @@ export async function playTopStream(
   }
 
   if (!prepared) {
-    prepared = await prepareTopStream(imdbId, season, episode, opts?.kind ?? "series")
+    prepared = await prepareTopStream(imdbId, season, episode, kind)
   }
   if (!prepared) {
-    logEvent("play", "nothing playable", { imdbId, season, episode, kind: opts?.kind ?? "series" })
+    logEvent("play", "nothing playable", { imdbId, season, episode, kind })
     return {
       ok: false,
       mock: false,
@@ -623,5 +692,6 @@ export async function playTopStream(
     shouldLaunch: opts?.shouldLaunch,
     startAtSec: opts?.startAtSec,
     launchId: opts?.launchId,
+    skips,
   })
 }

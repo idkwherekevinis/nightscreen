@@ -3,7 +3,15 @@ import net from "net"
 import os from "os"
 import path from "path"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
-import { changeVolume, getPlaybackState, mpvCommand, seekBy, showText, togglePause } from "@/lib/mpv-ipc"
+import {
+  changeVolume,
+  getPlaybackState,
+  mpvCommand,
+  seekBy,
+  showText,
+  skipCurrentRange,
+  togglePause,
+} from "@/lib/mpv-ipc"
 
 let dir: string
 let server: net.Server | null = null
@@ -110,5 +118,38 @@ describe("mpv IPC", () => {
   it("surfaces mpv errors", async () => {
     await startFakeMpv()
     await expect(mpvCommand(["get_property", "nope"])).rejects.toThrow("property unavailable")
+  })
+
+  it("asks the skip script to skip the range playback is in", async () => {
+    await startFakeMpv()
+    await skipCurrentRange()
+    expect(received).toEqual([["script-message", "nightscreen-skip"]])
+  })
+})
+
+describe("POST /api/player skip", () => {
+  function post(body: unknown) {
+    return import("@/app/api/player/route").then(({ POST }) =>
+      POST(
+        new Request("http://127.0.0.1:3847/api/player", {
+          method: "POST",
+          headers: { "content-type": "application/json", host: "127.0.0.1:3847" },
+          body: JSON.stringify(body),
+        }),
+      ),
+    )
+  }
+
+  it("sends the skip message to mpv and answers with the playback state", async () => {
+    await startFakeMpv()
+    const res = await post({ action: "skip" })
+    expect(res.status).toBe(200)
+    expect(received[0]).toEqual(["script-message", "nightscreen-skip"])
+    expect((await res.json()).playback).toMatchObject({ position: 61.5 })
+  })
+
+  it("says so when no mpv is open", async () => {
+    const res = await post({ action: "skip" })
+    expect(res.status).toBe(409)
   })
 })

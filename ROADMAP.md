@@ -101,14 +101,20 @@ Project
 4. **done** **Up next.** About a minute before the end (by mpv's own position
    and length), mpv shows the next pick for six seconds, and the advance plays
    that same pick. A Behavior toggle, on by default.
-5. **Discord status (opt-in).** Show and episode as Rich Presence. *S*
+5. **done** **Discord status (opt-in).** Show, episode and time left as Rich
+   Presence, from a Behavior toggle; needs your own Discord application id
+   (`NIGHTSCREEN_DISCORD_CLIENT_ID`). Cleared when TV mode stops or playback
+   fails.
 
 ## Next (bigger)
 
-1. **Anime ID mapping.** IMDb ↔ MAL/AniList ids from Kometa's Anime-IDs list,
-   cached daily. Everything below needs it. *M*
-2. **Skip openings, endings and recaps** with AniSkip timestamps as mpv
-   chapters, an auto-skip toggle and a "Skip intro" key on the remote. *M*
+1. **done** **Anime ID mapping.** IMDb ↔ MAL/AniList ids from Kometa's
+   Anime-IDs list, cached daily (through Cinemeta's TVDB id for shows the list
+   doesn't name by IMDb id). Everything below needs it.
+2. **done** **Skip openings, endings and recaps** as mpv chapters, with a
+   Behavior choice (off, a skip prompt, or automatic) and a "Skip intro" key
+   on the remote and the panel. Timestamps come from AniSkip and need a MAL
+   mapping, so some shows and episodes won't have them.
 3. **Skip filler** using Jikan's filler and recap flags. *S after 1*
 4. **Channels.** Several shelves with their own settings ("Comfy", "Action",
    "Movie night"), switchable from the tray and the remote. *M*

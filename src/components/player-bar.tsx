@@ -1,9 +1,10 @@
 "use client"
 
 import { useEffect, useRef, useState, useTransition } from "react"
-import { FastForward, Pause, Play, Rewind, Volume1, Volume2 } from "lucide-react"
+import { ChevronsRight, FastForward, Pause, Play, Rewind, Volume1, Volume2 } from "lucide-react"
 import { usePoll } from "@/hooks/use-poll"
 import type { PlaybackState } from "@/lib/mpv-ipc"
+import type { SkipRange } from "@/lib/types"
 
 const POLL_MS = 2000
 /** Polls in a row without an answer from mpv before we call it disconnected. */
@@ -16,6 +17,26 @@ export function formatClock(totalSeconds: number | null): string {
   const m = Math.floor((s % 3600) / 60)
   const sec = String(s % 60).padStart(2, "0")
   return h > 0 ? `${h}:${String(m).padStart(2, "0")}:${sec}` : `${m}:${sec}`
+}
+
+const SKIP_LABELS: Record<SkipRange["kind"], string> = {
+  op: "Skip intro",
+  ed: "Skip ending",
+  recap: "Skip recap",
+}
+
+/**
+ * The opening, ending or recap playback is in, by mpv's position, with the
+ * key's label ("Skip intro"). Same test as scripts/mpv-skip.lua, so the key
+ * shows when the script would skip.
+ */
+export function currentSkip(
+  skips: SkipRange[] | undefined,
+  position: number | null | undefined,
+): { range: SkipRange; label: string } | null {
+  if (!skips?.length || position == null) return null
+  const range = skips.find((r) => position >= r.start && position < r.end - 0.5)
+  return range ? { range, label: SKIP_LABELS[range.kind] ?? "Skip" } : null
 }
 
 /** Elements that have their own use for Space and the arrow keys. */
@@ -54,12 +75,15 @@ export function ProgressBar({ playback }: { playback: PlaybackState | null }) {
 export function PlayerBar({
   active,
   mock = false,
+  skips,
   onError,
 }: {
   /** Something is playing (or starting), so it's worth asking mpv. */
   active: boolean
   /** Mock launches are on, so no mpv will ever answer. */
   mock?: boolean
+  /** Openings, endings and recaps of this episode (a Skip key shows inside one). */
+  skips?: SkipRange[]
   onError: (message: string) => void
 }) {
   const [playback, setPlayback] = useState<PlaybackState | null>(null)
@@ -83,7 +107,7 @@ export function PlayerBar({
     { enabled: active && !mock },
   )
 
-  function send(action: "pause" | "seek" | "volume", value?: number) {
+  function send(action: "pause" | "seek" | "volume" | "skip", value?: number) {
     startTransition(async () => {
       try {
         const res = await fetch("/api/player", {
@@ -101,6 +125,7 @@ export function PlayerBar({
   }
 
   const live = active && !mock && playback != null
+  const skip = live ? currentSkip(skips, playback?.position) : null
   const disconnected = mock || misses >= MISSES_BEFORE_DISCONNECTED
 
   useEffect(() => {
@@ -182,6 +207,17 @@ export function PlayerBar({
         <IconButton label="Volume up (↑)" disabled={!live || pending} onClick={() => send("volume", 5)}>
           <Volume2 />
         </IconButton>
+        {skip ? (
+          <button
+            type="button"
+            title={`${skip.label} (S in mpv)`}
+            disabled={pending}
+            onClick={() => send("skip")}
+            className="ns-key ns-key-hot ml-1 h-10 gap-1.5 px-3 text-xs uppercase [&_svg]:size-4"
+          >
+            <ChevronsRight aria-hidden /> {skip.label}
+          </button>
+        ) : null}
       </div>
     </div>
   )

@@ -86,6 +86,8 @@ The first run installs a systemd user service (`nightscreen.service`) pointed at
 - **Per-show settings** — the sliders button on a shelf row sets that show's seasons (`2`, `1-3`, `3+` or `1,3,5`), order (in order or random) and episodes in a row. "Same as Behavior" follows the panel-wide settings. API: `PATCH /api/shows/<id>` with `seasons`, `fromSeason`, `toSeason`, `order` (`"random"` or `"inOrder"`), `bingeCount` (1–12) or `excludedEpisodes`; `null` clears a setting.
 - **Not this one** — on the panel and the phone remote: *Skip* plays something else without counting the episode as watched, *Never this episode* keeps it out of future picks (cleared from the show's settings), and *Turn off show* takes the show off the shuffle. API: `POST /api/tv` with `{ "action": "skip" | "never" | "drop-show", "episodeId": … }`.
 - **Up next** — about a minute before an episode ends, mpv shows "Up next: Show · S2E5" for a few seconds, and that is the episode that plays next. Turn it off under Behavior.
+- **Skip openings and endings** — for series, Nightscreen looks up the episode's opening, ending and recap times on [AniSkip](https://aniskip.com/) while the stream loads (waiting at most about 3 seconds) and marks them as chapters in mpv. *Show a skip prompt* (the default) shows "Press S to skip intro" in mpv and a **Skip intro** key on the phone remote and the panel's player bar while one is on screen; *Skip automatically* jumps past openings and recaps, and past endings that aren't right at the end of the file. Choose under Behavior. API: `POST /api/player` with `{ "action": "skip" }`.
+- **Discord status** — opt-in: turn on **Show what's playing on Discord** under Behavior and Discord shows "Watching <app name>" with the show, `S1E4 · Episode title` and the time left. It needs your own Discord application id in `NIGHTSCREEN_DISCORD_CLIENT_ID` (see [Configuration](#configuration)) and the Discord desktop app running on the same computer. Nightscreen itself sends nothing over the network for this; it talks to the Discord app's local socket.
 - **Playing** — streams come from the configured Stremio addons, are ranked (1080p, subbed releases first, cams last), prepared on Stremio's streaming server and opened in mpv. The next show hop is warmed up in the background so switching is quick.
 - **Next episode** — when mpv reaches the end of the file it tells Nightscreen to move on. A backup timer based on the episode runtime covers the case where that signal never arrives; it waits while mpv is still open, so pausing doesn't skip the episode.
 - **Controls** — Next, New show, Replay and Stop in the panel. Stop also cancels a stream that is still loading.
@@ -96,7 +98,7 @@ The first run installs a systemd user service (`nightscreen.service`) pointed at
 - **Closing the player** — pressing `q` or closing the mpv window stops TV mode, the same as Stop, rather than jumping to the next episode.
 - **Resume** — Stop (or the sleep timer, or closing the player) remembers where the episode was, and the next Start picks it up a few seconds earlier. Points in the first minute or last two minutes are skipped, and anything older than three days starts fresh.
 - **Sleep timer** — stop after this episode, or after 30 minutes, 1 hour or 2 hours. It's on the panel and the phone remote, and survives a restart of the app.
-- **Phone remote** — open `http://<laptop-ip>:3847/remote` on your phone (the panel shows the address) for big buttons: pause/play, skip back 10 s or ahead 30 s, volume, next episode, new show, not this one, start and stop. It talks to mpv over its IPC socket. You can add it to your home screen.
+- **Phone remote** — open `http://<laptop-ip>:3847/remote` on your phone (the panel shows the address) for big buttons: pause/play, skip back 10 s or ahead 30 s, volume, skip intro (while one is on screen), next episode, new show, not this one, start and stop. It talks to mpv over its IPC socket. You can add it to your home screen.
 - **PIN lock** — the panel listens on your home network, so anyone on the same Wi-Fi can open it. Set `NIGHTSCREEN_PIN` (in `.env.local`) and every page and API asks for that PIN once per device. The `anime` command and the mpv wrapper get through with a private token the server keeps in `data/.internal-token`. After five wrong tries, each further try waits longer (1 minute, doubling up to an hour), counted for all devices together. The desktop app and the `anime` command are never locked out.
 - **Stay awake** — the laptop doesn't sleep while TV mode is on (see *How playback differs by system*).
 
@@ -123,6 +125,8 @@ Copy `.env.example` to `.env.local` and adjust:
 | `NIGHTSCREEN_ALLOW_LOCAL_ADDONS` | `0` | `1` lets you add addons on `http://` and on private-network addresses (an addon you run yourself). Addons set in `NIGHTSCREEN_STREAM_ADDONS` or `NIGHTSCREEN_TORRENTIO_URL` may always be local |
 | `NIGHTSCREEN_DATA_DIR` | `./data` | Where the shelf, settings and log are kept (the desktop app uses your user folder, see above) |
 | `NIGHTSCREEN_DEV` | `0` | `1` makes the systemd service run `next dev` (hot reload) instead of the production build |
+| `NIGHTSCREEN_DISCORD_CLIENT_ID` | — | Your Discord application's id, for the **Show what's playing on Discord** setting (off without it). Create an application at the [Discord Developer Portal](https://discord.com/developers/applications) and copy its **Application ID**; the application's name is what Discord shows after "Watching", so call it something like Nightscreen. The desktop app reads it from the environment it was started in |
+| `NIGHTSCREEN_DISCORD_IMAGE_KEY` | — | Optional: the name of an image uploaded under the Discord application's **Rich Presence → Art Assets**, shown as the large picture |
 
 ## Development
 
@@ -157,7 +161,9 @@ The panel's Setup card (and `GET /api/health`) checks most of this for you and s
 
 ## FAQ
 
-**Where do the streams come from?** From the Stremio addons you add under Stream sources. Nightscreen hosts nothing, and only asks those addons and Stremio's streaming server on your computer. Only use addons and sources you're allowed to stream.
+**Where do the streams come from?** From the Stremio addons you add under Stream sources. Nightscreen hosts nothing, and only asks those addons and Stremio's streaming server on your computer (plus Cinemeta for show details, AniList for the Top anime list, and the skip-time lookups below). Only use addons and sources you're allowed to stream.
+
+**Where do the skip times come from?** From [AniSkip](https://aniskip.com/), a free community database of opening, ending and recap timestamps, looked up by MyAnimeList id. Nightscreen maps the show's IMDb id to MyAnimeList with [Kometa's Anime-IDs list](https://github.com/Kometa-Team/Anime-IDs) (downloaded at most once a day into `data/cache/`). Shows without that mapping, or episodes nobody has timed yet, play without skips, and a release cut differently from the one that was timed can skip at the wrong moment, which is why *Show a skip prompt* is the default. Set **Skip openings and endings** to *Off* under Behavior and neither is asked.
 
 **Is it safe on public Wi-Fi?** It's made for a home network. Anyone on the same network can open the panel unless you set `NIGHTSCREEN_PIN`. On public or shared Wi-Fi, set a PIN, or better, don't run it there. Don't put it on the internet; use a VPN such as Tailscale to reach it from elsewhere.
 

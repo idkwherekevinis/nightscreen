@@ -357,6 +357,7 @@ export function Dashboard({
                     key={`${np.episodeId}-${np.startedAt}`}
                     active={onAir}
                     mock={mock}
+                    skips={np.skips}
                     onError={setActionError}
                   />
                   <div className="flex flex-wrap items-center gap-3 text-sm text-[var(--ns-muted)]">
@@ -808,6 +809,40 @@ export function Dashboard({
                 void savePolicy({ upNext }).catch(reportError)
               }}
             />
+            <div className="space-y-2">
+              <Label htmlFor="skip-intros">Skip openings and endings</Label>
+              <select
+                id="skip-intros"
+                className="ns-select"
+                aria-describedby="skip-intros-hint"
+                value={store.policy.skipIntros ?? "button"}
+                onChange={(e) => {
+                  void savePolicy({
+                    skipIntros: e.target.value as NonNullable<PlaybackPolicy["skipIntros"]>,
+                  }).catch(reportError)
+                }}
+              >
+                <option value="off">Off</option>
+                <option value="button">Show a skip prompt</option>
+                <option value="auto">Skip automatically</option>
+              </select>
+              <p id="skip-intros-hint" className="text-xs text-[var(--ns-muted)]">
+                Uses AniSkip&apos;s community timestamps; auto can be wrong for some releases.
+              </p>
+            </div>
+            <div className="space-y-1">
+              <ToggleRow
+                id="discord-presence"
+                label="Show what's playing on Discord"
+                checked={!!store.policy.discordPresence}
+                onChange={(discordPresence) => {
+                  void savePolicy({ discordPresence }).catch(reportError)
+                }}
+              />
+              <p className="text-xs text-[var(--ns-muted)]">
+                Needs NIGHTSCREEN_DISCORD_CLIENT_ID; see README.
+              </p>
+            </div>
             <ToggleRow
               id="skip-specials"
               label="Skip specials (season 0)"

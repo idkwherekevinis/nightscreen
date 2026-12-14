@@ -1,5 +1,6 @@
+import { stopPresence } from "@/lib/discord"
 import { logEvent } from "@/lib/log"
-import { clearEpisodeCache } from "@/lib/orchestrator"
+import { clearEpisodeCache, refreshPresence } from "@/lib/orchestrator"
 import { cleanLanguageList } from "@/lib/playback-prefs"
 import { rejectCrossSite } from "@/lib/request-guard"
 import { effectiveBinge } from "@/lib/show-settings"
@@ -23,8 +24,10 @@ export async function PUT(request: Request) {
     return Response.json({ error: "Expected a JSON object" }, { status: 400 })
   }
   const body = pickPolicy(raw)
+  let prevPresence = false
   const store = await updateStore((s) => {
     const prevSkip = s.policy.skipSpecials
+    prevPresence = !!s.policy.discordPresence
     s.policy = {
       ...s.policy,
       ...body,
@@ -55,6 +58,18 @@ export async function PUT(request: Request) {
       }),
     )
   }
+  // Discord presence turned on or off: show or clear it now, not at the next episode.
+  const presence = !!store.policy.discordPresence
+  if (body.discordPresence !== undefined && presence !== prevPresence) {
+    try {
+      if (presence) refreshPresence(store)
+      else stopPresence()
+    } catch (err) {
+      logEvent("policy", "discord presence change failed", {
+        error: err instanceof Error ? err.message : String(err),
+      })
+    }
+  }
   return Response.json({ policy: store.policy })
 }
 
@@ -65,6 +80,7 @@ const BOOLEAN_KEYS = [
   "mockLaunch",
   "subtitles",
   "upNext",
+  "discordPresence",
 ] as const satisfies readonly (keyof PlaybackPolicy)[]
 
 /** Keep only known settings with the right types, so a bad request can't corrupt the store. */
@@ -76,6 +92,9 @@ function pickPolicy(raw: Record<string, unknown>): Partial<PlaybackPolicy> {
   if (raw.mode === "random-episode" || raw.mode === "continue-then-hop") out.mode = raw.mode
   if (raw.audioPreference === "original" || raw.audioPreference === "dub") {
     out.audioPreference = raw.audioPreference
+  }
+  if (raw.skipIntros === "off" || raw.skipIntros === "button" || raw.skipIntros === "auto") {
+    out.skipIntros = raw.skipIntros
   }
   if (typeof raw.subtitleLanguages === "string") {
     out.subtitleLanguages = cleanLanguageList(raw.subtitleLanguages)

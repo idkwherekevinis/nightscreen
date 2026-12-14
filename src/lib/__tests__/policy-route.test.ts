@@ -10,7 +10,19 @@ vi.mock("@/lib/store", () => ({
     return structuredClone(memStore)
   },
 }))
-vi.mock("@/lib/orchestrator", () => ({ clearEpisodeCache: () => undefined }))
+const refreshed: AppStore[] = []
+vi.mock("@/lib/orchestrator", () => ({
+  clearEpisodeCache: () => undefined,
+  refreshPresence: (store: AppStore) => {
+    refreshed.push(store)
+  },
+}))
+let presenceStops = 0
+vi.mock("@/lib/discord", () => ({
+  stopPresence: () => {
+    presenceStops += 1
+  },
+}))
 const stayAwakeCalls: boolean[] = []
 vi.mock("@/lib/stremio", () => ({
   setStayAwake: async (on: boolean) => {
@@ -34,6 +46,8 @@ function put(body: unknown) {
 beforeEach(() => {
   memStore = structuredClone({ ...DEFAULT_STORE, policy: { ...DEFAULT_POLICY } })
   stayAwakeCalls.length = 0
+  refreshed.length = 0
+  presenceStops = 0
 })
 
 describe("PUT /api/policy", () => {
@@ -113,5 +127,47 @@ describe("PUT /api/policy", () => {
   it("leaves stay-awake alone while TV mode is off", async () => {
     await put({ stayAwake: false })
     expect(stayAwakeCalls).toEqual([])
+  })
+
+  it("keeps Discord presence off by default and takes only true or false", async () => {
+    expect(DEFAULT_POLICY.discordPresence).toBe(false)
+    await put({ discordPresence: "yes" })
+    expect(memStore.policy.discordPresence).toBe(false)
+    expect(refreshed).toHaveLength(0)
+  })
+
+  it("puts the presence up when Discord is turned on, and closes it when turned off", async () => {
+    await put({ discordPresence: true })
+    expect(memStore.policy.discordPresence).toBe(true)
+    expect(refreshed).toHaveLength(1)
+    expect(refreshed[0]!.policy.discordPresence).toBe(true)
+    expect(presenceStops).toBe(0)
+
+    await put({ discordPresence: true }) // no change: nothing to do
+    expect(refreshed).toHaveLength(1)
+
+    await put({ discordPresence: false })
+    expect(memStore.policy.discordPresence).toBe(false)
+    expect(presenceStops).toBe(1)
+  })
+
+  it("leaves Discord alone when other settings change", async () => {
+    await put({ upNext: false })
+    expect(refreshed).toHaveLength(0)
+    expect(presenceStops).toBe(0)
+  })
+
+  it("takes off, button or auto for skipping openings, and nothing else", async () => {
+    expect(DEFAULT_POLICY.skipIntros).toBe("button")
+    await put({ skipIntros: "auto" })
+    expect(memStore.policy.skipIntros).toBe("auto")
+    await put({ skipIntros: "off" })
+    expect(memStore.policy.skipIntros).toBe("off")
+    await put({ skipIntros: "always" })
+    expect(memStore.policy.skipIntros).toBe("off")
+    await put({ skipIntros: true })
+    expect(memStore.policy.skipIntros).toBe("off")
+    await put({ skipIntros: "button" })
+    expect(memStore.policy.skipIntros).toBe("button")
   })
 })

@@ -65,6 +65,15 @@ vi.mock("@/lib/cinemeta", () => ({
     ),
 }))
 
+// Discord presence updates (null: cleared).
+const presenceCalls: unknown[] = []
+vi.mock("@/lib/discord", () => ({
+  setPresence: (np: unknown) => {
+    presenceCalls.push(np)
+  },
+  stopPresence: () => undefined,
+}))
+
 // ---- Player double: stream resolution waits until the test releases it -----
 type Pending = {
   key: string
@@ -76,6 +85,9 @@ const startOffsets: number[] = []
 // The launch id each playTopStream call was given.
 const launchIds: (string | undefined)[] = []
 let playerRunning = false
+// Options each playTopStream call was given, and the skips the next launch reports.
+const playOpts: Record<string, unknown>[] = []
+let launchSkips: { kind: "op" | "ed" | "recap"; start: number; end: number }[] | undefined
 
 vi.mock("@/lib/player", () => ({
   streamKey: (id: string, s: number, e: number) => `${id}:${s}:${e}`,
@@ -94,6 +106,7 @@ vi.mock("@/lib/player", () => ({
     },
   ) => {
     const key = `${imdbId}:${season}:${episode}`
+    playOpts.push({ ...opts })
     startOffsets.push(opts?.startAtSec ?? 0)
     launchIds.push(opts?.launchId)
     const ok = await new Promise<boolean>((resolve) => {
@@ -105,7 +118,7 @@ vi.mock("@/lib/player", () => ({
       return { ok: false, mock, cancelled: true, detail: "Cancelled" }
     }
     launched.push(key)
-    return { ok: true, mock, detail: `Playing ${key}` }
+    return { ok: true, mock, detail: `Playing ${key}`, ...(launchSkips ? { skips: launchSkips } : {}) }
   },
 }))
 
@@ -131,6 +144,9 @@ beforeEach(() => {
   for (const key of Object.keys(episodeCounts)) delete episodeCounts[key]
   for (const key of Object.keys(seasonCounts)) delete seasonCounts[key]
   osd.length = 0
+  presenceCalls.length = 0
+  playOpts.length = 0
+  launchSkips = undefined
   launchIds.length = 0
   playerRunning = false
   orch.clearEpisodeCache()
@@ -1145,3 +1161,145 @@ describe("Up next", () => {
     expect(pending[2]!.key).toBe("tt1:1:3")
   })
 })
+
+describe("Discord presence", () => {
+  it("shows the episode once mpv has opened it, with its real start and runtime", async () => {
+    memStore.policy.discordPresence = true
+    await orch.startTv()
+    await waitForPending(1)
+    // Nothing yet while the stream resolves.
+    expect(presenceCalls.filter(Boolean)).toEqual([])
+    pending[0]!.release(true)
+    await flush()
+    const shown = presenceCalls.filter(Boolean) as {
+      show: string
+      season: number
+      episode: number
+      title: string
+      startedAt: number
+      endsAt: number
+    }[]
+    expect(shown).toHaveLength(1)
+    const np = memStore.runtime.nowPlaying!
+    expect(shown[0]).toMatchObject({ show: "Show A", season: np.season, episode: np.episode, title: np.episodeName })
+    expect(Math.abs(shown[0]!.startedAt - Date.now())).toBeLessThan(2000)
+    // The runtime (24 min), not advanceAt, which would include buffer minutes.
+    expect(shown[0]!.endsAt - shown[0]!.startedAt).toBe(24 * 60_000)
+  })
+
+  it("counts a resumed episode from where it would have started", async () => {
+    memStore.policy.discordPresence = true
+    memStore.runtime.resume = {
+      showId: "a",
+      episodeId: "tt1:1:2",
+      season: 1,
+      episode: 2,
+      episodeName: "Ep 2",
+      positionSec: 600,
+      savedAt: new Date().toISOString(),
+    }
+    await orch.startTv()
+    await waitForPending(1)
+    pending[0]!.release(true)
+    await flush()
+    const shown = presenceCalls.filter(Boolean) as { startedAt: number; endsAt: number }[]
+    expect(shown).toHaveLength(1)
+    expect(Math.abs(shown[0]!.startedAt - (Date.now() - 600_000))).toBeLessThan(2000)
+    expect(shown[0]!.endsAt - shown[0]!.startedAt).toBe(24 * 60_000)
+  })
+
+  it("stays off unless turned on", async () => {
+    await orch.startTv()
+    await waitForPending(1)
+    pending[0]!.release(true)
+    await flush()
+    expect(presenceCalls.filter(Boolean)).toEqual([])
+  })
+
+  it("clears it when TV mode stops", async () => {
+    memStore.policy.discordPresence = true
+    await orch.startTv()
+    await waitForPending(1)
+    pending[0]!.release(true)
+    await flush()
+    presenceCalls.length = 0
+    await orch.stopTv()
+    expect(presenceCalls).toEqual([null])
+  })
+
+  it("clears it when playback fails", async () => {
+    memStore.policy.discordPresence = true
+    await orch.startTv()
+    await waitForPending(1)
+    pending[0]!.release(false)
+    await flush()
+    expect(presenceCalls).toContain(null)
+    expect(presenceCalls.filter(Boolean)).toEqual([])
+  })
+
+  it("clears it when mpv can't open the stream", async () => {
+    memStore.policy.discordPresence = true
+    await orch.startTv()
+    await waitForPending(1)
+    pending[0]!.release(true)
+    await flush()
+    presenceCalls.length = 0
+    await orch.playerFailed(memStore.runtime.nowPlaying!.launchId, 2)
+    expect(presenceCalls[0]).toBeNull()
+  })
+
+  it("puts it up for what is on when turned on mid-episode", async () => {
+    await orch.startTv()
+    await waitForPending(1)
+    pending[0]!.release(true)
+    await flush()
+    expect(presenceCalls.filter(Boolean)).toEqual([])
+    orch.refreshPresence({ ...memStore, policy: { ...memStore.policy, discordPresence: true } })
+    const shown = presenceCalls.filter(Boolean) as { show: string; startedAt: number; endsAt: number }[]
+    expect(shown).toHaveLength(1)
+    expect(shown[0]!.show).toBe("Show A")
+    expect(shown[0]!.endsAt - shown[0]!.startedAt).toBe(24 * 60_000)
+  })
+})
+
+describe("skipping openings and endings", () => {
+  it("asks the player for skip times as Behavior says, and keeps what it found", async () => {
+    memStore.policy.skipIntros = "auto"
+    launchSkips = [{ kind: "op", start: 80, end: 170 }]
+    await orch.startTv()
+    await waitForPending(1)
+    expect(playOpts[0]).toMatchObject({ skipIntros: "auto" })
+    pending[0]!.release(true)
+    await flush()
+    expect(memStore.runtime.nowPlaying?.skips).toEqual([{ kind: "op", start: 80, end: 170 }])
+  })
+
+  it("defaults to a skip prompt for stores from before the setting", async () => {
+    delete memStore.policy.skipIntros
+    await orch.startTv()
+    await waitForPending(1)
+    expect(playOpts[0]).toMatchObject({ skipIntros: "button" })
+    pending[0]!.release(true)
+    await flush()
+    expect(memStore.runtime.nowPlaying?.skips).toBeUndefined()
+  })
+
+  it("passes the episode's number across seasons for long runners", async () => {
+    seasonCounts.tt1 = 3
+    episodeCounts.tt1 = 4
+    memStore.policy.mode = "continue-then-hop"
+    memStore.runtime.resume = {
+      showId: "a",
+      episodeId: "tt1:3:2",
+      season: 3,
+      episode: 2,
+      episodeName: "Ep 2",
+      positionSec: 0,
+      savedAt: new Date().toISOString(),
+    }
+    await orch.startTv()
+    await waitForPending(1)
+    expect(playOpts[0]).toMatchObject({ skipHints: { absoluteEpisode: 10 } })
+  })
+})
+

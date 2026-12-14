@@ -8,6 +8,12 @@ export type Episode = {
 
 export type MediaKind = "series" | "movie"
 
+/** Skipping openings, endings and recaps: off, a prompt in mpv, or on its own. */
+export type SkipIntroMode = "off" | "button" | "auto"
+
+/** An opening, ending or recap in the episode playing, in seconds. */
+export type SkipRange = { kind: "op" | "ed" | "recap"; start: number; end: number }
+
 /** How one show picks its episodes: shuffled, or one after another. */
 export type EpisodeOrder = "random" | "inOrder"
 
@@ -66,6 +72,17 @@ export type PlaybackPolicy = {
   subtitleLanguages: string
   /** Show "Up next: …" in mpv about a minute before an episode ends. */
   upNext: boolean
+  /**
+   * Show what's playing as Discord Rich Presence (needs
+   * NIGHTSCREEN_DISCORD_CLIENT_ID). Missing in older stores: off.
+   */
+  discordPresence?: boolean
+  /**
+   * Skip openings, endings and recaps with AniSkip's timestamps: "button"
+   * shows a prompt in mpv, "auto" jumps past them. Missing in older stores:
+   * "button".
+   */
+  skipIntros?: SkipIntroMode
 }
 
 export type NowPlaying = {
@@ -96,6 +113,11 @@ export type NowPlaying = {
    * so a skipped episode doesn't count as watched.
    */
   playedBefore?: number | null
+  /**
+   * Openings, endings and recaps found for this episode (AniSkip), when
+   * skipping is on. The remote shows a Skip key while mpv is inside one.
+   */
+  skips?: SkipRange[]
 }
 
 export type LaunchLogEntry = {
@@ -185,6 +207,8 @@ export const DEFAULT_POLICY: PlaybackPolicy = {
   subtitles: true,
   subtitleLanguages: "eng,en,enm,enUS,en-US,english",
   upNext: true,
+  discordPresence: false,
+  skipIntros: "button",
 }
 
 export const DEFAULT_STORE: AppStore = {
