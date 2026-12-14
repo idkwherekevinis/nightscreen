@@ -17,6 +17,11 @@ vi.mock("@/lib/store", () => ({
 }))
 
 vi.mock("@/lib/log", () => ({ logEvent: () => undefined }))
+// Never touch real processes (pkill mpv) from tests.
+vi.mock("child_process", () => ({
+  execFile: (_cmd: string, _args: string[], cb: (err: Error | null, out: string) => void) =>
+    cb(null, ""),
+}))
 vi.mock("@/lib/stremio", () => ({
   buildEpisodeDeepLink: (id: string, s: number, e: number) => `stremio:///${id}/${s}/${e}`,
   setStayAwake: async () => undefined,
@@ -283,5 +288,76 @@ describe("fallback timer", () => {
 
     await vi.advanceTimersByTimeAsync(25 * 60_000)
     await waitForPending(2)
+  })
+})
+
+describe("Sleep timer", () => {
+  async function startPlaying() {
+    await orch.startTv()
+    await waitForPending(1)
+    pending[0]!.release(true)
+    await flush()
+    expect(launched).toHaveLength(1)
+  }
+
+  it("stops when the episode ends instead of moving on", async () => {
+    await startPlaying()
+    await orch.setSleepTimer("episode")
+    await orch.advance("ended")
+    await flush()
+
+    expect(memStore.runtime.running).toBe(false)
+    expect(memStore.runtime.notice).toBe("Stopped by the sleep timer")
+    expect(memStore.runtime.sleep).toBeUndefined()
+    expect(pending).toHaveLength(1)
+  })
+
+  it("still lets Next move on by hand", async () => {
+    await startPlaying()
+    await orch.setSleepTimer("episode")
+    await orch.advance("next")
+    await waitForPending(2)
+    expect(memStore.runtime.running).toBe(true)
+  })
+
+  it("stops after the chosen minutes, mid-episode", async () => {
+    await startPlaying()
+    await orch.setSleepTimer(10)
+    expect(memStore.runtime.sleep?.at).toBeDefined()
+
+    await vi.advanceTimersByTimeAsync(9 * 60_000)
+    expect(memStore.runtime.running).toBe(true)
+    await vi.advanceTimersByTimeAsync(60_000)
+    await flush()
+    expect(memStore.runtime.running).toBe(false)
+    expect(memStore.runtime.notice).toBe("Stopped by the sleep timer")
+  })
+
+  it("turns off", async () => {
+    await startPlaying()
+    await orch.setSleepTimer(10)
+    await orch.setSleepTimer(null)
+    await vi.advanceTimersByTimeAsync(11 * 60_000)
+    expect(memStore.runtime.running).toBe(true)
+  })
+
+  it("rejects silly lengths", async () => {
+    await expect(orch.setSleepTimer(0)).rejects.toThrow(/between/)
+    await expect(orch.setSleepTimer(100_000)).rejects.toThrow(/between/)
+  })
+
+  it("stops on the next status check if the time passed during a restart", async () => {
+    await startPlaying()
+    memStore.runtime.sleep = { at: new Date(Date.now() - 1000).toISOString() }
+    await orch.getStatus()
+    expect(memStore.runtime.running).toBe(false)
+  })
+
+  it("a new session clears the old notice and an expired timer", async () => {
+    memStore.runtime.notice = "Stopped by the sleep timer"
+    memStore.runtime.sleep = { at: new Date(Date.now() - 1000).toISOString() }
+    await orch.startTv()
+    expect(memStore.runtime.notice).toBeUndefined()
+    expect(memStore.runtime.sleep).toBeUndefined()
   })
 })

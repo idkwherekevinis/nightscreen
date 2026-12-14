@@ -21,6 +21,7 @@ import { Switch } from "@/components/ui/switch"
 import { Badge } from "@/components/ui/badge"
 import { Separator } from "@/components/ui/separator"
 import { StreamSources } from "@/components/stream-sources"
+import { SleepTimer } from "@/components/sleep-timer"
 import { SystemCheck } from "@/components/system-check"
 import { ToggleRow } from "@/components/toggle-row"
 import type {
@@ -358,6 +359,18 @@ export function Dashboard({
                 {actionError || store.runtime.lastError}
               </p>
             )}
+            {!actionError && !store.runtime.lastError && store.runtime.notice && (
+              <p className="mt-4 text-sm text-[var(--ns-muted)]">{store.runtime.notice}</p>
+            )}
+
+            <div className="mt-6">
+              <SleepTimer
+                sleep={store.runtime.sleep}
+                running={onAir}
+                onStore={setStore}
+                onError={setActionError}
+              />
+            </div>
 
             <div className="mt-6 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-[var(--ns-muted)]">
               <Smartphone className="size-4" />

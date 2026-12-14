@@ -14,6 +14,7 @@ import {
   Volume1,
   Volume2,
 } from "lucide-react"
+import { SleepTimer } from "@/components/sleep-timer"
 import type { AppStore } from "@/lib/types"
 import type { PlaybackState } from "@/lib/mpv-ipc"
 
@@ -99,7 +100,7 @@ export function Remote({ initial }: { initial: AppStore }) {
     playback?.position != null && playback.duration
       ? Math.min(100, (playback.position / playback.duration) * 100)
       : 0
-  const status = error ?? store.runtime.lastError ?? null
+  const status = error ?? store.runtime.lastError ?? store.runtime.notice ?? null
 
   return (
     <div className="relative min-h-dvh overflow-hidden">
@@ -197,8 +198,25 @@ export function Remote({ initial }: { initial: AppStore }) {
           </RemoteButton>
         )}
 
+        {onAir ? (
+          <section className="ns-panel p-4">
+            <SleepTimer
+              compact
+              sleep={store.runtime.sleep}
+              running={onAir}
+              onStore={setStore}
+              onError={setError}
+            />
+          </section>
+        ) : null}
+
         {status && (
-          <p className="text-center text-sm text-[var(--ns-warn)]" role="status">
+          <p
+            className={`text-center text-sm ${
+              status === store.runtime.notice ? "text-[var(--ns-muted)]" : "text-[var(--ns-warn)]"
+            }`}
+            role="status"
+          >
             {status}
           </p>
         )}

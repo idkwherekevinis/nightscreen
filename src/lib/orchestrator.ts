@@ -1,3 +1,5 @@
+import { execFile as execFileCb } from "child_process"
+import { promisify } from "util"
 import { episodesFromMeta, getSeriesMeta } from "@/lib/cinemeta"
 import { logEvent } from "@/lib/log"
 import {
@@ -35,6 +37,8 @@ type GlobalOrchestrator = {
   generation: number
   /** Consecutive play failures — skip ahead instead of freezing. */
   failStreak: number
+  /** Sleep timer; kept apart from the episode timers, which reset on every hop. */
+  sleepTimer?: ReturnType<typeof setTimeout> | null
 }
 
 const globalForOrch = globalThis as typeof globalThis & {
@@ -68,6 +72,12 @@ const EP_CACHE_TTL_MS = 30 * 60_000
 const PLAYER_RECHECK_MS = 60_000
 /** Give up waiting for mpv this long after the expected end and move on anyway. */
 const MAX_OVERRUN_MS = 90 * 60_000
+
+const execFile = promisify(execFileCb)
+
+async function stopPlayer(): Promise<void> {
+  await execFile("pkill", ["-x", "mpv"]).catch(() => undefined)
+}
 
 function clearTimers() {
   const state = orchState()
@@ -594,7 +604,69 @@ async function chooseAndPlay(
 }
 
 export async function getStatus(): Promise<AppStore> {
-  return readStore()
+  const store = await readStore()
+  // Catches a sleep time that passed while the app was restarting.
+  if (store.runtime.running && sleepDue(store)) return stopTv({ notice: SLEEP_NOTICE })
+  if (store.runtime.running && store.runtime.sleep?.at && !orchState().sleepTimer) {
+    armSleepTimer(store.runtime.sleep.at)
+  }
+  return store
+}
+
+const SLEEP_NOTICE = "Stopped by the sleep timer"
+/** Longest sleep timer, so a typo can't leave one set for weeks. */
+export const MAX_SLEEP_MINUTES = 12 * 60
+
+function sleepDue(store: AppStore, now = Date.now()): boolean {
+  const at = store.runtime.sleep?.at
+  return !!at && Date.parse(at) <= now
+}
+
+function clearSleepTimer() {
+  const state = orchState()
+  if (state.sleepTimer) clearTimeout(state.sleepTimer)
+  state.sleepTimer = null
+}
+
+function armSleepTimer(atIso: string) {
+  clearSleepTimer()
+  const delay = Math.max(0, Date.parse(atIso) - Date.now())
+  orchState().sleepTimer = setTimeout(() => {
+    orchState().sleepTimer = null
+    void readStore().then((store) => {
+      if (store.runtime.running && store.runtime.sleep?.at === atIso) {
+        return stopTv({ notice: SLEEP_NOTICE })
+      }
+    })
+  }, delay)
+}
+
+/**
+ * Set the sleep timer: a number of minutes from now, "episode" to stop when the
+ * current episode ends, or null to turn it off.
+ */
+export async function setSleepTimer(value: number | "episode" | null): Promise<AppStore> {
+  clearSleepTimer()
+  if (value === null) {
+    return updateStore((s) => {
+      delete s.runtime.sleep
+    })
+  }
+  if (value === "episode") {
+    return updateStore((s) => {
+      s.runtime.sleep = { afterEpisode: true }
+    })
+  }
+  const minutes = Math.round(value)
+  if (!Number.isFinite(minutes) || minutes < 1 || minutes > MAX_SLEEP_MINUTES) {
+    throw new Error(`Sleep timer must be between 1 and ${MAX_SLEEP_MINUTES} minutes`)
+  }
+  const at = new Date(Date.now() + minutes * 60_000).toISOString()
+  const store = await updateStore((s) => {
+    s.runtime.sleep = { at }
+  })
+  armSleepTimer(at)
+  return store
 }
 
 export async function startTv(): Promise<AppStore> {
@@ -607,6 +679,11 @@ export async function startTv(): Promise<AppStore> {
     s.runtime.running = true
     s.runtime.startedAt = new Date().toISOString()
     s.runtime.lastError = undefined
+    s.runtime.notice = undefined
+    // A finished timer from last night shouldn't stop tonight's session.
+    if (s.runtime.sleep?.at && Date.parse(s.runtime.sleep.at) <= Date.now()) {
+      delete s.runtime.sleep
+    }
     s.runtime.bingeRemaining = 0
     s.runtime.nowPlaying = null
   })
@@ -614,6 +691,7 @@ export async function startTv(): Promise<AppStore> {
   if (store.policy.stayAwake) {
     void setStayAwake(true)
   }
+  if (store.runtime.sleep?.at) armSleepTimer(store.runtime.sleep.at)
 
   // Warm episode lists for the shelf so show hops don't wait on Cinemeta.
   void Promise.all(
@@ -642,21 +720,17 @@ export async function startTv(): Promise<AppStore> {
   return store
 }
 
-export async function stopTv(): Promise<AppStore> {
+export async function stopTv(opts?: { notice?: string }): Promise<AppStore> {
   clearTimers()
+  clearSleepTimer()
   orchState().prefetch = null
   orchState().generation += 1
   void setStayAwake(false)
-  try {
-    const { execFile } = await import("child_process")
-    const { promisify } = await import("util")
-    const exec = promisify(execFile)
-    await exec("pkill", ["-x", "mpv"]).catch(() => undefined)
-  } catch {
-    // ignore
-  }
+  await stopPlayer()
   return updateStore((store) => {
     store.runtime.running = false
+    delete store.runtime.sleep
+    store.runtime.notice = opts?.notice
     // A stream that was still resolving is now dropped, so don't leave the
     // panel saying it is starting.
     if (store.runtime.lastError?.startsWith("Starting stream")) {
@@ -676,10 +750,15 @@ export async function advance(
   if (!store.runtime.running && automatic) {
     return store
   }
+  // The sleep timer wins over moving on to the next episode.
+  if (automatic && (store.runtime.sleep?.afterEpisode || sleepDue(store))) {
+    return stopTv({ notice: SLEEP_NOTICE })
+  }
   clearTimers()
   if (!store.runtime.running) {
     store.runtime.running = true
     store.runtime.startedAt = store.runtime.startedAt ?? new Date().toISOString()
+    store.runtime.notice = undefined
   }
   try {
     // "ended" follows normal binge rules; skip-show always hops.

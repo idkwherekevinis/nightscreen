@@ -71,7 +71,18 @@ export type TvRuntime = {
   nowPlaying: NowPlaying | null
   bingeRemaining: number
   lastError?: string
+  /** A neutral note for the panel, such as why TV mode stopped. */
+  notice?: string
+  /** Sleep timer: stop at a time, or when the current episode ends. */
+  sleep?: SleepTimer
   recentLaunches: LaunchLogEntry[]
+}
+
+export type SleepTimer = {
+  /** ISO time to stop at. */
+  at?: string
+  /** Stop when the episode that is playing finishes. */
+  afterEpisode?: boolean
 }
 
 /** A Stremio addon that answers /stream requests. */
