@@ -115,7 +115,7 @@ Project
    Behavior choice (off, a skip prompt, or automatic) and a "Skip intro" key
    on the remote and the panel. Timestamps come from AniSkip and need a MAL
    mapping, so some shows and episodes won't have them.
-3. **Skip filler** using Jikan's filler and recap flags. *S after 1*
+3. **done** **Skip filler** using Jikan's filler and recap flags. *S after 1*
 4. **done** **Channels.** Named picks of shows from the shelf ("Comfy",
    "Action", "Movie night") with their own episodes in a row, order and
    specials (a show's own settings still win), switchable from the panel, the

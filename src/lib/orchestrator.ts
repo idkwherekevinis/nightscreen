@@ -1,5 +1,6 @@
 import { randomUUID } from "crypto"
 import { limitToLocalEpisodes } from "@/lib/streams"
+import { episodeKey, skippableEpisodes } from "@/lib/jikan"
 import type { AnimeIdsHints } from "@/lib/anime-ids"
 import {
   activeChannel,
@@ -38,6 +39,7 @@ import {
   type Episode,
   type LaunchLogEntry,
   type NowPlaying,
+  type PlaybackPolicy,
   type ResumePoint,
   type TvRuntime,
 } from "@/lib/types"
@@ -322,10 +324,42 @@ async function loadEpisodes(show: AllowlistedShow, skipSpecials: boolean): Promi
 }
 
 /** The show's episodes that its own settings (seasons, never-pick list) let play. */
-async function playableFor(show: AllowlistedShow, skipSpecials: boolean): Promise<Episode[]> {
+async function playableFor(
+  show: AllowlistedShow,
+  skipSpecials: boolean,
+  policy?: Pick<PlaybackPolicy, "skipFiller" | "skipRecaps">,
+): Promise<Episode[]> {
   // With a folder source and "only local episodes" on (or no addon on), only
   // pick what's on disk; otherwise this returns the list unchanged.
-  return limitToLocalEpisodes(show, playableEpisodes(show, await loadEpisodes(show, skipSpecials)))
+  const episodes = await limitToLocalEpisodes(show, playableEpisodes(show, await loadEpisodes(show, skipSpecials)))
+  return dropFillerAndRecaps(show, episodes, skipSpecials, policy)
+}
+
+/**
+ * Leave out episodes MyAnimeList marks as filler or recap, when the policy asks.
+ * Never leaves a show with nothing: if every episode would go, or the lookup
+ * fails (it never throws and gives up after a few seconds), the list stays.
+ */
+async function dropFillerAndRecaps(
+  show: AllowlistedShow,
+  episodes: Episode[],
+  skipSpecials: boolean,
+  policy?: Pick<PlaybackPolicy, "skipFiller" | "skipRecaps">,
+): Promise<Episode[]> {
+  const filler = !!policy?.skipFiller
+  const recap = !!policy?.skipRecaps
+  if ((!filler && !recap) || show.kind === "movie" || episodes.length < 2) return episodes
+  const refs = episodes
+    .filter((e) => e.season > 0)
+    .map((e) => ({
+      season: e.season,
+      episode: e.episode,
+      absoluteEpisode: skipHintsFor(show, e, skipSpecials)?.absoluteEpisode,
+    }))
+  const skip = await skippableEpisodes(show.imdbId, refs, { filler, recap }).catch(() => new Set<string>())
+  if (skip.size === 0) return episodes
+  const kept = episodes.filter((e) => !skip.has(episodeKey(e.season, e.episode)))
+  return kept.length > 0 ? kept : episodes
 }
 
 /**
@@ -509,7 +543,7 @@ async function pickNextTarget(
   // Stay with the show while the binge lasts, if it has another episode.
   const currentShow = current ? enabled.find((s) => s.id === current.showId) : undefined
   if (!opts?.forceNewShow && currentShow && store.runtime.bingeRemaining > 0 && currentShow.kind !== "movie") {
-    const episodes = await playableFor(currentShow, skipSpecials).catch(() => [])
+    const episodes = await playableFor(currentShow, skipSpecials, store.policy).catch(() => [])
     if (!playsOnce(currentShow, episodes)) {
       const episode = chooseEpisode(store, currentShow, episodes, current?.episodeId)
       if (episode) {
@@ -536,7 +570,7 @@ async function pickNextTarget(
     tried.add(show.id)
     let episodes: Episode[]
     try {
-      episodes = await playableFor(show, skipSpecials)
+      episodes = await playableFor(show, skipSpecials, store.policy)
     } catch (err) {
       loadError = err
       logFailure(`episodes failed to load for ${show.name}`)(err)

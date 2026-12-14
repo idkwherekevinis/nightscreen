@@ -34,7 +34,7 @@ let lib: string
 let other: string
 
 beforeAll(() => {
-  dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "ns-src-")))
+  dir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "ns-src-")))
   lib = path.join(dir, "Anime")
   other = path.join(dir, "More")
   fs.mkdirSync(path.join(lib, "Frieren"), { recursive: true })

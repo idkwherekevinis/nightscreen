@@ -71,6 +71,17 @@ vi.mock("@/lib/cinemeta", () => ({
     ),
 }))
 
+// Episodes the filler/recap lookup reports as skippable ("season:episode").
+let skippableKeys = new Set<string>()
+const skippableCalls: { imdbId: string; opts: unknown }[] = []
+vi.mock("@/lib/jikan", () => ({
+  episodeKey: (season: number, episode: number) => `${season}:${episode}`,
+  skippableEpisodes: async (imdbId: string, _eps: unknown, opts: unknown) => {
+    skippableCalls.push({ imdbId, opts })
+    return new Set(skippableKeys)
+  },
+}))
+
 // Discord presence updates (null: cleared).
 const presenceCalls: unknown[] = []
 vi.mock("@/lib/discord", () => ({
@@ -1670,5 +1681,41 @@ describe("Channels", () => {
     const after = await orch.notThisOne("drop-show")
     expect(after.runtime.running).toBe(false)
     expect(after.runtime.notice).toMatch(/No other show in “Channel ch-x” is on/)
+  })
+})
+
+describe("Skipping filler and recaps", () => {
+  beforeEach(() => {
+    skippableKeys = new Set()
+    skippableCalls.length = 0
+  })
+
+  it("doesn't look anything up while both settings are off", async () => {
+    skippableKeys = new Set(["1:1", "1:2"])
+    memStore.progress.a = "tt1:1:0"
+    memStore.policy.mode = "continue-then-hop"
+    await orch.startTv()
+    await waitForPending(1)
+    expect(skippableCalls).toHaveLength(0)
+    expect(pending[0]!.key).toBe("tt1:1:1")
+  })
+
+  it("leaves out episodes marked filler", async () => {
+    memStore.policy.skipFiller = true
+    memStore.policy.mode = "continue-then-hop"
+    skippableKeys = new Set(["1:1", "1:2"])
+    await orch.startTv()
+    await waitForPending(1)
+    expect(pending[0]!.key).toBe("tt1:1:3")
+    expect(skippableCalls[0]).toMatchObject({ imdbId: "tt1", opts: { filler: true, recap: false } })
+  })
+
+  it("keeps the whole list when every episode would be skipped", async () => {
+    memStore.policy.skipRecaps = true
+    memStore.policy.mode = "continue-then-hop"
+    skippableKeys = new Set(["1:1", "1:2", "1:3"])
+    await orch.startTv()
+    await waitForPending(1)
+    expect(pending[0]!.key.startsWith("tt1:1:")).toBe(true)
   })
 })

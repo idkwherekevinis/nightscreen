@@ -883,6 +883,27 @@ export function Dashboard({
                 void savePolicy({ skipSpecials }).catch(reportError)
               }}
             />
+            <div className="space-y-1">
+              <ToggleRow
+                id="skip-filler"
+                label="Skip filler episodes"
+                checked={!!store.policy.skipFiller}
+                onChange={(skipFiller) => {
+                  void savePolicy({ skipFiller }).catch(reportError)
+                }}
+              />
+              <ToggleRow
+                id="skip-recaps"
+                label="Skip recap episodes"
+                checked={!!store.policy.skipRecaps}
+                onChange={(skipRecaps) => {
+                  void savePolicy({ skipRecaps }).catch(reportError)
+                }}
+              />
+              <p className="text-xs text-[var(--ns-muted)]">
+                Uses MyAnimeList&apos;s episode list through Jikan. Unknown episodes still play.
+              </p>
+            </div>
             <ToggleRow
               id="stay-awake"
               label="Keep computer awake"

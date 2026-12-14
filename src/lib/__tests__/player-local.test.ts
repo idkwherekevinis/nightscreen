@@ -77,7 +77,7 @@ function makeStore(sources: AppStore["sources"], policy: Partial<AppStore["polic
 }
 
 beforeAll(() => {
-  dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "ns-local-")))
+  dir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "ns-local-")))
   lib = path.join(dir, "Anime")
   const touch = (rel: string, bytes = 10) => {
     const file = path.join(lib, rel)

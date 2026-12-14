@@ -267,7 +267,7 @@ describe("folders on disk", () => {
   }
 
   beforeAll(() => {
-    base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "ns-lib-")))
+    base = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "ns-lib-")))
     lib = path.join(base, "Anime")
     outside = path.join(base, "Private")
     touch(path.join(lib, "Frieren", "[SubsPlease] Frieren - 01 (1080p).mkv"))

@@ -88,6 +88,10 @@ export type PlaybackPolicy = {
    * "button".
    */
   skipIntros?: SkipIntroMode
+  /** Leave out episodes MyAnimeList marks as filler (via Jikan). Missing in older stores: off. */
+  skipFiller?: boolean
+  /** Leave out episodes MyAnimeList marks as recaps (via Jikan). Missing in older stores: off. */
+  skipRecaps?: boolean
   /**
    * Pick only episodes you have as files in a folder source, for shows that
    * have any. Missing in older stores: off. (With no addons turned on, only
