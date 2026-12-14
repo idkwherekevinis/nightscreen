@@ -1,4 +1,5 @@
 import { clearEpisodeCache } from "@/lib/orchestrator"
+import { rejectCrossSite } from "@/lib/request-guard"
 import { readStore, updateStore } from "@/lib/store"
 import type { PlaybackPolicy } from "@/lib/types"
 
@@ -11,7 +12,13 @@ export async function GET() {
 }
 
 export async function PUT(request: Request) {
-  const body = (await request.json()) as Partial<PlaybackPolicy>
+  const blocked = rejectCrossSite(request)
+  if (blocked) return blocked
+  const raw = (await request.json().catch(() => null)) as Record<string, unknown> | null
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    return Response.json({ error: "Expected a JSON object" }, { status: 400 })
+  }
+  const body = pickPolicy(raw)
   const store = await updateStore((s) => {
     const prevSkip = s.policy.skipSpecials
     s.policy = {
@@ -29,6 +36,27 @@ export async function PUT(request: Request) {
     }
   })
   return Response.json({ policy: store.policy })
+}
+
+const BOOLEAN_KEYS = [
+  "skipSpecials",
+  "stayAwake",
+  "autoConfirmStream",
+  "mockLaunch",
+] as const satisfies readonly (keyof PlaybackPolicy)[]
+
+/** Keep only known settings with the right types, so a bad request can't corrupt the store. */
+function pickPolicy(raw: Record<string, unknown>): Partial<PlaybackPolicy> {
+  const out: Partial<PlaybackPolicy> = {}
+  for (const key of BOOLEAN_KEYS) {
+    if (typeof raw[key] === "boolean") out[key] = raw[key]
+  }
+  if (raw.mode === "random-episode" || raw.mode === "continue-then-hop") out.mode = raw.mode
+  if (typeof raw.bingeCount === "number") out.bingeCount = raw.bingeCount
+  if (typeof raw.advanceBufferMinutes === "number") {
+    out.advanceBufferMinutes = raw.advanceBufferMinutes
+  }
+  return out
 }
 
 function clampInt(value: number, min: number, max: number) {

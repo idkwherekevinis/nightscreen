@@ -16,3 +16,16 @@ describe("playTopStream launch guard", () => {
     expect(result.cancelled).toBeUndefined()
   })
 })
+
+describe("isSafePlayUrl", async () => {
+  const { isSafePlayUrl } = await import("@/lib/player")
+  it("accepts http and https", () => {
+    expect(isSafePlayUrl("http://127.0.0.1:11470/abc/0")).toBe(true)
+    expect(isSafePlayUrl("https://example.com/v.mkv")).toBe(true)
+  })
+  it("rejects anything else", () => {
+    expect(isSafePlayUrl("--script=/tmp/x.lua")).toBe(false)
+    expect(isSafePlayUrl("file:///etc/passwd")).toBe(false)
+    expect(isSafePlayUrl("")).toBe(false)
+  })
+})

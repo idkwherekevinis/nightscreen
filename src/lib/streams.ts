@@ -39,6 +39,8 @@ function streamAddonBases(): string[] {
 
 function isPlayableStream(stream: AddonStream): boolean {
   if (!stream.infoHash && !stream.url) return false
+  // Direct links must be web URLs; anything else (file:, data:, options) is dropped.
+  if (!stream.infoHash && stream.url && !/^https?:\/\//i.test(stream.url)) return false
   const blob = `${stream.name ?? ""} ${stream.title ?? ""} ${stream.description ?? ""}`.toLowerCase()
   if (blob.includes("configure") || blob.includes("reconfigure")) return false
   if (blob.includes("[❌]")) return false

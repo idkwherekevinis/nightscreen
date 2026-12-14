@@ -1,3 +1,4 @@
+import { rejectCrossSite } from "@/lib/request-guard"
 import { readStore, updateStore } from "@/lib/store"
 
 export const runtime = "nodejs"
@@ -6,8 +7,10 @@ export const dynamic = "force-dynamic"
 type Params = { params: Promise<{ id: string }> }
 
 export async function PATCH(request: Request, { params }: Params) {
+  const blocked = rejectCrossSite(request)
+  if (blocked) return blocked
   const { id } = await params
-  const body = (await request.json()) as {
+  const body = (await request.json().catch(() => ({}))) as {
     enabled?: boolean
     weight?: number
   }
@@ -29,7 +32,9 @@ export async function PATCH(request: Request, { params }: Params) {
   }
 }
 
-export async function DELETE(_request: Request, { params }: Params) {
+export async function DELETE(request: Request, { params }: Params) {
+  const blocked = rejectCrossSite(request)
+  if (blocked) return blocked
   const { id } = await params
   const before = await readStore()
   const exists = before.shows.some((s) => s.id === id || s.imdbId === id)

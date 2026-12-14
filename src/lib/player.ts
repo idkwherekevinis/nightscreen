@@ -222,7 +222,9 @@ function launchMpv(playUrl: string, label: string, opts?: { notifyOnExit?: boole
   if (fs.existsSync(DIALOGUE_SUB_SCRIPT)) {
     mpvArgs.push(`--script=${DIALOGUE_SUB_SCRIPT}`)
   }
-  mpvArgs.push(playUrl)
+  // "--" ends mpv's options, so a stream URL can never be read as an option
+  // such as --script=... (which would run arbitrary code).
+  mpvArgs.push("--", playUrl)
 
   if (opts?.notifyOnExit && fs.existsSync(MPV_WRAPPER)) {
     runUser("bash", [MPV_WRAPPER, ...mpvArgs])
@@ -231,10 +233,28 @@ function launchMpv(playUrl: string, label: string, opts?: { notifyOnExit?: boole
   }
 }
 
+export function isSafePlayUrl(url: string): boolean {
+  try {
+    const parsed = new URL(url)
+    return parsed.protocol === "http:" || parsed.protocol === "https:"
+  } catch {
+    return false
+  }
+}
+
 export async function launchPreparedStream(
   prepared: PreparedStream,
   opts?: { notifyOnExit?: boolean; shouldLaunch?: LaunchGuard },
 ): Promise<PlayResult> {
+  if (!isSafePlayUrl(prepared.playUrl)) {
+    logEvent("play", "unsafe url rejected", { label: prepared.label })
+    return {
+      ok: false,
+      mock: false,
+      detail: "Stream URL isn't http(s), so it wasn't opened",
+      streamTitle: prepared.label,
+    }
+  }
   if (!(await commandExists("mpv"))) {
     logEvent("play", "mpv missing", { label: prepared.label })
     return {

@@ -1,3 +1,4 @@
+import { rejectCrossSite } from "@/lib/request-guard"
 import { advance, replayCurrent, startTv, stopTv } from "@/lib/orchestrator"
 
 export const runtime = "nodejs"
@@ -6,6 +7,8 @@ export const dynamic = "force-dynamic"
 type Action = "start" | "stop" | "next" | "skip-show" | "replay" | "ended"
 
 export async function POST(request: Request) {
+  const blocked = rejectCrossSite(request)
+  if (blocked) return blocked
   const body = (await request.json().catch(() => ({}))) as { action?: Action }
   const action = body.action
 
