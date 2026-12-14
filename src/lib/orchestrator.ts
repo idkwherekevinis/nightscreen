@@ -332,9 +332,17 @@ function scheduleSkipAfterFailure(detail: string, gen: number) {
   const state = orchState()
   state.failStreak += 1
   if (state.failStreak > 8) {
+    // Turn TV mode off properly, or the laptop would be kept awake all night.
+    const skips = state.failStreak
+    clearTimers()
+    clearSleepTimer()
+    state.prefetch = null
+    state.generation += 1
+    void setStayAwake(false)
     void updateStore((store) => {
-      store.runtime.lastError = `${detail} (gave up after ${state.failStreak} skips)`
+      store.runtime.lastError = `${detail} (gave up after ${skips} skips)`
       store.runtime.running = false
+      delete store.runtime.sleep
     })
     return
   }
@@ -598,8 +606,11 @@ async function chooseAndPlay(
   // Prefer a warm show-hop prefetch when we're actually hopping shows.
   if (opts?.forceNewShow || store.runtime.bingeRemaining <= 0) {
     const warm = state.prefetch
+    // The shelf may have changed since the prefetch: the show must still be on it and enabled.
+    const warmShow = warm && store.shows.find((s) => s.id === warm.show.id && s.enabled)
     if (
       warm?.forceNewShow &&
+      warmShow &&
       warm.show.id !== store.runtime.nowPlaying?.showId &&
       Date.now() - warm.at < 50 * 60_000
     ) {
@@ -607,7 +618,7 @@ async function chooseAndPlay(
       if (slot) {
         return playEpisode(
           store,
-          slot.show,
+          warmShow,
           slot.episode,
           slot.bingeRemainingAfter,
           slot.prepared,
@@ -647,12 +658,18 @@ function usableResume(resume: ResumePoint | undefined, now = Date.now()): Resume
   return resume
 }
 
-/** Ask mpv where it is in the episode that's playing, before it's stopped. */
-async function captureResumePoint(): Promise<ResumePoint | undefined> {
+/** Where playback was when it stopped, in seconds (null: not known). */
+export type StopPosition = { position: number | null; duration: number | null }
+
+/**
+ * Where to pick up next time. Asks mpv for its position unless `known` says
+ * already (mpv reports it itself when you close the window).
+ */
+async function captureResumePoint(known?: StopPosition): Promise<ResumePoint | undefined> {
   const store = await readStore()
   const np = store.runtime.nowPlaying
   if (!store.runtime.running || !np || store.policy.mockLaunch) return undefined
-  const playback = await getPlaybackState().catch(() => null)
+  const playback = known ?? (await getPlaybackState().catch(() => null))
   const position = playback?.position
   const duration = playback?.duration
   if (position == null || position < RESUME_MIN_SEC) return undefined
@@ -799,14 +816,18 @@ export async function startTv(): Promise<AppStore> {
   return store
 }
 
-export async function stopTv(opts?: { notice?: string }): Promise<AppStore> {
+export async function stopTv(opts?: {
+  notice?: string
+  /** Playback position when mpv has already closed and can't be asked. */
+  stoppedAt?: StopPosition
+}): Promise<AppStore> {
   clearTimers()
   clearSleepTimer()
   orchState().prefetch = null
   // Bump first, so a stream that resolves while mpv is asked for its position can't launch.
   orchState().generation += 1
   void setStayAwake(false)
-  const resume = await captureResumePoint()
+  const resume = await captureResumePoint(opts?.stoppedAt)
   await stopPlayer()
   return updateStore((store) => {
     const wasRunning = store.runtime.running
@@ -821,6 +842,16 @@ export async function stopTv(opts?: { notice?: string }): Promise<AppStore> {
       store.runtime.lastError = undefined
     }
   })
+}
+
+/**
+ * The player window was closed by hand (q or the close button). That means
+ * stop, not "the episode is over", so TV mode stops and remembers the spot.
+ */
+export async function playerClosed(stoppedAt?: StopPosition): Promise<AppStore> {
+  const store = await readStore()
+  if (!store.runtime.running) return store
+  return stopTv({ notice: "Stopped because the player was closed", stoppedAt })
 }
 
 export async function advance(

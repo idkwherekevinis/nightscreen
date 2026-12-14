@@ -21,7 +21,7 @@ export async function GET() {
 export async function POST(request: Request) {
   const blocked = rejectCrossSite(request)
   if (blocked) return blocked
-  const body = (await request.json().catch(() => ({}))) as { imdbId?: unknown }
+  const body = ((await request.json().catch(() => null)) ?? {}) as { imdbId?: unknown }
   const imdbId = typeof body.imdbId === "string" ? body.imdbId.trim() : ""
   if (!imdbId) {
     return Response.json({ error: "imdbId is required" }, { status: 400 })

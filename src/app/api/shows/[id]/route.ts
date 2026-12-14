@@ -10,7 +10,7 @@ export async function PATCH(request: Request, { params }: Params) {
   const blocked = rejectCrossSite(request)
   if (blocked) return blocked
   const { id } = await params
-  const body = (await request.json().catch(() => ({}))) as {
+  const body = ((await request.json().catch(() => null)) ?? {}) as {
     enabled?: boolean
     weight?: number
   }

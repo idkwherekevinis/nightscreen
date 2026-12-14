@@ -25,9 +25,12 @@ vi.mock("child_process", () => ({
   execFile: (_cmd: string, _args: string[], cb: (err: Error | null, out: string) => void) =>
     cb(null, ""),
 }))
+const stayAwakeCalls: boolean[] = []
 vi.mock("@/lib/stremio", () => ({
   buildEpisodeDeepLink: (id: string, s: number, e: number) => `stremio:///${id}/${s}/${e}`,
-  setStayAwake: async () => undefined,
+  setStayAwake: async (on: boolean) => {
+    stayAwakeCalls.push(on)
+  },
 }))
 // Set metaGate to a promise to hold episode loading until the test resolves it.
 let metaGate: Promise<void> | null = null
@@ -101,6 +104,7 @@ beforeEach(() => {
   pending.length = 0
   launched.length = 0
   startOffsets.length = 0
+  stayAwakeCalls.length = 0
   playbackState = null
   memStore = structuredClone({
     ...DEFAULT_STORE,
@@ -123,6 +127,7 @@ beforeEach(() => {
 afterEach(async () => {
   await orch.stopTv()
   vi.useRealTimers()
+  vi.restoreAllMocks()
 })
 
 describe("Stop while a stream is still resolving", () => {
@@ -442,5 +447,70 @@ describe("Resume", () => {
     }
     await startPlaying()
     expect(memStore.runtime.nowPlaying?.showId).toBe("a")
+  })
+})
+
+describe("Giving up after many failed streams", () => {
+  it("turns TV mode off and lets the laptop sleep again", async () => {
+    memStore.policy.stayAwake = true
+    await orch.startTv()
+    for (let i = 0; i < 9; i++) {
+      await waitForPending(i + 1)
+      pending[i]!.release(false)
+      await flush()
+    }
+    await flush()
+
+    expect(memStore.runtime.running).toBe(false)
+    expect(memStore.runtime.lastError).toContain("gave up after 9 skips")
+    expect(stayAwakeCalls.at(-1)).toBe(false)
+    // Nothing keeps trying after giving up.
+    await vi.advanceTimersByTimeAsync(60 * 60_000)
+    expect(pending.length).toBe(9)
+  })
+})
+
+describe("A show prepared ahead of time", () => {
+  it("is not played once it has been turned off on the shelf", async () => {
+    vi.spyOn(Math, "random").mockReturnValue(0)
+    memStore.shows.push({ ...memStore.shows[0]!, id: "b", imdbId: "tt2", name: "Show B" })
+    await orch.startTv()
+    await waitForPending(1)
+    expect(pending[0]!.key).toBe("tt1:1:1")
+    pending[0]!.release(true)
+    await flush()
+    // Let the next-show prefetch run (it starts 8 s in) and pick Show B.
+    await vi.advanceTimersByTimeAsync(10_000)
+    for (let i = 0; i < 5; i++) await flush()
+
+    memStore.shows = memStore.shows.map((s) => (s.id === "b" ? { ...s, enabled: false } : s))
+    await orch.advance("skip-show")
+    await waitForPending(2)
+
+    expect(pending[1]!.key.startsWith("tt1:")).toBe(true)
+  })
+})
+
+describe("Closing the player window", () => {
+  it("stops TV mode and remembers the spot instead of playing the next episode", async () => {
+    await orch.startTv()
+    await waitForPending(1)
+    pending[0]!.release(true)
+    await flush()
+
+    await orch.playerClosed({ position: 600, duration: 1400 })
+    await flush()
+
+    expect(memStore.runtime.running).toBe(false)
+    expect(memStore.runtime.resume?.positionSec).toBe(595)
+    expect(memStore.runtime.notice).toContain("player was closed")
+    expect(pending.length).toBe(1)
+  })
+
+  it("does nothing when TV mode is already off", async () => {
+    await orch.playerClosed({ position: 600, duration: 1400 })
+    expect(memStore.runtime.running).toBe(false)
+    expect(memStore.runtime.notice).toBeUndefined()
+    expect(memStore.runtime.resume).toBeUndefined()
   })
 })

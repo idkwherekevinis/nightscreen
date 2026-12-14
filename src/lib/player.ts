@@ -28,6 +28,8 @@ const DIALOGUE_SUB_SCRIPT = path.join(
 )
 
 const MPV_WRAPPER = path.join(process.cwd(), "scripts", "mpv-play.sh")
+/** Makes closing the player stop TV mode instead of starting the next episode. */
+const CLOSE_SCRIPT = path.join(process.cwd(), "scripts", "mpv-nightscreen-close.lua")
 
 const execFile = promisify(execFileCb)
 
@@ -241,11 +243,15 @@ function launchMpv(
   if (fs.existsSync(DIALOGUE_SUB_SCRIPT)) {
     mpvArgs.push(`--script=${DIALOGUE_SUB_SCRIPT}`)
   }
+  const useWrapper = !!opts?.notifyOnExit && fs.existsSync(MPV_WRAPPER)
+  if (useWrapper && fs.existsSync(CLOSE_SCRIPT)) {
+    mpvArgs.push(`--script=${CLOSE_SCRIPT}`)
+  }
   // "--" ends mpv's options, so a stream URL can never be read as an option
   // such as --script=... (which would run arbitrary code).
   mpvArgs.push("--", playUrl)
 
-  if (opts?.notifyOnExit && fs.existsSync(MPV_WRAPPER)) {
+  if (useWrapper) {
     // The wrapper reads this token to report the end of an episode when a PIN is set.
     if (accessPin()) internalToken()
     runUser("bash", [MPV_WRAPPER, ...mpvArgs])

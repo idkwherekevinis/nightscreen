@@ -14,7 +14,7 @@ type Body = { action?: unknown; value?: unknown }
 export async function POST(request: Request) {
   const blocked = rejectCrossSite(request)
   if (blocked) return blocked
-  const body = (await request.json().catch(() => ({}))) as Body
+  const body = ((await request.json().catch(() => null)) ?? {}) as Body
   const value = typeof body.value === "number" && Number.isFinite(body.value) ? body.value : 0
 
   try {
