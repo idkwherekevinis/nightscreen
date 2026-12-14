@@ -1,0 +1,51 @@
+import { rejectCrossSite } from "@/lib/request-guard"
+import { exportShelf, mergeShelf, parseShelf } from "@/lib/shelf-file"
+import { readStore, updateStore } from "@/lib/store"
+
+export const runtime = "nodejs"
+export const dynamic = "force-dynamic"
+
+/** Download the shelf as a file others can import. */
+export async function GET() {
+  const store = await readStore()
+  const date = new Date().toISOString().slice(0, 10)
+  return new Response(JSON.stringify(exportShelf(store), null, 2), {
+    headers: {
+      "Content-Type": "application/json; charset=utf-8",
+      "Content-Disposition": `attachment; filename="nightscreen-shelf-${date}.json"`,
+    },
+  })
+}
+
+/** Import a shelf: { shelf, mode: "merge" | "replace" }. */
+export async function POST(request: Request) {
+  const blocked = rejectCrossSite(request)
+  if (blocked) return blocked
+  const body = (await request.json().catch(() => null)) as {
+    shelf?: unknown
+    mode?: unknown
+  } | null
+  const parsed = parseShelf(body?.shelf)
+  if (!parsed) {
+    return Response.json({ error: "That file isn't a Nightscreen shelf" }, { status: 400 })
+  }
+  if (parsed.shows.length === 0) {
+    return Response.json({ error: "No usable shows in that file" }, { status: 400 })
+  }
+  const mode = body?.mode === "replace" ? "replace" : "merge"
+  let added = 0
+  const store = await updateStore((s) => {
+    if (mode === "replace") {
+      s.shows = parsed.shows
+      added = parsed.shows.length
+      // Progress for shows that are gone no longer means anything.
+      const ids = new Set(parsed.shows.map((show) => show.id))
+      s.progress = Object.fromEntries(Object.entries(s.progress).filter(([id]) => ids.has(id)))
+    } else {
+      const merged = mergeShelf(s.shows, parsed.shows)
+      s.shows = merged.shows
+      added = merged.added
+    }
+  })
+  return Response.json({ shows: store.shows, added, skipped: parsed.skipped, mode })
+}

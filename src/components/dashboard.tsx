@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useTransition } from "react"
 import Image from "next/image"
+import Link from "next/link"
 import {
   LoaderCircle,
   Radio,
@@ -11,6 +12,8 @@ import {
   Trash2,
   Shuffle,
   RotateCcw,
+  Smartphone,
+  Star,
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -18,6 +21,12 @@ import { Label } from "@/components/ui/label"
 import { Switch } from "@/components/ui/switch"
 import { Badge } from "@/components/ui/badge"
 import { Separator } from "@/components/ui/separator"
+import { StreamSources } from "@/components/stream-sources"
+import { ShelfTransfer } from "@/components/shelf-transfer"
+import { SleepTimer } from "@/components/sleep-timer"
+import { SystemCheck } from "@/components/system-check"
+import { ToggleRow } from "@/components/toggle-row"
+import { goToUnlockIfLocked } from "@/lib/locked"
 import type {
   AllowlistedShow,
   AppStore,
@@ -45,11 +54,18 @@ type TopAnimeHit = {
 
 async function fetchStatus(): Promise<AppStore> {
   const res = await fetch("/api/status", { cache: "no-store" })
+  if (goToUnlockIfLocked(res)) throw new Error("Enter the PIN")
   if (!res.ok) throw new Error("Failed to load status")
   return res.json()
 }
 
-export function Dashboard({ initial }: { initial: AppStore }) {
+export function Dashboard({
+  initial,
+  remoteUrls = [],
+}: {
+  initial: AppStore
+  remoteUrls?: string[]
+}) {
   const [store, setStore] = useState(initial)
   const [query, setQuery] = useState("")
   const [results, setResults] = useState<SearchHit[]>([])
@@ -60,13 +76,18 @@ export function Dashboard({ initial }: { initial: AppStore }) {
   const [topError, setTopError] = useState<string | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
   const [pending, startTransition] = useTransition()
+  const searchActive = query.trim().length >= 2
   // null until mount — avoids SSR/client Date.now() hydration mismatch on "Next in"
   const [now, setNow] = useState<number | null>(null)
 
   useEffect(() => {
-    setNow(Date.now())
-    const id = setInterval(() => setNow(Date.now()), 1000)
-    return () => clearInterval(id)
+    const tick = () => setNow(Date.now())
+    const first = setTimeout(tick, 0)
+    const id = setInterval(tick, 1000)
+    return () => {
+      clearTimeout(first)
+      clearInterval(id)
+    }
   }, [])
 
   useEffect(() => {
@@ -79,8 +100,8 @@ export function Dashboard({ initial }: { initial: AppStore }) {
   }, [])
 
   useEffect(() => {
+    // topLoading starts true, so there's nothing to set before the fetch.
     let cancelled = false
-    setTopLoading(true)
     void fetch("/api/top-anime?limit=40")
       .then(async (res) => {
         const data = await res.json()
@@ -105,11 +126,8 @@ export function Dashboard({ initial }: { initial: AppStore }) {
   }, [])
 
   useEffect(() => {
-    if (query.trim().length < 2) {
-      setResults([])
-      setSearchError(null)
-      return
-    }
+    // Short queries just hide the results (see searchActive below).
+    if (query.trim().length < 2) return
     const handle = setTimeout(() => {
       setSearching(true)
       void fetch(`/api/search?q=${encodeURIComponent(query.trim())}`)
@@ -283,8 +301,8 @@ export function Dashboard({ initial }: { initial: AppStore }) {
                   Nothing queued yet
                 </h2>
                 <p className="max-w-sm text-[var(--ns-muted)]">
-                  Add anime to your shelf, then hit Start. Nightscreen opens
-                  Stremio to a random pick and advances on its own.
+                  Add anime to your shelf, then hit Start. Nightscreen plays a
+                  pick fullscreen in mpv and moves on by itself.
                 </p>
               </div>
             )}
@@ -345,6 +363,31 @@ export function Dashboard({ initial }: { initial: AppStore }) {
                 {actionError || store.runtime.lastError}
               </p>
             )}
+            {!actionError && !store.runtime.lastError && store.runtime.notice && (
+              <p className="mt-4 text-sm text-[var(--ns-muted)]">{store.runtime.notice}</p>
+            )}
+
+            <div className="mt-6">
+              <SleepTimer
+                sleep={store.runtime.sleep}
+                running={onAir}
+                onStore={setStore}
+                onError={setActionError}
+              />
+            </div>
+
+            <div className="mt-6 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-[var(--ns-muted)]">
+              <Smartphone className="size-4" />
+              <Link href="/remote" className="text-[var(--ns-ink)] underline-offset-4 hover:underline">
+                Phone remote
+              </Link>
+              {remoteUrls.length > 0 && (
+                <span>
+                  On your phone, open{" "}
+                  <span className="font-mono text-[var(--ns-ink)]">{remoteUrls[0]}</span>
+                </span>
+              )}
+            </div>
           </div>
 
           <div className="ns-panel space-y-5 p-5 md:p-6">
@@ -360,6 +403,8 @@ export function Dashboard({ initial }: { initial: AppStore }) {
               </span>
             </div>
 
+            <ShelfTransfer onShows={(shows) => setStore((prev) => ({ ...prev, shows }))} />
+
             <div className="space-y-2">
               <Label htmlFor="search">Search Cinemeta / IMDb</Label>
               <Input
@@ -372,10 +417,10 @@ export function Dashboard({ initial }: { initial: AppStore }) {
               {searching && (
                 <p className="text-xs text-[var(--ns-muted)]">Searching…</p>
               )}
-              {searchError && (
+              {searchActive && searchError && (
                 <p className="text-xs text-[var(--ns-warn)]">{searchError}</p>
               )}
-              {results.length > 0 && (
+              {searchActive && results.length > 0 && (
                 <ul className="ns-results max-h-56 overflow-auto">
                   {results.map((hit) => {
                     const imdbId = hit.imdb_id || hit.id
@@ -496,6 +541,30 @@ export function Dashboard({ initial }: { initial: AppStore }) {
                       </p>
                     </div>
                     <div className="flex items-center gap-3">
+                      <Button
+                        size="icon"
+                        variant="ghost"
+                        aria-pressed={show.weight > 1}
+                        aria-label={
+                          show.weight > 1
+                            ? `${show.name} is a favorite; plays more often`
+                            : `Play ${show.name} more often`
+                        }
+                        title={show.weight > 1 ? "Favorite: plays about 3× as often" : "Play more often"}
+                        onClick={() => {
+                          void patchShow(show.id, { weight: show.weight > 1 ? 1 : 3 }).catch(
+                            (err: Error) => setActionError(err.message),
+                          )
+                        }}
+                      >
+                        <Star
+                          className={
+                            show.weight > 1
+                              ? "fill-[var(--ns-amber)] text-[var(--ns-amber)]"
+                              : "text-[var(--ns-muted)]"
+                          }
+                        />
+                      </Button>
                       <Switch
                         checked={show.enabled}
                         onCheckedChange={(enabled) => {
@@ -526,6 +595,8 @@ export function Dashboard({ initial }: { initial: AppStore }) {
         </section>
 
         <aside className="space-y-6">
+          <SystemCheck />
+
           <div className="ns-panel space-y-5 p-5 md:p-6">
             <div>
               <h3 className="font-display text-2xl text-[var(--ns-ink)]">Behavior</h3>
@@ -583,6 +654,54 @@ export function Dashboard({ initial }: { initial: AppStore }) {
               </select>
             </div>
 
+            <div className="space-y-2">
+              <Label htmlFor="audio">Audio</Label>
+              <select
+                id="audio"
+                className="ns-select"
+                value={store.policy.audioPreference}
+                onChange={(e) => {
+                  void savePolicy({
+                    audioPreference: e.target.value as PlaybackPolicy["audioPreference"],
+                  }).catch((err: Error) => setActionError(err.message))
+                }}
+              >
+                <option value="original">Japanese, with subtitles</option>
+                <option value="dub">English dub when there is one</option>
+              </select>
+            </div>
+
+            <ToggleRow
+              id="subtitles"
+              label="Show subtitles"
+              checked={store.policy.subtitles}
+              onChange={(subtitles) => {
+                void savePolicy({ subtitles }).catch((err: Error) =>
+                  setActionError(err.message),
+                )
+              }}
+            />
+
+            <div className="space-y-2">
+              <Label htmlFor="sub-langs">Subtitle languages, in order</Label>
+              <Input
+                id="sub-langs"
+                key={store.policy.subtitleLanguages}
+                defaultValue={store.policy.subtitleLanguages}
+                placeholder="eng,en"
+                onBlur={(e) => {
+                  const subtitleLanguages = e.target.value
+                  if (subtitleLanguages === store.policy.subtitleLanguages) return
+                  void savePolicy({ subtitleLanguages }).catch((err: Error) =>
+                    setActionError(err.message),
+                  )
+                }}
+              />
+              <p className="text-xs text-[var(--ns-muted)]">
+                Language codes such as eng, spa, por, fre or ger. Applies from the next episode.
+              </p>
+            </div>
+
             <ToggleRow
               id="skip-specials"
               label="Skip specials (season 0)"
@@ -619,6 +738,8 @@ export function Dashboard({ initial }: { initial: AppStore }) {
               }}
             />
           </div>
+
+          <StreamSources />
 
           <div className="ns-panel space-y-4 p-5 md:p-6">
             <h3 className="font-display text-2xl text-[var(--ns-ink)]">Recent</h3>
@@ -670,38 +791,6 @@ function PolicyField(props: {
         onChange={(e) => props.onChange(e.target.value)}
       />
     </div>
-  )
-}
-
-function ToggleRow(props: {
-  id: string
-  label: string
-  checked: boolean
-  onChange: (value: boolean) => void
-}) {
-  return (
-    <button
-      type="button"
-      id={props.id}
-      role="switch"
-      aria-checked={props.checked}
-      className="flex w-full items-center justify-between gap-4 rounded-md py-1.5 text-left transition-colors hover:bg-white/5"
-      onClick={() => props.onChange(!props.checked)}
-    >
-      <span className="text-sm font-medium text-[var(--ns-ink)]">{props.label}</span>
-      <span
-        aria-hidden
-        className={`relative inline-flex h-[18px] w-8 shrink-0 items-center rounded-full transition-colors ${
-          props.checked ? "bg-[var(--ns-mint)]" : "bg-white/20"
-        }`}
-      >
-        <span
-          className={`block size-3.5 rounded-full bg-[#062016] transition-transform ${
-            props.checked ? "translate-x-[16px]" : "translate-x-[2px]"
-          }`}
-        />
-      </span>
-    </button>
   )
 }
 

@@ -4,8 +4,17 @@ import { execFile as execFileCb } from "child_process"
 import fs from "fs"
 import os from "os"
 import path from "path"
+import { accessPin, internalToken } from "@/lib/access"
 import { logEvent } from "@/lib/log"
+import { mpvSocketPath } from "@/lib/mpv-ipc"
 import {
+  DEFAULT_PREFS,
+  currentPrefs,
+  mpvLanguageArgs,
+  type PlaybackPrefs,
+} from "@/lib/playback-prefs"
+import {
+  STREAM_SERVER,
   fetchSeriesStreams,
   resolveFirstPlayable,
   streamLabel,
@@ -19,6 +28,8 @@ const DIALOGUE_SUB_SCRIPT = path.join(
 )
 
 const MPV_WRAPPER = path.join(process.cwd(), "scripts", "mpv-play.sh")
+/** Makes closing the player stop TV mode instead of starting the next episode. */
+const CLOSE_SCRIPT = path.join(process.cwd(), "scripts", "mpv-nightscreen-close.lua")
 
 const execFile = promisify(execFileCb)
 
@@ -26,9 +37,16 @@ export type PlayResult = {
   ok: boolean
   mock: boolean
   detail: string
+  /** True when the play was dropped because a newer action (Stop, Next) superseded it. */
+  cancelled?: boolean
   playUrl?: string
   streamTitle?: string
 }
+
+/** Checked right before mpv starts; return false to drop a launch that is no longer wanted. */
+export type LaunchGuard = () => boolean | Promise<boolean>
+
+const CANCELLED_DETAIL = "Cancelled — a newer action replaced this episode"
 
 export type PreparedStream = {
   key: string
@@ -78,8 +96,13 @@ async function commandExists(bin: string): Promise<boolean> {
   }
 }
 
+/** Port the mpv wrapper calls back on when an episode ends. */
+function appPort(): string {
+  return process.env.NIGHTSCREEN_PORT || process.env.PORT || "3847"
+}
+
 function runUser(command: string, args: string[]): void {
-  const env = sessionEnv()
+  const env: NodeJS.ProcessEnv = { ...sessionEnv(), NIGHTSCREEN_PORT: appPort() }
   let useSystemd = false
   try {
     fs.accessSync(`${env.XDG_RUNTIME_DIR}/systemd/private`)
@@ -102,6 +125,8 @@ function runUser(command: string, args: string[]): void {
         ...(env.DBUS_SESSION_BUS_ADDRESS
           ? [`--setenv=DBUS_SESSION_BUS_ADDRESS=${env.DBUS_SESSION_BUS_ADDRESS}`]
           : []),
+        // systemd-run starts a clean environment, so pass the callback port explicitly.
+        `--setenv=NIGHTSCREEN_PORT=${env.NIGHTSCREEN_PORT}`,
         command,
         ...args,
       ],
@@ -117,7 +142,7 @@ function runUser(command: string, args: string[]): void {
 
 async function ensureStreamingServer(): Promise<void> {
   try {
-    const res = await fetch("http://127.0.0.1:11470/stats.json", {
+    const res = await fetch(`${STREAM_SERVER}/stats.json`, {
       cache: "no-store",
       signal: AbortSignal.timeout(1500),
     })
@@ -137,7 +162,7 @@ async function ensureStreamingServer(): Promise<void> {
   for (let i = 0; i < 20; i++) {
     await new Promise((r) => setTimeout(r, 500))
     try {
-      const res = await fetch("http://127.0.0.1:11470/stats.json", {
+      const res = await fetch(`${STREAM_SERVER}/stats.json`, {
         cache: "no-store",
         signal: AbortSignal.timeout(1000),
       })
@@ -146,7 +171,17 @@ async function ensureStreamingServer(): Promise<void> {
       // retry
     }
   }
-  throw new Error("Timed out waiting for Stremio streaming server on :11470")
+  throw new Error(`Timed out waiting for the Stremio streaming server at ${STREAM_SERVER}`)
+}
+
+/** True while an mpv started by Nightscreen (or anyone) is still open. */
+export async function isPlayerRunning(): Promise<boolean> {
+  try {
+    await execFile("pgrep", ["-x", "mpv"])
+    return true
+  } catch {
+    return false
+  }
 }
 
 async function stopPreviousPlayer(): Promise<void> {
@@ -187,37 +222,66 @@ export async function prepareTopStream(
   }
 }
 
-function launchMpv(playUrl: string, label: string, opts?: { notifyOnExit?: boolean }): void {
+function launchMpv(
+  playUrl: string,
+  label: string,
+  opts?: { notifyOnExit?: boolean; prefs?: PlaybackPrefs; startAtSec?: number },
+): void {
   const mpvArgs = [
     "--fullscreen",
     "--force-window=yes",
     "--keep-open=no",
     "--idle=no",
-    "--sid=auto",
-    "--sub-visibility=yes",
-    "--sub-auto=fuzzy",
-    "--alang=jpn,ja,japanese,eng,en,enm,english",
-    "--slang=eng,en,enm,enUS,en-US,english",
-    "--subs-with-matching-audio=yes",
-    "--sub-forced-events-only=no",
+    ...mpvLanguageArgs(opts?.prefs ?? DEFAULT_PREFS),
+    ...(opts?.startAtSec && opts.startAtSec > 0
+      ? [`--start=${Math.floor(opts.startAtSec)}`]
+      : []),
     `--title=Nightscreen — ${label.slice(0, 80)}`,
+    // Lets the panel and phone remote pause, seek and change volume.
+    `--input-ipc-server=${mpvSocketPath()}`,
   ]
   if (fs.existsSync(DIALOGUE_SUB_SCRIPT)) {
     mpvArgs.push(`--script=${DIALOGUE_SUB_SCRIPT}`)
   }
-  mpvArgs.push(playUrl)
+  const useWrapper = !!opts?.notifyOnExit && fs.existsSync(MPV_WRAPPER)
+  if (useWrapper && fs.existsSync(CLOSE_SCRIPT)) {
+    mpvArgs.push(`--script=${CLOSE_SCRIPT}`)
+  }
+  // "--" ends mpv's options, so a stream URL can never be read as an option
+  // such as --script=... (which would run arbitrary code).
+  mpvArgs.push("--", playUrl)
 
-  if (opts?.notifyOnExit && fs.existsSync(MPV_WRAPPER)) {
+  if (useWrapper) {
+    // The wrapper reads this token to report the end of an episode when a PIN is set.
+    if (accessPin()) internalToken()
     runUser("bash", [MPV_WRAPPER, ...mpvArgs])
   } else {
     runUser("mpv", mpvArgs)
   }
 }
 
+export function isSafePlayUrl(url: string): boolean {
+  try {
+    const parsed = new URL(url)
+    return parsed.protocol === "http:" || parsed.protocol === "https:"
+  } catch {
+    return false
+  }
+}
+
 export async function launchPreparedStream(
   prepared: PreparedStream,
-  opts?: { notifyOnExit?: boolean },
+  opts?: { notifyOnExit?: boolean; shouldLaunch?: LaunchGuard; startAtSec?: number },
 ): Promise<PlayResult> {
+  if (!isSafePlayUrl(prepared.playUrl)) {
+    logEvent("play", "unsafe url rejected", { label: prepared.label })
+    return {
+      ok: false,
+      mock: false,
+      detail: "Stream URL isn't http(s), so it wasn't opened",
+      streamTitle: prepared.label,
+    }
+  }
   if (!(await commandExists("mpv"))) {
     logEvent("play", "mpv missing", { label: prepared.label })
     return {
@@ -227,10 +291,21 @@ export async function launchPreparedStream(
       streamTitle: prepared.label,
     }
   }
+  // Resolving a stream can take a while; Stop or Next may have happened meanwhile.
+  if (opts?.shouldLaunch && !(await opts.shouldLaunch())) {
+    return { ok: false, mock: false, cancelled: true, detail: CANCELLED_DETAIL }
+  }
   await stopPreviousPlayer()
   // Brief pause so pkill settles before the next mpv starts.
   await new Promise((r) => setTimeout(r, 150))
-  launchMpv(prepared.playUrl, prepared.label, { notifyOnExit: opts?.notifyOnExit ?? true })
+  if (opts?.shouldLaunch && !(await opts.shouldLaunch())) {
+    return { ok: false, mock: false, cancelled: true, detail: CANCELLED_DETAIL }
+  }
+  launchMpv(prepared.playUrl, prepared.label, {
+    notifyOnExit: opts?.notifyOnExit ?? true,
+    prefs: await currentPrefs(),
+    startAtSec: opts?.startAtSec,
+  })
   return {
     ok: true,
     mock: false,
@@ -249,12 +324,18 @@ export async function playTopStream(
     prepared?: PreparedStream | null
     notifyOnExit?: boolean
     kind?: MediaKind
+    shouldLaunch?: LaunchGuard
+    /** Start this many seconds in (resume). */
+    startAtSec?: number
   },
 ): Promise<PlayResult> {
   const mock = opts?.mock ?? process.env.NIGHTSCREEN_MOCK === "1"
   const key = streamKey(imdbId, season, episode)
 
   if (mock) {
+    if (opts?.shouldLaunch && !(await opts.shouldLaunch())) {
+      return { ok: false, mock: true, cancelled: true, detail: CANCELLED_DETAIL }
+    }
     return {
       ok: true,
       mock: true,
@@ -281,5 +362,9 @@ export async function playTopStream(
     }
   }
 
-  return launchPreparedStream(prepared, { notifyOnExit: opts?.notifyOnExit })
+  return launchPreparedStream(prepared, {
+    notifyOnExit: opts?.notifyOnExit,
+    shouldLaunch: opts?.shouldLaunch,
+    startAtSec: opts?.startAtSec,
+  })
 }

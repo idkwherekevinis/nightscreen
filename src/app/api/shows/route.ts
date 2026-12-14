@@ -6,6 +6,7 @@ import {
   parseRuntimeMinutes,
 } from "@/lib/cinemeta"
 import { logEvent } from "@/lib/log"
+import { rejectCrossSite } from "@/lib/request-guard"
 import { readStore, updateStore } from "@/lib/store"
 import type { AllowlistedShow, MediaKind } from "@/lib/types"
 
@@ -18,10 +19,16 @@ export async function GET() {
 }
 
 export async function POST(request: Request) {
-  const body = (await request.json()) as { imdbId?: string }
-  const imdbId = body.imdbId?.trim()
+  const blocked = rejectCrossSite(request)
+  if (blocked) return blocked
+  const body = ((await request.json().catch(() => null)) ?? {}) as { imdbId?: unknown }
+  const imdbId = typeof body.imdbId === "string" ? body.imdbId.trim() : ""
   if (!imdbId) {
     return Response.json({ error: "imdbId is required" }, { status: 400 })
+  }
+  // Usually an IMDb id (tt1234567); allow other catalog ids but only safe characters.
+  if (!/^[a-z0-9][a-z0-9:_-]{2,39}$/i.test(imdbId)) {
+    return Response.json({ error: "That id doesn't look like a catalog id (e.g. tt1234567)" }, { status: 400 })
   }
 
   try {

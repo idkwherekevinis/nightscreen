@@ -39,6 +39,12 @@ export type PlaybackPolicy = {
   autoConfirmStream: boolean
   /** Log launches instead of opening Stremio (useful in cloud / headless). */
   mockLaunch: boolean
+  /** "original" prefers the Japanese track with subtitles; "dub" prefers English audio. */
+  audioPreference: "original" | "dub"
+  /** Show subtitles at all. */
+  subtitles: boolean
+  /** Subtitle languages in order, as mpv language codes (comma-separated). */
+  subtitleLanguages: string
 }
 
 export type NowPlaying = {
@@ -53,6 +59,8 @@ export type NowPlaying = {
   startedAt: string
   advanceAt: string
   poster?: string
+  /** Seconds into the episode where playback started, when resuming. */
+  resumedFromSec?: number
 }
 
 export type LaunchLogEntry = {
@@ -71,11 +79,49 @@ export type TvRuntime = {
   nowPlaying: NowPlaying | null
   bingeRemaining: number
   lastError?: string
+  /** A neutral note for the panel, such as why TV mode stopped. */
+  notice?: string
+  /** Sleep timer: stop at a time, or when the current episode ends. */
+  sleep?: SleepTimer
+  /** Where playback was stopped, so the next Start can pick up there. */
+  resume?: ResumePoint
   recentLaunches: LaunchLogEntry[]
+}
+
+export type ResumePoint = {
+  showId: string
+  episodeId: string
+  season: number
+  episode: number
+  episodeName: string
+  /** Seconds into the episode. */
+  positionSec: number
+  savedAt: string
+}
+
+export type SleepTimer = {
+  /** ISO time to stop at. */
+  at?: string
+  /** Stop when the episode that is playing finishes. */
+  afterEpisode?: boolean
+}
+
+/** A Stremio addon that answers /stream requests. */
+export type StreamSource = {
+  /** Addon base URL, without /manifest.json. */
+  url: string
+  /** Name from the addon's manifest, when known. */
+  name?: string
+  enabled: boolean
 }
 
 export type AppStore = {
   shows: AllowlistedShow[]
+  /**
+   * Stream addons chosen in the panel. Missing means "use the built-in list",
+   * so existing installs keep working exactly as before.
+   */
+  sources?: StreamSource[]
   policy: PlaybackPolicy
   runtime: TvRuntime
   /** Last episode id played per show, for continue mode. */
@@ -90,6 +136,9 @@ export const DEFAULT_POLICY: PlaybackPolicy = {
   stayAwake: true,
   autoConfirmStream: true,
   mockLaunch: false,
+  audioPreference: "original",
+  subtitles: true,
+  subtitleLanguages: "eng,en,enm,enUS,en-US,english",
 }
 
 export const DEFAULT_STORE: AppStore = {
