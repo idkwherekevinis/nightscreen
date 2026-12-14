@@ -136,6 +136,20 @@ Project
    phone remote opens the LAN and shows a QR code with a one-time pairing
    token. *M*
 
+## Known gaps (found in review, not fixed yet)
+
+- A channel switch that lands while Next is still choosing lets one episode
+  from the old channel play.
+- A prefetched or announced pick isn't re-checked against settings changed
+  after it was picked (filler, local only, a channel's specials setting).
+- Shows that map to one AniDB entry with no season info look up S5E3 as
+  episode 3, so filler flags and skip times can be wrong there.
+- A broad folder source is walked again every 10 minutes; the walk caps files
+  and depth but not the number of folders.
+- Small UI rough edges: a failed sources save leaves the unsaved list showing,
+  a folder can say "scanning" after the checks stop, and the channel list stays
+  open and empty after deleting the last channel.
+
 ## Later
 
 - Time-slot schedules and a TV guide, like Tunarr. *L*
