@@ -26,9 +26,16 @@ export type PlayResult = {
   ok: boolean
   mock: boolean
   detail: string
+  /** True when the play was dropped because a newer action (Stop, Next) superseded it. */
+  cancelled?: boolean
   playUrl?: string
   streamTitle?: string
 }
+
+/** Checked right before mpv starts; return false to drop a launch that is no longer wanted. */
+export type LaunchGuard = () => boolean | Promise<boolean>
+
+const CANCELLED_DETAIL = "Cancelled — a newer action replaced this episode"
 
 export type PreparedStream = {
   key: string
@@ -216,7 +223,7 @@ function launchMpv(playUrl: string, label: string, opts?: { notifyOnExit?: boole
 
 export async function launchPreparedStream(
   prepared: PreparedStream,
-  opts?: { notifyOnExit?: boolean },
+  opts?: { notifyOnExit?: boolean; shouldLaunch?: LaunchGuard },
 ): Promise<PlayResult> {
   if (!(await commandExists("mpv"))) {
     logEvent("play", "mpv missing", { label: prepared.label })
@@ -227,9 +234,16 @@ export async function launchPreparedStream(
       streamTitle: prepared.label,
     }
   }
+  // Resolving a stream can take a while; Stop or Next may have happened meanwhile.
+  if (opts?.shouldLaunch && !(await opts.shouldLaunch())) {
+    return { ok: false, mock: false, cancelled: true, detail: CANCELLED_DETAIL }
+  }
   await stopPreviousPlayer()
   // Brief pause so pkill settles before the next mpv starts.
   await new Promise((r) => setTimeout(r, 150))
+  if (opts?.shouldLaunch && !(await opts.shouldLaunch())) {
+    return { ok: false, mock: false, cancelled: true, detail: CANCELLED_DETAIL }
+  }
   launchMpv(prepared.playUrl, prepared.label, { notifyOnExit: opts?.notifyOnExit ?? true })
   return {
     ok: true,
@@ -249,12 +263,16 @@ export async function playTopStream(
     prepared?: PreparedStream | null
     notifyOnExit?: boolean
     kind?: MediaKind
+    shouldLaunch?: LaunchGuard
   },
 ): Promise<PlayResult> {
   const mock = opts?.mock ?? process.env.NIGHTSCREEN_MOCK === "1"
   const key = streamKey(imdbId, season, episode)
 
   if (mock) {
+    if (opts?.shouldLaunch && !(await opts.shouldLaunch())) {
+      return { ok: false, mock: true, cancelled: true, detail: CANCELLED_DETAIL }
+    }
     return {
       ok: true,
       mock: true,
@@ -281,5 +299,8 @@ export async function playTopStream(
     }
   }
 
-  return launchPreparedStream(prepared, { notifyOnExit: opts?.notifyOnExit })
+  return launchPreparedStream(prepared, {
+    notifyOnExit: opts?.notifyOnExit,
+    shouldLaunch: opts?.shouldLaunch,
+  })
 }

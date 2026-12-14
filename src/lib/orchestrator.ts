@@ -275,7 +275,20 @@ function takePrefetchFor(
   return slot
 }
 
-function scheduleSkipAfterFailure(detail: string) {
+/**
+ * True while `gen` is still the latest play request. Start, Stop, Next, New show
+ * and Replay each bump the generation, so a stream that was still resolving when
+ * one of them happened must not start mpv or schedule anything afterwards.
+ */
+function isCurrentGeneration(gen: number): boolean {
+  return orchState().generation === gen
+}
+
+function scheduleSkipAfterFailure(detail: string, gen: number) {
+  if (!isCurrentGeneration(gen)) {
+    logEvent("play", "skip dropped (superseded)", { detail })
+    return
+  }
   logEvent("play", "skip", { detail })
   const state = orchState()
   state.failStreak += 1
@@ -292,7 +305,9 @@ function scheduleSkipAfterFailure(detail: string) {
   // Prefer hopping show after a dead special / empty catalog hit.
   const reason = episodeLooksLikeSpecial(detail) || state.failStreak >= 2 ? "skip-show" : "next"
   setTimeout(() => {
-    void advance(reason).catch(() => undefined)
+    // Stop or a manual Next may have landed during the delay.
+    if (!isCurrentGeneration(gen)) return
+    void advance(reason, { requireRunning: true }).catch(() => undefined)
   }, 400)
 }
 
@@ -306,6 +321,7 @@ function playInBackground(
   deepLink: string,
   mock: boolean,
   prepared: PreparedStream | null,
+  gen: number,
 ) {
   void (async () => {
     const episodeLabel = `S${episode.season}E${episode.episode} · ${episode.name}`
@@ -324,7 +340,7 @@ function playInBackground(
             detail: "Skipped season 0 special",
           })
         })
-        scheduleSkipAfterFailure(`Skipped ${show.name} ${episodeLabel}`)
+        scheduleSkipAfterFailure(`Skipped ${show.name} ${episodeLabel}`, gen)
         return
       }
 
@@ -333,7 +349,12 @@ function playInBackground(
         prepared,
         notifyOnExit: true,
         kind: show.kind ?? "series",
+        shouldLaunch: () => isCurrentGeneration(gen),
       })
+      if (launch.cancelled) {
+        logEvent("play", "launch cancelled", { show: show.name, episodeLabel })
+        return
+      }
       await updateStore((store) => {
         pushLaunch(store.runtime, {
           at: new Date().toISOString(),
@@ -353,11 +374,12 @@ function playInBackground(
       if (launch.ok) {
         orchState().failStreak = 0
       } else {
-        scheduleSkipAfterFailure(launch.detail || "No playable stream")
+        scheduleSkipAfterFailure(launch.detail || "No playable stream", gen)
       }
     } catch (err) {
       const message = err instanceof Error ? err.message : "Failed to start stream"
       logEvent("play", "failed", { show: show.name, episodeLabel, error: message })
+      if (!isCurrentGeneration(gen)) return
       await updateStore((store) => {
         store.runtime.lastError = message
         pushLaunch(store.runtime, {
@@ -370,7 +392,7 @@ function playInBackground(
           detail: message,
         })
       })
-      scheduleSkipAfterFailure(message)
+      scheduleSkipAfterFailure(message, gen)
     }
   })()
 }
@@ -431,7 +453,14 @@ async function playEpisode(
     scheduleShowPrefetch(store, show.id)
   }
 
-  playInBackground(show, episode, deepLink, store.policy.mockLaunch, prepared)
+  playInBackground(
+    show,
+    episode,
+    deepLink,
+    store.policy.mockLaunch,
+    prepared,
+    orchState().generation,
+  )
   return store
 }
 
@@ -539,17 +568,26 @@ export async function stopTv(): Promise<AppStore> {
   }
   return updateStore((store) => {
     store.runtime.running = false
+    // A stream that was still resolving is now dropped, so don't leave the
+    // panel saying it is starting.
+    if (store.runtime.lastError?.startsWith("Starting stream")) {
+      store.runtime.lastError = undefined
+    }
   })
 }
 
 export async function advance(
   reason: "auto" | "next" | "skip-show" | "ended" = "next",
+  opts?: { requireRunning?: boolean },
 ): Promise<AppStore> {
-  clearTimers()
   let store = await readStore()
-  if (!store.runtime.running && (reason === "auto" || reason === "ended")) {
+  // Automatic advances (timer, mpv exit, skip after a failure) must never turn
+  // TV mode back on after Stop. Only a manual Next / New show may do that.
+  const automatic = reason === "auto" || reason === "ended" || !!opts?.requireRunning
+  if (!store.runtime.running && automatic) {
     return store
   }
+  clearTimers()
   if (!store.runtime.running) {
     store.runtime.running = true
     store.runtime.startedAt = store.runtime.startedAt ?? new Date().toISOString()
@@ -580,6 +618,8 @@ export async function replayCurrent(): Promise<AppStore> {
   if (!show) {
     throw new Error("Show no longer on shelf.")
   }
+  const state = orchState()
+  state.generation += 1
   playInBackground(
     show,
     {
@@ -591,6 +631,7 @@ export async function replayCurrent(): Promise<AppStore> {
     np.deepLink,
     store.policy.mockLaunch,
     null,
+    state.generation,
   )
   return updateStore((s) => {
     s.runtime.lastError = "Starting stream…"
