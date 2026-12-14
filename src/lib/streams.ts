@@ -12,6 +12,9 @@ export type AddonStream = {
   }
 }
 
+import { logEvent } from "@/lib/log"
+import type { MediaKind } from "@/lib/types"
+
 const SERVER =
   process.env.NIGHTSCREEN_STREAM_SERVER?.replace(/\/$/, "") ||
   "http://127.0.0.1:11470"
@@ -51,23 +54,60 @@ function streamDedupeKey(stream: AddonStream): string {
 
 async function fetchFromAddon(
   base: string,
+  kind: MediaKind,
   imdbId: string,
   season: number,
   episode: number,
 ): Promise<AddonStream[]> {
-  const id = `${imdbId}:${season}:${episode}`
-  const url = `${base}/stream/series/${encodeURIComponent(id)}.json`
+  const id = kind === "movie" ? imdbId : `${imdbId}:${season}:${episode}`
+  const url = `${base}/stream/${kind}/${encodeURIComponent(id)}.json`
   try {
     const res = await fetch(url, {
       cache: "no-store",
       signal: AbortSignal.timeout(12_000),
     })
-    if (!res.ok) return []
+    if (!res.ok) {
+      logEvent("stream", "addon http error", { url, status: res.status })
+      return []
+    }
     const data = (await res.json()) as { streams?: AddonStream[] }
-    return (data.streams ?? []).filter(isPlayableStream)
-  } catch {
+    const streams = (data.streams ?? []).filter(isPlayableStream)
+    logEvent("stream", "addon result", { url, count: streams.length })
+    return streams
+  } catch (err) {
+    logEvent("stream", "addon failed", {
+      url,
+      error: err instanceof Error ? err.message : String(err),
+    })
     return []
   }
+}
+
+/** Prefer a clean 1080p subbed release over cams, dubs-only, and giant packs. */
+export function scoreStream(stream: AddonStream): number {
+  const blob = `${stream.name ?? ""} ${stream.title ?? ""} ${stream.behaviorHints?.filename ?? ""}`
+  const text = blob.toLowerCase()
+  let score = 0
+  if (/\b2160p|\b4k\b/.test(text)) score += 25
+  else if (/1080p/.test(text)) score += 80
+  else if (/720p/.test(text)) score += 55
+  else if (/480p/.test(text)) score += 15
+  if (/\b(cam|hdcam|telesync|hdts|\bts\b)\b/.test(text)) score -= 500
+  if (/\b(subsplease|erai-raws|horriblesubs|judas|subs|softsub|eng-?subs|english sub)\b/.test(text)) {
+    score += 45
+  }
+  if (/\bdub(bed)?\b/.test(text) && !/sub/.test(text)) score -= 40
+  if (/complete series|001-\d{3}|seasons?\s*\d+\s*-\s*\d+/i.test(blob)) score -= 20
+  const seeds = text.match(/👤\s*(\d+)/)
+  if (seeds) score += Math.min(36, Math.round(Math.log10(Number(seeds[1]) + 1) * 16))
+  return score
+}
+
+export function rankStreams(streams: AddonStream[]): AddonStream[] {
+  return streams
+    .map((stream, index) => ({ stream, index, score: scoreStream(stream) }))
+    .sort((a, b) => b.score - a.score || a.index - b.index)
+    .map((row) => row.stream)
 }
 
 /** Query several addons in parallel; first playable wins ordering (addon order + their sort). */
@@ -75,10 +115,11 @@ export async function fetchSeriesStreams(
   imdbId: string,
   season: number,
   episode: number,
+  kind: MediaKind = "series",
 ): Promise<AddonStream[]> {
   const bases = streamAddonBases()
   const batches = await Promise.all(
-    bases.map((base) => fetchFromAddon(base, imdbId, season, episode)),
+    bases.map((base) => fetchFromAddon(base, kind, imdbId, season, episode)),
   )
 
   const seen = new Set<string>()
@@ -91,7 +132,19 @@ export async function fetchSeriesStreams(
       merged.push(stream)
     }
   }
-  return merged
+  const ranked = rankStreams(merged)
+  logEvent("stream", "ranked", {
+    imdbId,
+    kind,
+    season,
+    episode,
+    count: ranked.length,
+    top: ranked.slice(0, 5).map((stream) => ({
+      score: scoreStream(stream),
+      label: streamLabel(stream),
+    })),
+  })
+  return ranked
 }
 
 /** First stream in the merged list = "top". */
@@ -132,9 +185,13 @@ export async function resolveFirstPlayable(
   for (const stream of streams.slice(0, maxAttempts)) {
     try {
       const playUrl = await resolvePlayableUrl(stream)
+      logEvent("stream", "playable", { label: streamLabel(stream), playUrl })
       return { stream, playUrl }
-    } catch {
-      // try next
+    } catch (err) {
+      logEvent("stream", "create failed", {
+        label: streamLabel(stream),
+        error: err instanceof Error ? err.message : String(err),
+      })
     }
   }
   return null

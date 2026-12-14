@@ -44,4 +44,5 @@ next-env.d.ts
 # nightscreen local state
 /data/store.json
 /data/store.json.tmp
+/data/nightscreen.log
 .firecrawl/

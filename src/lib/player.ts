@@ -4,11 +4,13 @@ import { execFile as execFileCb } from "child_process"
 import fs from "fs"
 import os from "os"
 import path from "path"
+import { logEvent } from "@/lib/log"
 import {
   fetchSeriesStreams,
   resolveFirstPlayable,
   streamLabel,
 } from "@/lib/streams"
+import type { MediaKind } from "@/lib/types"
 
 const DIALOGUE_SUB_SCRIPT = path.join(
   process.cwd(),
@@ -164,9 +166,13 @@ export async function prepareTopStream(
   imdbId: string,
   season: number,
   episode: number,
+  kind: MediaKind = "series",
 ): Promise<PreparedStream | null> {
-  const streams = await fetchSeriesStreams(imdbId, season, episode)
-  if (streams.length === 0) return null
+  const streams = await fetchSeriesStreams(imdbId, season, episode, kind)
+  if (streams.length === 0) {
+    logEvent("play", "no streams", { imdbId, season, episode, kind })
+    return null
+  }
   await ensureStreamingServer()
   const resolved = await resolveFirstPlayable(streams, 6)
   if (!resolved) return null
@@ -213,6 +219,7 @@ export async function launchPreparedStream(
   opts?: { notifyOnExit?: boolean },
 ): Promise<PlayResult> {
   if (!(await commandExists("mpv"))) {
+    logEvent("play", "mpv missing", { label: prepared.label })
     return {
       ok: false,
       mock: false,
@@ -237,7 +244,12 @@ export async function playTopStream(
   imdbId: string,
   season: number,
   episode: number,
-  opts?: { mock?: boolean; prepared?: PreparedStream | null; notifyOnExit?: boolean },
+  opts?: {
+    mock?: boolean
+    prepared?: PreparedStream | null
+    notifyOnExit?: boolean
+    kind?: MediaKind
+  },
 ): Promise<PlayResult> {
   const mock = opts?.mock ?? process.env.NIGHTSCREEN_MOCK === "1"
   const key = streamKey(imdbId, season, episode)
@@ -258,9 +270,10 @@ export async function playTopStream(
   }
 
   if (!prepared) {
-    prepared = await prepareTopStream(imdbId, season, episode)
+    prepared = await prepareTopStream(imdbId, season, episode, opts?.kind ?? "series")
   }
   if (!prepared) {
+    logEvent("play", "nothing playable", { imdbId, season, episode, kind: opts?.kind ?? "series" })
     return {
       ok: false,
       mock: false,

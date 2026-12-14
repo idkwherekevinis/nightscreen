@@ -41,7 +41,7 @@ ln -sfn "$(pwd)" ~/code/stremio-anime-tv
 - **Stay awake** — `systemd-inhibit` while TV mode is on.
 - **Auto-advance** — uses Cinemeta runtime + a small buffer (override with Next / New show anytime).
 
-State lives in `data/store.json` (gitignored).
+State lives in `data/store.json` (gitignored). A new checkout copies `data/default-shelf.json` into that file, so the allowlist and playback policy are already set. Edit the default file and delete `data/store.json` to apply a new shelf.
 
 ## Scripts
 

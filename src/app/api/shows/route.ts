@@ -1,10 +1,13 @@
 import {
   episodesFromMeta,
+  getMovieMeta,
   getSeriesMeta,
+  movieAsEpisode,
   parseRuntimeMinutes,
 } from "@/lib/cinemeta"
+import { logEvent } from "@/lib/log"
 import { readStore, updateStore } from "@/lib/store"
-import type { AllowlistedShow } from "@/lib/types"
+import type { AllowlistedShow, MediaKind } from "@/lib/types"
 
 export const runtime = "nodejs"
 export const dynamic = "force-dynamic"
@@ -22,11 +25,12 @@ export async function POST(request: Request) {
   }
 
   try {
-    const meta = await getSeriesMeta(imdbId)
-    const episodes = episodesFromMeta(meta, { skipSpecials: true })
+    const resolved = await resolveShow(imdbId)
+    const { meta, kind, episodes } = resolved
     const show: AllowlistedShow = {
       id: meta.id || imdbId,
       imdbId: meta.imdb_id || imdbId,
+      kind,
       name: meta.name,
       poster: meta.poster,
       background: meta.background,
@@ -34,7 +38,7 @@ export async function POST(request: Request) {
       runtimeMinutes: parseRuntimeMinutes(meta.runtime),
       enabled: true,
       weight: 1,
-      episodeCount: episodes.length,
+      episodeCount: episodes.length || (kind === "movie" ? 1 : 0),
       addedAt: new Date().toISOString(),
     }
 
@@ -45,9 +49,30 @@ export async function POST(request: Request) {
       s.shows = [show, ...s.shows]
     })
 
+    logEvent("shelf", "added", { name: show.name, imdbId: show.imdbId, kind: show.kind })
     return Response.json({ show, shows: store.shows })
   } catch (err) {
     const message = err instanceof Error ? err.message : "Failed to add show"
+    logEvent("shelf", "add failed", { imdbId, error: message })
     return Response.json({ error: message }, { status: 400 })
   }
+}
+
+async function resolveShow(imdbId: string): Promise<{
+  meta: Awaited<ReturnType<typeof getSeriesMeta>>
+  kind: MediaKind
+  episodes: ReturnType<typeof episodesFromMeta>
+}> {
+  try {
+    const series = await getSeriesMeta(imdbId)
+    const episodes = episodesFromMeta(series, { skipSpecials: true })
+    if (series.name && episodes.length > 0) {
+      return { meta: series, kind: "series", episodes }
+    }
+  } catch {
+    // Fall through to the movie catalog.
+  }
+  const movie = await getMovieMeta(imdbId)
+  const episode = movieAsEpisode(movie)
+  return { meta: movie, kind: "movie", episodes: [episode] }
 }

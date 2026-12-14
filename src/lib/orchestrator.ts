@@ -1,4 +1,5 @@
 import { episodesFromMeta, getSeriesMeta } from "@/lib/cinemeta"
+import { logEvent } from "@/lib/log"
 import {
   playTopStream,
   prepareTopStream,
@@ -115,6 +116,17 @@ export function clearEpisodeCache() {
 }
 
 async function loadEpisodes(show: AllowlistedShow, skipSpecials: boolean): Promise<Episode[]> {
+  if (show.kind === "movie") {
+    return [
+      {
+        id: `${show.imdbId}:1:1`,
+        season: 1,
+        episode: 1,
+        name: show.name,
+        runtimeMinutes: show.runtimeMinutes,
+      },
+    ]
+  }
   const key = `${show.imdbId}:${skipSpecials ? 1 : 0}`
   const cached = epCache().get(key)
   if (cached && Date.now() - cached.at < EP_CACHE_TTL_MS) {
@@ -225,8 +237,13 @@ async function warmNextShow(storeSnapshot: AppStore, currentShowId: string) {
         target.show.imdbId,
         target.episode.season,
         target.episode.episode,
+        target.show.kind ?? "series",
       )
-    } catch {
+    } catch (err) {
+      logEvent("play", "prefetch failed", {
+        show: target.show.name,
+        error: err instanceof Error ? err.message : String(err),
+      })
       prepared = null
     }
     if (gen !== state.generation) return
@@ -259,6 +276,7 @@ function takePrefetchFor(
 }
 
 function scheduleSkipAfterFailure(detail: string) {
+  logEvent("play", "skip", { detail })
   const state = orchState()
   state.failStreak += 1
   if (state.failStreak > 8) {
@@ -314,6 +332,7 @@ function playInBackground(
         mock,
         prepared,
         notifyOnExit: true,
+        kind: show.kind ?? "series",
       })
       await updateStore((store) => {
         pushLaunch(store.runtime, {
@@ -338,6 +357,7 @@ function playInBackground(
       }
     } catch (err) {
       const message = err instanceof Error ? err.message : "Failed to start stream"
+      logEvent("play", "failed", { show: show.name, episodeLabel, error: message })
       await updateStore((store) => {
         store.runtime.lastError = message
         pushLaunch(store.runtime, {
@@ -362,7 +382,10 @@ async function playEpisode(
   bingeRemaining: number,
   prepared: PreparedStream | null,
 ): Promise<AppStore> {
-  const deepLink = buildEpisodeDeepLink(show.imdbId, episode.season, episode.episode)
+  const deepLink =
+    show.kind === "movie"
+      ? `stremio:///detail/movie/${show.imdbId}/${show.imdbId}?autoPlay=true`
+      : buildEpisodeDeepLink(show.imdbId, episode.season, episode.episode)
   const runtimeMinutes =
     episode.runtimeMinutes ?? show.runtimeMinutes ?? 22
   const bufferMin = store.policy.advanceBufferMinutes

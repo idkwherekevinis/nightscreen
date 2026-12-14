@@ -6,10 +6,14 @@ export type Episode = {
   runtimeMinutes?: number
 }
 
+export type MediaKind = "series" | "movie"
+
 export type AllowlistedShow = {
   id: string
   imdbId: string
   name: string
+  /** Series episode, or a single film. Missing values are series. */
+  kind?: MediaKind
   poster?: string
   background?: string
   year?: string

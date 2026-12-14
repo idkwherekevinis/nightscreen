@@ -39,17 +39,48 @@ function parseRuntimeMinutes(runtime?: string): number {
   return 24
 }
 
-export async function searchSeries(query: string): Promise<CinemetaSearchHit[]> {
+export async function searchCatalog(
+  type: "series" | "movie",
+  query: string,
+): Promise<CinemetaSearchHit[]> {
   const q = query.trim()
   if (!q) return []
 
-  const url = `${META_BASE}/catalog/series/top/search=${encodeURIComponent(q)}.json`
+  const url = `${META_BASE}/catalog/${type}/top/search=${encodeURIComponent(q)}.json`
   const res = await fetch(url, { next: { revalidate: 3600 } })
   if (!res.ok) {
-    throw new Error(`Cinemeta search failed (${res.status})`)
+    throw new Error(`Cinemeta ${type} search failed (${res.status})`)
   }
   const data = (await res.json()) as { metas?: CinemetaSearchHit[] }
-  return (data.metas ?? []).filter((m) => m.type === "series")
+  return (data.metas ?? []).filter((m) => m.type === type)
+}
+
+export async function searchSeries(query: string): Promise<CinemetaSearchHit[]> {
+  return searchCatalog("series", query)
+}
+
+export async function getMovieMeta(imdbId: string): Promise<CinemetaSeriesMeta> {
+  const id = imdbId.trim()
+  const url = `${META_BASE}/meta/movie/${encodeURIComponent(id)}.json`
+  const res = await fetch(url, { next: { revalidate: 3600 } })
+  if (!res.ok) {
+    throw new Error(`Cinemeta movie meta failed for ${id} (${res.status})`)
+  }
+  const data = (await res.json()) as { meta?: CinemetaSeriesMeta }
+  if (!data.meta?.name) {
+    throw new Error(`No movie metadata for ${id}`)
+  }
+  return data.meta
+}
+
+export function movieAsEpisode(meta: CinemetaSeriesMeta): Episode {
+  return {
+    id: `${meta.imdb_id || meta.id}:1:1`,
+    season: 1,
+    episode: 1,
+    name: meta.name,
+    runtimeMinutes: parseRuntimeMinutes(meta.runtime),
+  }
 }
 
 export async function getSeriesMeta(imdbId: string): Promise<CinemetaSeriesMeta> {

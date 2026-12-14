@@ -9,6 +9,7 @@ import {
 
 const DATA_DIR = path.join(process.cwd(), "data")
 const STORE_PATH = path.join(DATA_DIR, "store.json")
+const DEFAULT_SHELF_PATH = path.join(DATA_DIR, "default-shelf.json")
 
 let writeChain: Promise<void> = Promise.resolve()
 
@@ -33,6 +34,17 @@ function withDefaults(raw: Partial<AppStore> | null | undefined): AppStore {
   }
 }
 
+async function readShelfDefaults(): Promise<Partial<AppStore>> {
+  try {
+    const text = await fs.readFile(DEFAULT_SHELF_PATH, "utf8")
+    return JSON.parse(text) as Partial<AppStore>
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException).code
+    if (code === "ENOENT") return {}
+    throw err
+  }
+}
+
 export async function readStore(): Promise<AppStore> {
   try {
     const text = await fs.readFile(STORE_PATH, "utf8")
@@ -40,7 +52,12 @@ export async function readStore(): Promise<AppStore> {
   } catch (err) {
     const code = (err as NodeJS.ErrnoException).code
     if (code === "ENOENT") {
-      const store = withDefaults(DEFAULT_STORE)
+      const seeded = await readShelfDefaults()
+      const store = withDefaults({
+        ...DEFAULT_STORE,
+        shows: seeded.shows ?? [],
+        policy: seeded.policy,
+      })
       await writeStore(store)
       return store
     }
