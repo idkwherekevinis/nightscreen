@@ -21,6 +21,18 @@ afterEach(async () => {
 })
 
 describe("store", () => {
+  it("creates the store once when many readers start together", async () => {
+    await fs.writeFile(
+      path.join(dir, "data", "default-shelf.json"),
+      JSON.stringify({ shows: [{ id: "a", imdbId: "tt1", name: "A", enabled: true }] }),
+    )
+    const { readStore } = await import("@/lib/store")
+    const stores = await Promise.all(Array.from({ length: 10 }, () => readStore()))
+    expect(stores.every((s) => s.shows.length === 1)).toBe(true)
+    const leftovers = (await fs.readdir(path.join(dir, "data"))).filter((f) => f.endsWith(".tmp"))
+    expect(leftovers).toEqual([])
+  })
+
   it("doesn't lose updates made at the same time", async () => {
     const { updateStore, readStore } = await import("@/lib/store")
     await Promise.all(

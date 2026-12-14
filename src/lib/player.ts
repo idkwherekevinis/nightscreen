@@ -7,6 +7,7 @@ import path from "path"
 import { logEvent } from "@/lib/log"
 import { mpvSocketPath } from "@/lib/mpv-ipc"
 import {
+  STREAM_SERVER,
   fetchSeriesStreams,
   resolveFirstPlayable,
   streamLabel,
@@ -86,8 +87,13 @@ async function commandExists(bin: string): Promise<boolean> {
   }
 }
 
+/** Port the mpv wrapper calls back on when an episode ends. */
+function appPort(): string {
+  return process.env.NIGHTSCREEN_PORT || process.env.PORT || "3847"
+}
+
 function runUser(command: string, args: string[]): void {
-  const env = sessionEnv()
+  const env: NodeJS.ProcessEnv = { ...sessionEnv(), NIGHTSCREEN_PORT: appPort() }
   let useSystemd = false
   try {
     fs.accessSync(`${env.XDG_RUNTIME_DIR}/systemd/private`)
@@ -110,6 +116,8 @@ function runUser(command: string, args: string[]): void {
         ...(env.DBUS_SESSION_BUS_ADDRESS
           ? [`--setenv=DBUS_SESSION_BUS_ADDRESS=${env.DBUS_SESSION_BUS_ADDRESS}`]
           : []),
+        // systemd-run starts a clean environment, so pass the callback port explicitly.
+        `--setenv=NIGHTSCREEN_PORT=${env.NIGHTSCREEN_PORT}`,
         command,
         ...args,
       ],
@@ -125,7 +133,7 @@ function runUser(command: string, args: string[]): void {
 
 async function ensureStreamingServer(): Promise<void> {
   try {
-    const res = await fetch("http://127.0.0.1:11470/stats.json", {
+    const res = await fetch(`${STREAM_SERVER}/stats.json`, {
       cache: "no-store",
       signal: AbortSignal.timeout(1500),
     })
@@ -145,7 +153,7 @@ async function ensureStreamingServer(): Promise<void> {
   for (let i = 0; i < 20; i++) {
     await new Promise((r) => setTimeout(r, 500))
     try {
-      const res = await fetch("http://127.0.0.1:11470/stats.json", {
+      const res = await fetch(`${STREAM_SERVER}/stats.json`, {
         cache: "no-store",
         signal: AbortSignal.timeout(1000),
       })
@@ -154,7 +162,7 @@ async function ensureStreamingServer(): Promise<void> {
       // retry
     }
   }
-  throw new Error("Timed out waiting for Stremio streaming server on :11470")
+  throw new Error(`Timed out waiting for the Stremio streaming server at ${STREAM_SERVER}`)
 }
 
 /** True while an mpv started by Nightscreen (or anyone) is still open. */

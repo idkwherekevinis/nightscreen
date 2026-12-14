@@ -21,6 +21,7 @@ import { Switch } from "@/components/ui/switch"
 import { Badge } from "@/components/ui/badge"
 import { Separator } from "@/components/ui/separator"
 import { StreamSources } from "@/components/stream-sources"
+import { SystemCheck } from "@/components/system-check"
 import { ToggleRow } from "@/components/toggle-row"
 import type {
   AllowlistedShow,
@@ -551,6 +552,8 @@ export function Dashboard({
         </section>
 
         <aside className="space-y-6">
+          <SystemCheck />
+
           <div className="ns-panel space-y-5 p-5 md:p-6">
             <div>
               <h3 className="font-display text-2xl text-[var(--ns-ink)]">Behavior</h3>

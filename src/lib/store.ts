@@ -26,7 +26,8 @@ function enqueue<T>(task: () => Promise<T>): Promise<T> {
 
 async function writeFileAtomic(store: AppStore): Promise<void> {
   await fs.mkdir(DATA_DIR, { recursive: true })
-  const tmp = `${STORE_PATH}.tmp`
+  // A unique temp name, so two writers can never rename each other's file.
+  const tmp = `${STORE_PATH}.${process.pid}.${Math.random().toString(36).slice(2)}.tmp`
   await fs.writeFile(tmp, JSON.stringify(store, null, 2), "utf8")
   await fs.rename(tmp, STORE_PATH)
 }
@@ -65,7 +66,14 @@ async function readShelfDefaults(): Promise<Partial<AppStore>> {
 }
 
 export async function readStore(): Promise<AppStore> {
-  return readStoreUnlocked()
+  try {
+    const text = await fs.readFile(STORE_PATH, "utf8")
+    return withDefaults(JSON.parse(text) as Partial<AppStore>)
+  } catch (err) {
+    // First run: seed through the queue so parallel readers create the file once.
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return enqueue(readStoreUnlocked)
+    throw err
+  }
 }
 
 async function readStoreUnlocked(): Promise<AppStore> {

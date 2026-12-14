@@ -16,9 +16,11 @@ import { logEvent } from "@/lib/log"
 import { activeSourceUrls } from "@/lib/sources"
 import type { MediaKind } from "@/lib/types"
 
-const SERVER =
+/** Stremio's local streaming server, which turns torrents into HTTP streams. */
+export const STREAM_SERVER =
   process.env.NIGHTSCREEN_STREAM_SERVER?.replace(/\/$/, "") ||
   "http://127.0.0.1:11470"
+const SERVER = STREAM_SERVER
 
 function isPlayableStream(stream: AddonStream): boolean {
   if (!stream.infoHash && !stream.url) return false
