@@ -1,0 +1,11 @@
+{
+  "name": "nightscreen",
+  "productName": "Nightscreen",
+  "version": "0.1.0",
+  "description": "Anime TV from your shelf, playing in the background",
+  "main": "main.cjs",
+  "author": "idkwherekevinis",
+  "homepage": "https://github.com/idkwherekevinis/stremio-anime-tv",
+  "private": true,
+  "desktopName": "nightscreen.desktop"
+}

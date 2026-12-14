@@ -11,3 +11,23 @@ export function goToUnlockIfLocked(res: Response): boolean {
   window.location.assign(unlock.toString())
   return true
 }
+
+const SAME_ORIGIN = "http://nightscreen.invalid"
+
+/**
+ * Where to go after the PIN: a path on this app, or "/". Resolving it as a
+ * URL catches tricks a prefix check misses, such as "/\evil.example" or a tab
+ * in "/\t/evil.example", which browsers read as another site.
+ */
+export function safeNextPath(next: unknown): string {
+  // A repeated ?next= arrives as a list; treat it like a missing one.
+  if (typeof next !== "string" || !next.startsWith("/")) return "/"
+  let url: URL
+  try {
+    url = new URL(next, SAME_ORIGIN)
+  } catch {
+    return "/"
+  }
+  if (url.origin !== SAME_ORIGIN) return "/"
+  return `${url.pathname}${url.search}${url.hash}`
+}

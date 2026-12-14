@@ -58,4 +58,59 @@ describe("POST /api/unlock", () => {
     const res = await POST(post({ pin: "2468" }, { Origin: "https://evil.example" }))
     expect(res.status).toBe(403)
   })
+
+  it("counts concurrent tries before their bodies arrive", async () => {
+    vi.stubEnv("NIGHTSCREEN_PIN", "2468")
+    const { POST } = await import("@/app/api/unlock/route")
+    // Each request holds its body open until all of them have been checked.
+    const releases: (() => void)[] = []
+    const requests = Array.from({ length: 50 }, () => {
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) {
+          releases.push(() => {
+            controller.enqueue(new TextEncoder().encode(JSON.stringify({ pin: "0000" })))
+            controller.close()
+          })
+        },
+      })
+      return new Request("http://tv.local:3847/api/unlock", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Host: "tv.local:3847" },
+        body,
+        // @ts-expect-error Node's fetch needs this for a streamed body.
+        duplex: "half",
+      })
+    })
+    const pending = requests.map((r) => POST(r))
+    for (const release of releases) release()
+    const statuses = (await Promise.all(pending)).map((r) => r.status)
+    expect(statuses.filter((s) => s === 401)).toHaveLength(5)
+    expect(statuses.filter((s) => s === 429)).toHaveLength(45)
+  })
+
+  it("never locks out the desktop app or scripts holding the internal token", async () => {
+    vi.stubEnv("NIGHTSCREEN_PIN", "2468")
+    const { POST } = await import("@/app/api/unlock/route")
+    const { internalToken } = await import("@/lib/access")
+    for (let i = 0; i < 6; i++) await POST(post({ pin: "0000" }))
+    expect((await POST(post({ pin: "2468" }))).status).toBe(429)
+    const res = await POST(post({}, { "X-Nightscreen-Token": internalToken() }))
+    expect(res.status).toBe(200)
+    expect(res.headers.get("set-cookie")).toContain("ns_access=")
+  })
+
+  it("clears the count after the right PIN", async () => {
+    vi.stubEnv("NIGHTSCREEN_PIN", "2468")
+    const { POST } = await import("@/app/api/unlock/route")
+    for (let i = 0; i < 4; i++) await POST(post({ pin: "0000" }))
+    expect((await POST(post({ pin: "2468" }))).status).toBe(200)
+    for (let i = 0; i < 5; i++) expect((await POST(post({ pin: "0000" }))).status).toBe(401)
+  })
+
+  it("refuses a body over 64 KB", async () => {
+    vi.stubEnv("NIGHTSCREEN_PIN", "2468")
+    const { POST } = await import("@/app/api/unlock/route")
+    const res = await POST(post({ pin: "2468", pad: "x".repeat(70 * 1024) }))
+    expect(res.status).toBe(413)
+  })
 })

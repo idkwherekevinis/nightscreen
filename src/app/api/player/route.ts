@@ -1,4 +1,4 @@
-import { changeVolume, getPlaybackState, seekBy, togglePause } from "@/lib/mpv-ipc"
+import { changeVolume, getPlaybackState, seekBy, skipCurrentRange, togglePause } from "@/lib/mpv-ipc"
 import { rejectCrossSite } from "@/lib/request-guard"
 
 export const runtime = "nodejs"
@@ -27,6 +27,10 @@ export async function POST(request: Request) {
         break
       case "volume":
         await changeVolume(value || 5)
+        break
+      case "skip":
+        // The opening, ending or recap playback is in (scripts/mpv-skip.lua).
+        await skipCurrentRange()
         break
       default:
         return Response.json({ error: "Unknown action" }, { status: 400 })

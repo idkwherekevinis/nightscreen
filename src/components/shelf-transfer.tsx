@@ -3,7 +3,7 @@
 import { useRef, useState } from "react"
 import { Download, LoaderCircle, Upload } from "lucide-react"
 import { Button, buttonVariants } from "@/components/ui/button"
-import type { AllowlistedShow } from "@/lib/types"
+import type { AllowlistedShow, Channel } from "@/lib/types"
 
 const MAX_FILE_BYTES = 2 * 1024 * 1024
 
@@ -11,7 +11,8 @@ const MAX_FILE_BYTES = 2 * 1024 * 1024
 export function ShelfTransfer({
   onShows,
 }: {
-  onShows: (shows: AllowlistedShow[]) => void
+  /** The shelf and channels after an import. */
+  onShows: (shows: AllowlistedShow[], channels?: Channel[]) => void
 }) {
   const input = useRef<HTMLInputElement>(null)
   const [busy, setBusy] = useState(false)
@@ -38,13 +39,16 @@ export function ShelfTransfer({
       })
       const data = await res.json()
       if (!res.ok) throw new Error(data.error || "Import failed")
-      onShows(data.shows)
+      onShows(data.shows, data.channels)
       const skipped = data.skipped ? `, skipped ${data.skipped} that couldn't be read` : ""
+      const channels = data.channelsAdded
+        ? ` Added ${data.channelsAdded} channel${data.channelsAdded === 1 ? "" : "s"}.`
+        : ""
       setMessage({
         text:
-          data.added === 0
+          (data.added === 0
             ? `Everything in that file is already on your shelf${skipped}.`
-            : `Added ${data.added} show${data.added === 1 ? "" : "s"}${skipped}.`,
+            : `Added ${data.added} show${data.added === 1 ? "" : "s"}${skipped}.`) + channels,
         error: false,
       })
     } catch (err) {
@@ -83,6 +87,7 @@ export function ShelfTransfer({
       {message ? (
         <p
           className={`text-xs ${message.error ? "text-[var(--ns-warn)]" : "text-[var(--ns-muted)]"}`}
+          role="status"
         >
           {message.text}
         </p>

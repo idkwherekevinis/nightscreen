@@ -1,4 +1,6 @@
-import type { AllowlistedShow, AppStore } from "@/lib/types"
+import { parseChannels } from "@/lib/channels"
+import { importSettings } from "@/lib/show-settings"
+import type { AllowlistedShow, AppStore, Channel } from "@/lib/types"
 
 export const SHELF_FORMAT = "nightscreen-shelf"
 const MAX_SHOWS = 500
@@ -9,14 +11,17 @@ export type ShelfFile = {
   version: 1
   exportedAt: string
   shows: AllowlistedShow[]
+  /** Channels made from these shows. Missing in files from before channels. */
+  channels?: Channel[]
 }
 
-export function exportShelf(store: Pick<AppStore, "shows">): ShelfFile {
+export function exportShelf(store: Pick<AppStore, "shows" | "channels">): ShelfFile {
   return {
     format: SHELF_FORMAT,
     version: 1,
     exportedAt: new Date().toISOString(),
     shows: store.shows,
+    ...(store.channels?.length ? { channels: store.channels } : {}),
   }
 }
 
@@ -68,10 +73,16 @@ export function parseShow(raw: unknown, now = new Date().toISOString()): Allowli
   if (poster) show.poster = poster
   if (background) show.background = background
   if (year) show.year = year
-  return show
+  // Per-show settings travel with an exported shelf; bad ones are dropped.
+  return Object.assign(show, importSettings(row))
 }
 
-export type ParsedShelf = { shows: AllowlistedShow[]; skipped: number }
+export type ParsedShelf = {
+  shows: AllowlistedShow[]
+  skipped: number
+  /** Channels in the file, checked; their show ids are checked against the shelf on import. */
+  channels: Channel[]
+}
 
 /** Accepts an exported shelf or the plain { shows: [...] } of data/default-shelf.json. */
 export function parseShelf(raw: unknown): ParsedShelf | null {
@@ -91,7 +102,8 @@ export function parseShelf(raw: unknown): ParsedShelf | null {
     shows.push(show)
   }
   skipped += Math.max(0, list.length - MAX_SHOWS)
-  return { shows, skipped }
+  const channels = Array.isArray(raw) ? [] : parseChannels((raw as { channels?: unknown }).channels)
+  return { shows, skipped, channels }
 }
 
 /** Add shows that aren't on the shelf yet, keeping existing ones as they are. */

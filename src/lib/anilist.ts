@@ -3,6 +3,7 @@ import { logEvent } from "@/lib/log"
 import type { MediaKind } from "@/lib/types"
 import fs from "fs/promises"
 import path from "path"
+import { dataPath } from "@/lib/paths"
 
 export type TopAnimeHit = {
   anilistId: number
@@ -36,7 +37,7 @@ const CACHE_VERSION = 3
 
 const CACHE_TTL_MS = 12 * 60 * 60_000
 const ANILIST = "https://graphql.anilist.co"
-const CACHE_PATH = path.join(process.cwd(), "data", "top-anime-cache.json")
+const CACHE_PATH = dataPath("top-anime-cache.json")
 
 const globalForTop = globalThis as typeof globalThis & {
   __nightscreenTopAnime?: DiskCache

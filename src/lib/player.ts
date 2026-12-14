@@ -1,12 +1,22 @@
-import { spawn } from "child_process"
-import { promisify } from "util"
-import { execFile as execFileCb } from "child_process"
+import { execFile as execFileCb, spawn, type ChildProcess } from "child_process"
 import fs from "fs"
 import os from "os"
 import path from "path"
+import { promisify } from "util"
 import { accessPin, internalToken } from "@/lib/access"
+import { lookupAnimeIds, type AnimeIdsHints } from "@/lib/anime-ids"
+import { getSkipTimes, mpvSkipArgs, type SkipTime } from "@/lib/aniskip"
+import { isPlayableLocalFile } from "@/lib/local-library"
 import { logEvent } from "@/lib/log"
-import { mpvSocketPath } from "@/lib/mpv-ipc"
+import { dataDir, scriptPath } from "@/lib/paths"
+import { mpvCommand, mpvSocketPath } from "@/lib/mpv-ipc"
+import {
+  currentOs,
+  findExecutable,
+  isPidAlive,
+  killProcessTree,
+  macStremioApp,
+} from "@/lib/platform"
 import {
   DEFAULT_PREFS,
   currentPrefs,
@@ -16,22 +26,26 @@ import {
 import {
   STREAM_SERVER,
   fetchSeriesStreams,
+  findLocalStream,
   resolveFirstPlayable,
   streamLabel,
 } from "@/lib/streams"
-import type { MediaKind } from "@/lib/types"
+import type { MediaKind, SkipIntroMode, SkipRange } from "@/lib/types"
 
-const DIALOGUE_SUB_SCRIPT = path.join(
-  process.cwd(),
-  "scripts",
-  "mpv-prefer-dialogue-subs.lua",
-)
+const DIALOGUE_SUB_SCRIPT = scriptPath("mpv-prefer-dialogue-subs.lua")
 
-const MPV_WRAPPER = path.join(process.cwd(), "scripts", "mpv-play.sh")
+const MPV_WRAPPER = scriptPath("mpv-play.sh")
 /** Makes closing the player stop TV mode instead of starting the next episode. */
-const CLOSE_SCRIPT = path.join(process.cwd(), "scripts", "mpv-nightscreen-close.lua")
+const CLOSE_SCRIPT = scriptPath("mpv-nightscreen-close.lua")
 
 const execFile = promisify(execFileCb)
+
+/**
+ * The systemd user unit Nightscreen's mpv runs in on Linux. A fixed name lets
+ * the server check for and stop its own player, and only its own: other mpv
+ * windows on the computer are left alone.
+ */
+export const MPV_UNIT = "nightscreen-mpv"
 
 export type PlayResult = {
   ok: boolean
@@ -41,6 +55,8 @@ export type PlayResult = {
   cancelled?: boolean
   playUrl?: string
   streamTitle?: string
+  /** Openings, endings and recaps mpv was told to skip (or offer to skip). */
+  skips?: SkipRange[]
 }
 
 /** Checked right before mpv starts; return false to drop a launch that is no longer wanted. */
@@ -56,10 +72,18 @@ export type PreparedStream = {
   playUrl: string
   label: string
   preparedAt: number
+  /**
+   * True only when playUrl is a file a folder source scan found (set by
+   * prepareTopStream, never from addon data): a local path instead of a URL.
+   */
+  local?: boolean
 }
 
 function sessionEnv(): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = { ...process.env }
+  if (!env.HOME) env.HOME = os.homedir()
+  // Only a Linux service can start without the desktop session's variables.
+  if (currentOs() !== "linux") return env
   const uid = typeof process.getuid === "function" ? process.getuid() : 1000
   const runtime = env.XDG_RUNTIME_DIR || `/run/user/${uid}`
   env.DISPLAY = env.DISPLAY || ":0"
@@ -83,17 +107,7 @@ function sessionEnv(): NodeJS.ProcessEnv {
       // optional
     }
   }
-  if (!env.HOME) env.HOME = os.homedir()
   return env
-}
-
-async function commandExists(bin: string): Promise<boolean> {
-  try {
-    await execFile("which", [bin])
-    return true
-  } catch {
-    return false
-  }
 }
 
 /** Port the mpv wrapper calls back on when an episode ends. */
@@ -101,43 +115,106 @@ function appPort(): string {
   return process.env.NIGHTSCREEN_PORT || process.env.PORT || "3847"
 }
 
-function runUser(command: string, args: string[]): void {
-  const env: NodeJS.ProcessEnv = { ...sessionEnv(), NIGHTSCREEN_PORT: appPort() }
+type RunOptions = {
+  /** Run under this systemd user unit name (Linux with systemd). */
+  unit?: string
+  /** More variables for the program, passed through systemd-run too. */
+  extraEnv?: Record<string, string>
+  /**
+   * With `unit`: asked before trying again when systemd-run fails (the name
+   * can still be taken by the previous player shutting down).
+   */
+  retryIf?: LaunchGuard
+}
+
+/**
+ * Arguments for systemd-run. It starts programs with a clean environment, so
+ * everything the program needs is passed with --setenv.
+ */
+export function systemdRunArgs(
+  env: Record<string, string | undefined>,
+  command: string,
+  args: string[],
+  opts: RunOptions = {},
+): string[] {
+  const names = [
+    "DISPLAY",
+    "WAYLAND_DISPLAY",
+    "XDG_RUNTIME_DIR",
+    "DBUS_SESSION_BUS_ADDRESS",
+    "NIGHTSCREEN_PORT",
+    "NIGHTSCREEN_DATA_DIR",
+    "NIGHTSCREEN_MPV_BIN",
+    ...Object.keys(opts.extraEnv ?? {}),
+  ]
+  return [
+    "--user",
+    "--collect",
+    "--quiet",
+    ...(opts.unit ? [`--unit=${opts.unit}`] : []),
+    `--working-directory=${env.HOME || os.homedir()}`,
+    ...names.filter((name) => env[name]).map((name) => `--setenv=${name}=${env[name]}`),
+    command,
+    ...args,
+  ]
+}
+
+/**
+ * Start a program in the desktop session. Returns the child when this server
+ * started it directly, or null when systemd-run did (the unit is then the
+ * handle, see MPV_UNIT).
+ */
+function runUser(command: string, args: string[], opts: RunOptions = {}): ChildProcess | null {
+  const env: NodeJS.ProcessEnv = {
+    ...sessionEnv(),
+    NIGHTSCREEN_PORT: appPort(),
+    // The mpv wrapper finds the internal token here (see access.ts).
+    NIGHTSCREEN_DATA_DIR: dataDir(),
+    ...opts.extraEnv,
+  }
+  // Where mpv is, for scripts/mpv-play.sh when it isn't on the service's PATH.
+  const mpvBin = findExecutable("mpv")
+  if (mpvBin) env.NIGHTSCREEN_MPV_BIN = mpvBin
   let useSystemd = false
-  try {
-    fs.accessSync(`${env.XDG_RUNTIME_DIR}/systemd/private`)
-    useSystemd = true
-  } catch {
-    useSystemd = false
+  if (currentOs() === "linux") {
+    try {
+      fs.accessSync(`${env.XDG_RUNTIME_DIR}/systemd/private`)
+      useSystemd = true
+    } catch {
+      useSystemd = false
+    }
   }
 
   if (useSystemd) {
-    const child = spawn(
-      "systemd-run",
-      [
-        "--user",
-        "--collect",
-        "--quiet",
-        `--working-directory=${env.HOME || os.homedir()}`,
-        ...(env.DISPLAY ? [`--setenv=DISPLAY=${env.DISPLAY}`] : []),
-        ...(env.WAYLAND_DISPLAY ? [`--setenv=WAYLAND_DISPLAY=${env.WAYLAND_DISPLAY}`] : []),
-        ...(env.XDG_RUNTIME_DIR ? [`--setenv=XDG_RUNTIME_DIR=${env.XDG_RUNTIME_DIR}`] : []),
-        ...(env.DBUS_SESSION_BUS_ADDRESS
-          ? [`--setenv=DBUS_SESSION_BUS_ADDRESS=${env.DBUS_SESSION_BUS_ADDRESS}`]
-          : []),
-        // systemd-run starts a clean environment, so pass the callback port explicitly.
-        `--setenv=NIGHTSCREEN_PORT=${env.NIGHTSCREEN_PORT}`,
-        command,
-        ...args,
-      ],
-      { detached: true, stdio: "ignore", env },
-    )
-    child.unref()
-    return
+    const start = (mayRetry: boolean) => {
+      const child = spawn("systemd-run", systemdRunArgs(env, command, args, opts), {
+        detached: true,
+        stdio: "ignore",
+        env,
+      })
+      child.on("error", (err) => logEvent("play", "launch failed", { command, error: err.message }))
+      child.on("exit", (code) => {
+        if (!code) return
+        logEvent("play", "systemd-run failed", { command, code, unit: opts.unit })
+        if (!mayRetry || !opts.unit || !opts.retryIf) return
+        const unit = `${opts.unit}.service`
+        void (async () => {
+          await systemctlUser(["stop", unit])
+          await systemctlUser(["reset-failed", unit])
+          // Stop or Next may have landed meanwhile.
+          if (await opts.retryIf!()) start(false)
+        })().catch((err) => logEvent("play", "launch retry failed", { error: String(err) }))
+      })
+      child.unref()
+    }
+    start(true)
+    return null
   }
 
-  const child = spawn(command, args, { detached: true, stdio: "ignore", env })
+  const child = spawn(command, args, { detached: true, stdio: "ignore", env, windowsHide: false })
+  child.on("error", (err) => logEvent("play", "launch failed", { command, error: err.message }))
   child.unref()
+  return child
 }
 
 async function ensureStreamingServer(): Promise<void> {
@@ -151,10 +228,17 @@ async function ensureStreamingServer(): Promise<void> {
     // need to start
   }
 
-  if (await commandExists("stremio")) {
-    runUser("stremio", [])
-  } else if (fs.existsSync("/opt/stremio/server.js") && (await commandExists("node"))) {
-    runUser("node", ["/opt/stremio/server.js"])
+  const osName = currentOs()
+  const macApp = osName === "mac" ? macStremioApp() : null
+  const stremio = findExecutable("stremio")
+  const node = osName === "linux" ? findExecutable("node") : null
+  if (macApp) {
+    // -g opens Stremio without bringing it to the front.
+    runUser("open", ["-g", "-a", macApp])
+  } else if (stremio) {
+    runUser(stremio, [])
+  } else if (node && fs.existsSync("/opt/stremio/server.js")) {
+    runUser(node, ["/opt/stremio/server.js"])
   } else {
     throw new Error("Stremio streaming server is not running and could not be started")
   }
@@ -174,23 +258,129 @@ async function ensureStreamingServer(): Promise<void> {
   throw new Error(`Timed out waiting for the Stremio streaming server at ${STREAM_SERVER}`)
 }
 
-/** True while an mpv started by Nightscreen (or anyone) is still open. */
-export async function isPlayerRunning(): Promise<boolean> {
+/**
+ * The mpv (or mpv wrapper) this server started itself, while it runs. Kept on
+ * globalThis because the production build bundles this module more than once.
+ */
+type OwnPlayer = { child: ChildProcess; detached: boolean }
+const globalForPlayer = globalThis as typeof globalThis & { __nightscreenPlayer?: OwnPlayer | null }
+
+function ownPlayer(): OwnPlayer | null {
+  const own = globalForPlayer.__nightscreenPlayer
+  if (own && own.child.exitCode === null && own.child.signalCode === null && isPidAlive(own.child.pid)) {
+    return own
+  }
+  return null
+}
+
+function trackPlayer(child: ChildProcess | null, detached: boolean) {
+  if (!child) return
+  globalForPlayer.__nightscreenPlayer = { child, detached }
+  const forget = () => {
+    if (globalForPlayer.__nightscreenPlayer?.child === child) globalForPlayer.__nightscreenPlayer = null
+  }
+  child.on("exit", forget)
+  child.on("error", forget)
+}
+
+async function systemctlUser(args: string[]): Promise<boolean> {
+  if (currentOs() !== "linux") return false
   try {
-    await execFile("pgrep", ["-x", "mpv"])
+    await execFile("systemctl", ["--user", ...args], { env: sessionEnv(), timeout: 5000 })
     return true
   } catch {
     return false
   }
 }
 
-async function stopPreviousPlayer(): Promise<void> {
+/** mpv's own pid, asked over its control socket (null: nothing listening). */
+async function mpvPid(): Promise<number | null> {
   try {
-    await execFile("pkill", ["-x", "mpv"])
+    const pid = await mpvCommand(["get_property", "pid"], 500)
+    return typeof pid === "number" && pid > 0 ? pid : null
   } catch {
-    // none running
+    return null
   }
 }
+
+/**
+ * True while Nightscreen's mpv is still open: the one this server started, the
+ * systemd unit on Linux (it outlives a server restart), or whatever answers on
+ * Nightscreen's own control socket. Another mpv window doesn't count.
+ */
+export async function isPlayerRunning(): Promise<boolean> {
+  if (ownPlayer()) return true
+  if (await systemctlUser(["is-active", "--quiet", `${MPV_UNIT}.service`])) return true
+  return (await mpvPid()) !== null
+}
+
+/** mpv's exit code for "stopped by Nightscreen": the wrapper reports nothing for it. */
+const STOPPED_BY_APP = 4
+
+/** Close mpv: politely over its control socket, then by force if it hangs on. */
+export async function stopPlayer(): Promise<void> {
+  try {
+    await mpvCommand(["quit", STOPPED_BY_APP], 800)
+  } catch {
+    // Not listening (or already gone); fall through to the check below.
+  }
+  for (let i = 0; i < 10; i++) {
+    if (!(await isPlayerRunning())) break
+    await new Promise((r) => setTimeout(r, 100))
+  }
+  if (await isPlayerRunning()) await forceStopPlayer()
+  // A unit that ended badly stays listed as failed, and systemd-run won't
+  // reuse its name until it's cleared.
+  await systemctlUser(["reset-failed", `${MPV_UNIT}.service`])
+}
+
+/** Stop Nightscreen's own mpv by force, and no other. */
+async function forceStopPlayer(): Promise<void> {
+  const pid = await mpvPid()
+  const own = ownPlayer()
+  if (own) await killProcessTree(own.child.pid, own.detached)
+  await systemctlUser(["stop", `${MPV_UNIT}.service`])
+  // Still answering on Nightscreen's socket (started before a restart, without systemd).
+  if (pid !== null) await killProcessTree(pid, false)
+}
+
+/**
+ * Longest a launch waits for skip times. The lookup runs while the stream
+ * resolves, so it is usually done by then; a slow AniSkip or id list never
+ * holds the episode back longer than this, it just plays without skips.
+ */
+export const SKIP_LOOKUP_CAP_MS = 3000
+
+/**
+ * Opening, ending and recap times for a series episode: its MyAnimeList id
+ * (anime-ids.ts), then AniSkip. Resolves to [] when either is unknown, on any
+ * error, or after `capMs` (the lookup carries on in the background and is
+ * cached for next time). Never rejects.
+ */
+export function findSkipTimes(
+  imdbId: string,
+  season: number,
+  episode: number,
+  hints?: AnimeIdsHints,
+  capMs = SKIP_LOOKUP_CAP_MS,
+): Promise<SkipTime[]> {
+  const lookup = (async () => {
+    const ids = await lookupAnimeIds(imdbId, season, episode, hints)
+    if (!ids?.malId) return []
+    return getSkipTimes(ids.malId, ids.episodeInEntry ?? episode)
+  })().catch(() => [] as SkipTime[])
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const cap = new Promise<SkipTime[]>((resolve) => {
+    timer = setTimeout(() => {
+      logEvent("play", "skip times took too long; playing without them", { imdbId, season, episode })
+      resolve([])
+    }, capMs)
+  })
+  return Promise.race([lookup, cap]).finally(() => clearTimeout(timer))
+}
+
+/** Skip lookup handed from playTopStream to the launch. */
+export type SkipLookup = { mode: SkipIntroMode; times: Promise<SkipTime[]> }
 
 export function streamKey(imdbId: string, season: number, episode: number): string {
   return `${imdbId}:${season}:${episode}`
@@ -203,6 +393,23 @@ export async function prepareTopStream(
   episode: number,
   kind: MediaKind = "series",
 ): Promise<PreparedStream | null> {
+  // Your own files first: instant, free, and no streaming server needed.
+  const local = await findLocalStream(imdbId, season, episode, kind).catch((err: unknown) => {
+    logEvent("play", "local lookup failed", { error: err instanceof Error ? err.message : String(err) })
+    return null
+  })
+  if (local) {
+    return {
+      key: streamKey(imdbId, season, episode),
+      imdbId,
+      season,
+      episode,
+      playUrl: local.path,
+      label: local.label,
+      preparedAt: Date.now(),
+      local: true,
+    }
+  }
   const streams = await fetchSeriesStreams(imdbId, season, episode, kind)
   if (streams.length === 0) {
     logEvent("play", "no streams", { imdbId, season, episode, kind })
@@ -223,9 +430,18 @@ export async function prepareTopStream(
 }
 
 function launchMpv(
+  mpvBin: string,
   playUrl: string,
   label: string,
-  opts?: { notifyOnExit?: boolean; prefs?: PlaybackPrefs; startAtSec?: number },
+  opts?: {
+    notifyOnExit?: boolean
+    prefs?: PlaybackPrefs
+    startAtSec?: number
+    launchId?: string
+    shouldLaunch?: LaunchGuard
+    /** More mpv options (skip script), added before the "--" separator. */
+    extraArgs?: string[]
+  },
 ): void {
   const mpvArgs = [
     "--fullscreen",
@@ -243,21 +459,118 @@ function launchMpv(
   if (fs.existsSync(DIALOGUE_SUB_SCRIPT)) {
     mpvArgs.push(`--script=${DIALOGUE_SUB_SCRIPT}`)
   }
-  const useWrapper = !!opts?.notifyOnExit && fs.existsSync(MPV_WRAPPER)
-  if (useWrapper && fs.existsSync(CLOSE_SCRIPT)) {
+  const notify = !!opts?.notifyOnExit
+  // Linux runs mpv through scripts/mpv-play.sh (it outlives a server restart);
+  // macOS and Windows have no bash to rely on, so the server watches mpv itself.
+  const useWrapper =
+    notify && currentOs() === "linux" && fs.existsSync(MPV_WRAPPER) && !!findExecutable("bash")
+  const watchHere = notify && !useWrapper
+  if ((useWrapper || watchHere) && fs.existsSync(CLOSE_SCRIPT)) {
     mpvArgs.push(`--script=${CLOSE_SCRIPT}`)
   }
+  // After mpvLanguageArgs' --script-opts=, which these append to (they use
+  // --script-opts-append, so the subtitle script keeps its options).
+  mpvArgs.push(...(opts?.extraArgs ?? []))
   // "--" ends mpv's options, so a stream URL can never be read as an option
   // such as --script=... (which would run arbitrary code).
   mpvArgs.push("--", playUrl)
 
+  const launchId = cleanLaunchId(opts?.launchId)
+  // Sent back with the exit report, so a report from an older mpv is ignored.
+  const extraEnv = launchId ? { NIGHTSCREEN_LAUNCH_ID: launchId } : undefined
+  const run: RunOptions = { unit: MPV_UNIT, extraEnv, retryIf: opts?.shouldLaunch ?? (() => true) }
   if (useWrapper) {
     // The wrapper reads this token to report the end of an episode when a PIN is set.
     if (accessPin()) internalToken()
-    runUser("bash", [MPV_WRAPPER, ...mpvArgs])
+    trackPlayer(runUser("bash", [MPV_WRAPPER, ...mpvArgs], run), true)
+  } else if (watchHere) {
+    launchWatched(mpvBin, mpvArgs, launchId)
   } else {
-    runUser("mpv", mpvArgs)
+    trackPlayer(runUser(mpvBin, mpvArgs, run), true)
   }
+}
+
+/** Launch ids are short tokens; anything else is dropped rather than passed on. */
+export function cleanLaunchId(value: unknown): string | undefined {
+  return typeof value === "string" && /^[A-Za-z0-9-]{1,64}$/.test(value) ? value : undefined
+}
+
+export type ExitReport = (
+  | { action: "ended" }
+  | { action: "failed"; code: number }
+  | { action: "closed"; position: number; duration: number }
+) & { launchId?: string }
+
+/**
+ * Exit codes that mean mpv was stopped from outside (by Nightscreen, the
+ * session ending or a signal): nothing to report. 4 is mpv's own "quit by
+ * signal or by the app"; 129, 130, 137 and 143 are SIGHUP, SIGINT, SIGKILL
+ * and SIGTERM as a shell reports them.
+ */
+const STOPPED_CODES = new Set([STOPPED_BY_APP, 129, 130, 137, 143])
+
+/**
+ * What to tell Nightscreen when mpv exits, the same way scripts/mpv-play.sh
+ * does: 0 is the end of the episode, 7 is closed by hand (with where it was,
+ * from mpv-nightscreen-close.lua), and any other code is a failure, such as
+ * 2 for a stream mpv couldn't open, so the next episode starts right away.
+ */
+export function exitReport(
+  code: number | null,
+  closeFileText: string | null,
+  launchId?: string,
+): ExitReport | null {
+  const id = cleanLaunchId(launchId)
+  const tag = id ? { launchId: id } : {}
+  if (code === null || STOPPED_CODES.has(code)) return null
+  if (code === 0) return { action: "ended", ...tag }
+  if (code !== 7) return { action: "failed", code, ...tag }
+  const [pos, dur] = (closeFileText ?? "").trim().split(/\s+/)
+  const whole = (value: string | undefined) => (value && /^-?\d+$/.test(value) ? Number(value) : -1)
+  return { action: "closed", position: whole(pos), duration: whole(dur), ...tag }
+}
+
+async function reportExit(report: ExitReport): Promise<void> {
+  const headers: Record<string, string> = { "Content-Type": "application/json" }
+  // Lets the report through when a PIN is set.
+  if (accessPin()) headers["X-Nightscreen-Token"] = internalToken()
+  try {
+    await fetch(`http://127.0.0.1:${appPort()}/api/tv`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify(report),
+      signal: AbortSignal.timeout(8000),
+    })
+  } catch (err) {
+    logEvent("play", "exit report failed", { error: err instanceof Error ? err.message : String(err) })
+  }
+}
+
+/** Start mpv as this server's child and report how it ends (macOS, Windows). */
+function launchWatched(mpvBin: string, mpvArgs: string[], launchId?: string): void {
+  const closeFile = path.join(os.tmpdir(), `nightscreen-close-${process.pid}-${Date.now()}.txt`)
+  const child = spawn(mpvBin, mpvArgs, {
+    stdio: "ignore",
+    windowsHide: false,
+    env: { ...sessionEnv(), NIGHTSCREEN_CLOSE_FILE: closeFile },
+  })
+  trackPlayer(child, false)
+  child.on("error", (err) => {
+    logEvent("play", "mpv failed to start", { error: err.message })
+    // Nothing will play, so let Nightscreen move on instead of waiting.
+    void reportExit({ action: "failed", code: -1, ...(launchId ? { launchId } : {}) })
+  })
+  child.on("exit", (code) => {
+    let text: string | null = null
+    try {
+      text = fs.readFileSync(closeFile, "utf8")
+    } catch {
+      text = null
+    }
+    fs.rm(closeFile, { force: true }, () => undefined)
+    const report = exitReport(code, text, launchId)
+    if (report) void reportExit(report)
+  })
 }
 
 export function isSafePlayUrl(url: string): boolean {
@@ -271,18 +584,33 @@ export function isSafePlayUrl(url: string): boolean {
 
 export async function launchPreparedStream(
   prepared: PreparedStream,
-  opts?: { notifyOnExit?: boolean; shouldLaunch?: LaunchGuard; startAtSec?: number },
+  opts?: {
+    notifyOnExit?: boolean
+    shouldLaunch?: LaunchGuard
+    startAtSec?: number
+    /** Tags this launch, so exit reports from an older mpv can be told apart. */
+    launchId?: string
+    /** Skip times being looked up for this episode (see findSkipTimes). */
+    skips?: SkipLookup
+  },
 ): Promise<PlayResult> {
-  if (!isSafePlayUrl(prepared.playUrl)) {
+  // A local path only with the flag a folder scan sets; addon data stays http(s).
+  const safe = prepared.local
+    ? isPlayableLocalFile(prepared.playUrl)
+    : isSafePlayUrl(prepared.playUrl)
+  if (!safe) {
     logEvent("play", "unsafe url rejected", { label: prepared.label })
     return {
       ok: false,
       mock: false,
-      detail: "Stream URL isn't http(s), so it wasn't opened",
+      detail: prepared.local
+        ? "That file is gone or isn't a video, so it wasn't opened"
+        : "Stream URL isn't http(s), so it wasn't opened",
       streamTitle: prepared.label,
     }
   }
-  if (!(await commandExists("mpv"))) {
+  const mpvBin = findExecutable("mpv")
+  if (!mpvBin) {
     logEvent("play", "mpv missing", { label: prepared.label })
     return {
       ok: false,
@@ -291,20 +619,29 @@ export async function launchPreparedStream(
       streamTitle: prepared.label,
     }
   }
+  // Skip times (capped, see findSkipTimes), while the old episode still plays.
+  const skipTimes = opts?.skips ? await opts.skips.times.catch(() => []) : []
+  const skipArgs = opts?.skips ? mpvSkipArgs(skipTimes, opts.skips.mode) : []
   // Resolving a stream can take a while; Stop or Next may have happened meanwhile.
   if (opts?.shouldLaunch && !(await opts.shouldLaunch())) {
     return { ok: false, mock: false, cancelled: true, detail: CANCELLED_DETAIL }
   }
-  await stopPreviousPlayer()
-  // Brief pause so pkill settles before the next mpv starts.
+  await stopPlayer()
+  // Brief pause so the old window is gone before the next mpv starts.
   await new Promise((r) => setTimeout(r, 150))
+  // Read before the last check: nothing may be awaited between that check and
+  // starting mpv, or a Stop in between would be missed.
+  const prefs = await currentPrefs()
   if (opts?.shouldLaunch && !(await opts.shouldLaunch())) {
     return { ok: false, mock: false, cancelled: true, detail: CANCELLED_DETAIL }
   }
-  launchMpv(prepared.playUrl, prepared.label, {
+  launchMpv(mpvBin, prepared.playUrl, prepared.label, {
     notifyOnExit: opts?.notifyOnExit ?? true,
-    prefs: await currentPrefs(),
+    prefs,
     startAtSec: opts?.startAtSec,
+    launchId: opts?.launchId,
+    shouldLaunch: opts?.shouldLaunch,
+    extraArgs: skipArgs,
   })
   return {
     ok: true,
@@ -312,6 +649,10 @@ export async function launchPreparedStream(
     detail: `Playing top stream in mpv (subs on): ${prepared.label}`,
     playUrl: prepared.playUrl,
     streamTitle: prepared.label,
+    // Only when mpv got the skip script: the remote's Skip key talks to it.
+    ...(skipArgs.length > 0
+      ? { skips: skipTimes.map(({ kind, start, end }) => ({ kind, start, end })) }
+      : {}),
   }
 }
 
@@ -327,6 +668,12 @@ export async function playTopStream(
     shouldLaunch?: LaunchGuard
     /** Start this many seconds in (resume). */
     startAtSec?: number
+    /** Tags this launch, so exit reports from an older mpv can be told apart. */
+    launchId?: string
+    /** Skip openings, endings and recaps (series only; "off" or missing: don't look). */
+    skipIntros?: SkipIntroMode
+    /** What the caller knows that saves the id lookup a request. */
+    skipHints?: AnimeIdsHints
   },
 ): Promise<PlayResult> {
   const mock = opts?.mock ?? process.env.NIGHTSCREEN_MOCK === "1"
@@ -344,6 +691,14 @@ export async function playTopStream(
     }
   }
 
+  // Looked up while the stream resolves, so it rarely adds any wait.
+  const kind = opts?.kind ?? "series"
+  const skipMode = opts?.skipIntros ?? "off"
+  const skips: SkipLookup | undefined =
+    skipMode !== "off" && kind === "series"
+      ? { mode: skipMode, times: findSkipTimes(imdbId, season, episode, opts?.skipHints) }
+      : undefined
+
   let prepared = opts?.prepared && opts.prepared.key === key ? opts.prepared : null
   // Fresh enough (45 min) — Stremio create URLs stay valid while the swarm is warm.
   if (prepared && Date.now() - prepared.preparedAt > 45 * 60_000) {
@@ -351,14 +706,14 @@ export async function playTopStream(
   }
 
   if (!prepared) {
-    prepared = await prepareTopStream(imdbId, season, episode, opts?.kind ?? "series")
+    prepared = await prepareTopStream(imdbId, season, episode, kind)
   }
   if (!prepared) {
-    logEvent("play", "nothing playable", { imdbId, season, episode, kind: opts?.kind ?? "series" })
+    logEvent("play", "nothing playable", { imdbId, season, episode, kind })
     return {
       ok: false,
       mock: false,
-      detail: "No playable streams from any addon for this episode",
+      detail: "No file in your folders and no playable stream from any addon for this episode",
     }
   }
 
@@ -366,5 +721,7 @@ export async function playTopStream(
     notifyOnExit: opts?.notifyOnExit,
     shouldLaunch: opts?.shouldLaunch,
     startAtSec: opts?.startAtSec,
+    launchId: opts?.launchId,
+    skips,
   })
 }

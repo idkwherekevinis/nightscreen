@@ -2,6 +2,9 @@
   "name": "nightscreen",
   "version": "0.1.0",
   "private": true,
+  "engines": {
+    "node": ">=20.9"
+  },
   "scripts": {
     "dev": "next dev --hostname 0.0.0.0 --port 3847",
     "build": "next build",
@@ -10,7 +13,14 @@
     "test": "vitest run",
     "anime": "./scripts/anime",
     "anime:setup": "./scripts/anime --setup",
-    "anime:stop": "./scripts/anime --stop"
+    "anime:stop": "./scripts/anime --stop",
+    "desktop": "electron desktop",
+    "desktop:prepare": "node desktop/prepare.mjs",
+    "desktop:dist": "node desktop/prepare.mjs && electron-builder",
+    "desktop:dist:linux": "node desktop/prepare.mjs && electron-builder --linux",
+    "desktop:dist:win": "node desktop/prepare.mjs && electron-builder --win",
+    "desktop:dist:mac": "node desktop/prepare.mjs && electron-builder --mac",
+    "typecheck": "next typegen && tsc --noEmit"
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",
@@ -20,7 +30,6 @@
     "next": "16.5.1",
     "react": "19.3.0",
     "react-dom": "19.3.0",
-    "shadcn": "^4.22.1",
     "tw-animate-css": "^1.4.0"
   },
   "devDependencies": {
@@ -28,10 +37,141 @@
     "@types/node": "^20",
     "@types/react": "^19",
     "@types/react-dom": "^19",
+    "electron": "^45.7.0",
+    "electron-builder": "^26.18.0",
     "eslint": "^9",
     "eslint-config-next": "^16.5.1",
+    "shadcn": "^4.22.1",
     "tailwindcss": "^4",
     "typescript": "^5",
     "vitest": "^3.2.7"
+  },
+  "build": {
+    "appId": "io.github.idkwherekevinis.nightscreen",
+    "productName": "Nightscreen",
+    "copyright": "Nightscreen contributors",
+    "directories": {
+      "app": "desktop",
+      "output": "dist-desktop/release",
+      "buildResources": "desktop/build"
+    },
+    "files": [
+      "main.cjs",
+      "icons/**",
+      "package.json",
+      "!**/node_modules/**"
+    ],
+    "extraResources": [
+      {
+        "from": "dist-desktop/server.tar.gz",
+        "to": "server.tar.gz"
+      },
+      {
+        "from": "dist-desktop/server.sha256",
+        "to": "server.sha256"
+      },
+      {
+        "from": "dist-desktop/app-root",
+        "to": "app-root",
+        "filter": [
+          "**/*"
+        ]
+      }
+    ],
+    "linux": {
+      "target": [
+        "AppImage",
+        "deb"
+      ],
+      "category": "AudioVideo",
+      "icon": "desktop/icons",
+      "executableName": "nightscreen",
+      "synopsis": "Anime TV from your shelf, playing in the background",
+      "description": "Nightscreen picks episodes from your shelf and plays them in mpv, one after another, with a phone remote, sleep timer and resume.",
+      "desktop": {
+        "entry": {
+          "StartupWMClass": "Nightscreen",
+          "Keywords": "anime;tv;mpv;stremio;"
+        }
+      },
+      "maintainer": "Nightscreen <noreply@example.invalid>"
+    },
+    "deb": {
+      "depends": [
+        "libgtk-3-0",
+        "libnotify4",
+        "libnss3",
+        "libxss1",
+        "libxtst6",
+        "xdg-utils",
+        "libatspi2.0-0",
+        "libuuid1",
+        "libsecret-1-0",
+        "mpv",
+        "curl",
+        "libgbm1",
+        "libasound2 | libasound2t64"
+      ],
+      "recommends": [
+        "libayatana-appindicator3-1"
+      ]
+    },
+    "appImage": {
+      "artifactName": "Nightscreen-${version}-${arch}.AppImage"
+    },
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "desktop/icons/256x256.png"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "shortcutName": "Nightscreen",
+      "artifactName": "Nightscreen-Setup-${version}-${arch}.${ext}",
+      "include": "desktop/installer.nsh"
+    },
+    "mac": {
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "arm64",
+            "x64"
+          ]
+        },
+        {
+          "target": "zip",
+          "arch": [
+            "arm64",
+            "x64"
+          ]
+        }
+      ],
+      "category": "public.app-category.video",
+      "icon": "desktop/icons/512x512.png",
+      "identity": "-",
+      "hardenedRuntime": false,
+      "gatekeeperAssess": false,
+      "artifactName": "Nightscreen-${version}-${arch}.${ext}"
+    },
+    "dmg": {
+      "title": "Nightscreen ${version}"
+    },
+    "publish": null,
+    "electronLanguages": [
+      "en-US"
+    ],
+    "electronFuses": {
+      "runAsNode": false
+    }
   }
 }

@@ -1,18 +1,28 @@
 import {
   ACCESS_COOKIE,
+  TOKEN_HEADER,
   accessCookieValue,
   accessPin,
+  hasInternalToken,
   pinMatches,
-  recordFailure,
+  reserveAttempt,
   resetFailures,
-  retryAfterSeconds,
 } from "@/lib/access"
-import { rejectCrossSite } from "@/lib/request-guard"
+import { readJsonBody, rejectCrossSite } from "@/lib/request-guard"
 
 export const runtime = "nodejs"
 export const dynamic = "force-dynamic"
 
 const ONE_YEAR = 365 * 24 * 60 * 60
+
+function unlocked(pin: string): Response {
+  const headers = new Headers({ "Content-Type": "application/json" })
+  headers.append(
+    "Set-Cookie",
+    `${ACCESS_COOKIE}=${accessCookieValue(pin)}; Path=/; Max-Age=${ONE_YEAR}; HttpOnly; SameSite=Strict`,
+  )
+  return new Response(JSON.stringify({ ok: true }), { headers })
+}
 
 export async function POST(request: Request) {
   const blocked = rejectCrossSite(request)
@@ -20,24 +30,26 @@ export async function POST(request: Request) {
   const pin = accessPin()
   if (!pin) return Response.json({ ok: true })
 
-  const wait = retryAfterSeconds()
+  // The desktop window and scripts already hold the token, so they can never
+  // be locked out by someone else's wrong guesses.
+  if (hasInternalToken(request.headers.get(TOKEN_HEADER))) return unlocked(pin)
+
+  // Count the try before any await, so concurrent requests can't all slip
+  // past the check while their bodies are still arriving.
+  const wait = reserveAttempt()
   if (wait > 0) {
     return Response.json(
       { error: `Too many wrong tries. Try again in ${wait} seconds.` },
       { status: 429, headers: { "Retry-After": String(wait) } },
     )
   }
-  const body = (await request.json().catch(() => null)) as { pin?: unknown } | null
+  const read = await readJsonBody(request)
+  if (!read.ok) return read.response
+  const body = read.body as { pin?: unknown } | null
   const attempt = typeof body?.pin === "string" ? body.pin.slice(0, 64) : ""
   if (!attempt || !pinMatches(attempt, pin)) {
-    recordFailure()
     return Response.json({ error: "That PIN isn't right" }, { status: 401 })
   }
   resetFailures()
-  const headers = new Headers({ "Content-Type": "application/json" })
-  headers.append(
-    "Set-Cookie",
-    `${ACCESS_COOKIE}=${accessCookieValue(pin)}; Path=/; Max-Age=${ONE_YEAR}; HttpOnly; SameSite=Strict`,
-  )
-  return new Response(JSON.stringify({ ok: true }), { headers })
+  return unlocked(pin)
 }

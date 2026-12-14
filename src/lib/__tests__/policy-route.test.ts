@@ -10,7 +10,26 @@ vi.mock("@/lib/store", () => ({
     return structuredClone(memStore)
   },
 }))
-vi.mock("@/lib/orchestrator", () => ({ clearEpisodeCache: () => undefined }))
+const refreshed: AppStore[] = []
+vi.mock("@/lib/orchestrator", () => ({
+  clearEpisodeCache: () => undefined,
+  refreshPresence: (store: AppStore) => {
+    refreshed.push(store)
+  },
+}))
+let presenceStops = 0
+vi.mock("@/lib/discord", () => ({
+  stopPresence: () => {
+    presenceStops += 1
+  },
+}))
+const stayAwakeCalls: boolean[] = []
+vi.mock("@/lib/stremio", () => ({
+  setStayAwake: async (on: boolean) => {
+    stayAwakeCalls.push(on)
+    return ""
+  },
+}))
 
 const { PUT } = await import("@/app/api/policy/route")
 
@@ -26,6 +45,9 @@ function put(body: unknown) {
 
 beforeEach(() => {
   memStore = structuredClone({ ...DEFAULT_STORE, policy: { ...DEFAULT_POLICY } })
+  stayAwakeCalls.length = 0
+  refreshed.length = 0
+  presenceStops = 0
 })
 
 describe("PUT /api/policy", () => {
@@ -59,5 +81,115 @@ describe("PUT /api/policy", () => {
   it("ignores an unknown audio choice", async () => {
     await put({ audioPreference: "klingon" })
     expect(memStore.policy.audioPreference).toBe("original")
+  })
+
+  it("shortens the binge under way when the binge count goes down", async () => {
+    memStore.policy.bingeCount = 6
+    memStore.runtime.bingeRemaining = 5
+    await put({ bingeCount: 2 })
+    expect(memStore.runtime.bingeRemaining).toBe(1)
+  })
+
+  it("keeps a playing show's own binge count when Behavior's goes down", async () => {
+    memStore.shows = [
+      {
+        id: "a",
+        imdbId: "tt1",
+        name: "A",
+        runtimeMinutes: 24,
+        enabled: true,
+        weight: 1,
+        episodeCount: 12,
+        addedAt: "2026-01-01T00:00:00.000Z",
+        bingeCount: 6,
+      },
+    ]
+    memStore.runtime.nowPlaying = { showId: "a" } as AppStore["runtime"]["nowPlaying"]
+    memStore.runtime.bingeRemaining = 4
+    await put({ bingeCount: 1 })
+    expect(memStore.runtime.bingeRemaining).toBe(4)
+  })
+
+  it("keeps the active channel's binge count when another Behavior setting changes", async () => {
+    memStore.shows = [
+      {
+        id: "a",
+        imdbId: "tt1",
+        name: "A",
+        runtimeMinutes: 24,
+        enabled: true,
+        weight: 1,
+        episodeCount: 12,
+        addedAt: "2026-01-01T00:00:00.000Z",
+      },
+    ]
+    memStore.policy.bingeCount = 1
+    memStore.channels = [{ id: "ch-a", name: "Comfy", showIds: ["tt1"], bingeCount: 4 }]
+    memStore.runtime.activeChannelId = "ch-a"
+    memStore.runtime.nowPlaying = { showId: "a" } as AppStore["runtime"]["nowPlaying"]
+    memStore.runtime.bingeRemaining = 3
+    await put({ skipFiller: true })
+    expect(memStore.runtime.bingeRemaining).toBe(3)
+  })
+
+  it("turns Up next off and on", async () => {
+    expect(memStore.policy.upNext).toBe(true)
+    await put({ upNext: false })
+    expect(memStore.policy.upNext).toBe(false)
+    await put({ upNext: "no" })
+    expect(memStore.policy.upNext).toBe(false)
+  })
+
+  it("releases stay-awake right away when it's turned off while TV mode runs", async () => {
+    memStore.runtime.running = true
+    await put({ stayAwake: false })
+    expect(stayAwakeCalls).toEqual([false])
+  })
+
+  it("leaves stay-awake alone while TV mode is off", async () => {
+    await put({ stayAwake: false })
+    expect(stayAwakeCalls).toEqual([])
+  })
+
+  it("keeps Discord presence off by default and takes only true or false", async () => {
+    expect(DEFAULT_POLICY.discordPresence).toBe(false)
+    await put({ discordPresence: "yes" })
+    expect(memStore.policy.discordPresence).toBe(false)
+    expect(refreshed).toHaveLength(0)
+  })
+
+  it("puts the presence up when Discord is turned on, and closes it when turned off", async () => {
+    await put({ discordPresence: true })
+    expect(memStore.policy.discordPresence).toBe(true)
+    expect(refreshed).toHaveLength(1)
+    expect(refreshed[0]!.policy.discordPresence).toBe(true)
+    expect(presenceStops).toBe(0)
+
+    await put({ discordPresence: true }) // no change: nothing to do
+    expect(refreshed).toHaveLength(1)
+
+    await put({ discordPresence: false })
+    expect(memStore.policy.discordPresence).toBe(false)
+    expect(presenceStops).toBe(1)
+  })
+
+  it("leaves Discord alone when other settings change", async () => {
+    await put({ upNext: false })
+    expect(refreshed).toHaveLength(0)
+    expect(presenceStops).toBe(0)
+  })
+
+  it("takes off, button or auto for skipping openings, and nothing else", async () => {
+    expect(DEFAULT_POLICY.skipIntros).toBe("button")
+    await put({ skipIntros: "auto" })
+    expect(memStore.policy.skipIntros).toBe("auto")
+    await put({ skipIntros: "off" })
+    expect(memStore.policy.skipIntros).toBe("off")
+    await put({ skipIntros: "always" })
+    expect(memStore.policy.skipIntros).toBe("off")
+    await put({ skipIntros: true })
+    expect(memStore.policy.skipIntros).toBe("off")
+    await put({ skipIntros: "button" })
+    expect(memStore.policy.skipIntros).toBe("button")
   })
 })

@@ -1,0 +1,168 @@
+import { describe, expect, it } from "vitest"
+import { currentOs, findExecutable, installHint } from "@/lib/platform"
+import { exitReport, systemdRunArgs } from "@/lib/player"
+import { stayAwakeCommand } from "@/lib/stremio"
+
+const only = (...files: string[]) => (file: string) => files.includes(file)
+
+describe("currentOs", () => {
+  it("names the three systems", () => {
+    expect(currentOs("linux")).toBe("linux")
+    expect(currentOs("darwin")).toBe("mac")
+    expect(currentOs("win32")).toBe("windows")
+  })
+})
+
+describe("findExecutable", () => {
+  it("finds a program on PATH", () => {
+    const found = findExecutable("mpv", {
+      platform: "linux",
+      env: { PATH: "/usr/bin:/home/k/bin" },
+      exists: only("/home/k/bin/mpv"),
+    })
+    expect(found).toBe("/home/k/bin/mpv")
+  })
+
+  it("finds Homebrew's mpv when a Mac app starts with a bare PATH", () => {
+    const found = findExecutable("mpv", {
+      platform: "darwin",
+      env: { PATH: "/usr/bin:/bin", HOME: "/Users/k" },
+      exists: only("/opt/homebrew/bin/mpv"),
+    })
+    expect(found).toBe("/opt/homebrew/bin/mpv")
+  })
+
+  it("adds .exe on Windows and checks Scoop", () => {
+    expect(
+      findExecutable("mpv", {
+        platform: "win32",
+        env: { Path: "C:\\Tools;C:\\Windows", PATHEXT: ".COM;.EXE" },
+        exists: only("C:\\Tools\\mpv.exe"),
+      }),
+    ).toBe("C:\\Tools\\mpv.exe")
+    expect(
+      findExecutable("mpv", {
+        platform: "win32",
+        env: { Path: "", USERPROFILE: "C:\\Users\\k" },
+        exists: only("C:\\Users\\k\\scoop\\shims\\mpv.exe"),
+      }),
+    ).toBe("C:\\Users\\k\\scoop\\shims\\mpv.exe")
+  })
+
+  it("finds Stremio 4 where its Windows installer puts it", () => {
+    expect(
+      findExecutable("stremio", {
+        platform: "win32",
+        env: { Path: "", LOCALAPPDATA: "C:\\Users\\k\\AppData\\Local" },
+        exists: only("C:\\Users\\k\\AppData\\Local\\Programs\\LNV\\Stremio-4\\stremio.exe"),
+      }),
+    ).toBe("C:\\Users\\k\\AppData\\Local\\Programs\\LNV\\Stremio-4\\stremio.exe")
+  })
+
+  it("prefers NIGHTSCREEN_MPV when it points at a file", () => {
+    const found = findExecutable("mpv", {
+      platform: "linux",
+      env: { PATH: "/usr/bin", NIGHTSCREEN_MPV: "/opt/mpv/mpv" },
+      exists: only("/opt/mpv/mpv", "/usr/bin/mpv"),
+    })
+    expect(found).toBe("/opt/mpv/mpv")
+  })
+
+  it("prefers mpv.exe over the mpv.com console wrapper on Windows", () => {
+    expect(
+      findExecutable("mpv", {
+        platform: "win32",
+        env: { Path: "C:\\Tools", PATHEXT: ".COM;.EXE;.BAT" },
+        exists: only("C:\\Tools\\mpv.com", "C:\\Tools\\mpv.exe"),
+      }),
+    ).toBe("C:\\Tools\\mpv.exe")
+  })
+
+  it("returns null when the program is nowhere", () => {
+    expect(findExecutable("mpv", { platform: "linux", env: { PATH: "/usr/bin" }, exists: () => false })).toBeNull()
+  })
+})
+
+describe("installHint", () => {
+  it("gives each system its own way to get mpv", () => {
+    expect(installHint("mpv", "mac")).toMatch(/brew install mpv/)
+    expect(installHint("mpv", "windows")).toMatch(/mpv\.exe/)
+    expect(installHint("mpv", "linux")).toMatch(/apt install mpv/)
+  })
+})
+
+describe("exitReport", () => {
+  it("moves on when an episode reaches its end", () => {
+    expect(exitReport(0, null)).toEqual({ action: "ended" })
+  })
+
+  it("stops and remembers the spot when the player is closed by hand", () => {
+    expect(exitReport(7, "612 1420\n")).toEqual({ action: "closed", position: 612, duration: 1420 })
+    expect(exitReport(7, null)).toEqual({ action: "closed", position: -1, duration: -1 })
+    expect(exitReport(7, "nope")).toEqual({ action: "closed", position: -1, duration: -1 })
+  })
+
+  it("reports nothing when Nightscreen or a signal stopped mpv", () => {
+    expect(exitReport(4, null)).toBeNull()
+    expect(exitReport(143, null)).toBeNull()
+    expect(exitReport(null, null)).toBeNull()
+  })
+
+  it("reports a stream mpv couldn't open, so the next one starts now", () => {
+    expect(exitReport(2, null)).toEqual({ action: "failed", code: 2 })
+    expect(exitReport(1, null)).toEqual({ action: "failed", code: 1 })
+  })
+
+  it("tags the report with the launch id, and drops a malformed one", () => {
+    expect(exitReport(0, null, "abc-123")).toEqual({ action: "ended", launchId: "abc-123" })
+    expect(exitReport(0, null, "bad id; rm")).toEqual({ action: "ended" })
+  })
+})
+
+describe("stayAwakeCommand", () => {
+  it("uses caffeinate on a Mac, tied to the server's life", () => {
+    const cmd = stayAwakeCommand("mac", () => "/usr/bin/caffeinate", 4242)
+    expect(cmd?.args).toEqual(["-i", "-w", "4242"])
+  })
+
+  it("uses PowerShell on Windows, encoded", () => {
+    const cmd = stayAwakeCommand("windows", () => null, 4242)
+    expect(cmd?.command).toBe("powershell.exe")
+    const encoded = cmd?.args.at(-1) ?? ""
+    const script = Buffer.from(encoded, "base64").toString("utf16le")
+    expect(script).toMatch(/SetThreadExecutionState/)
+    expect(script).toMatch(/Get-Process -Id 4242/)
+  })
+
+  it("uses systemd-inhibit on Linux, and nothing when it's missing", () => {
+    expect(stayAwakeCommand("linux", () => "/usr/bin/systemd-inhibit")?.command).toBe("/usr/bin/systemd-inhibit")
+    expect(stayAwakeCommand("linux", () => null)).toBeNull()
+  })
+
+  it("ties the Linux inhibit to the server's life, not 'sleep infinity'", () => {
+    const args = stayAwakeCommand("linux", () => "/usr/bin/systemd-inhibit", 4242)?.args ?? []
+    expect(args).not.toContain("infinity")
+    expect(args.at(-1)).toBe("while kill -0 4242 2>/dev/null; do sleep 30; done")
+  })
+})
+
+describe("systemdRunArgs", () => {
+  it("runs Nightscreen's mpv under its own unit and passes the launch id", () => {
+    const args = systemdRunArgs(
+      { HOME: "/home/k", DISPLAY: ":0", NIGHTSCREEN_PORT: "3847", NIGHTSCREEN_LAUNCH_ID: "abc-1" },
+      "bash",
+      ["/app/scripts/mpv-play.sh", "--", "http://x/0"],
+      { unit: "nightscreen-mpv", extraEnv: { NIGHTSCREEN_LAUNCH_ID: "abc-1" } },
+    )
+    expect(args).toContain("--unit=nightscreen-mpv")
+    expect(args).toContain("--collect")
+    expect(args).toContain("--setenv=NIGHTSCREEN_LAUNCH_ID=abc-1")
+    expect(args).toContain("--setenv=DISPLAY=:0")
+    expect(args.slice(-4)).toEqual(["bash", "/app/scripts/mpv-play.sh", "--", "http://x/0"])
+  })
+
+  it("gives other programs (Stremio) no fixed unit name", () => {
+    const args = systemdRunArgs({ HOME: "/home/k" }, "/usr/bin/stremio", [])
+    expect(args.some((a) => a.startsWith("--unit="))).toBe(false)
+  })
+})

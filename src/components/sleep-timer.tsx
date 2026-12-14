@@ -1,7 +1,8 @@
 "use client"
 
-import { useEffect, useState, useTransition } from "react"
+import { useRef, useState, useTransition } from "react"
 import { Moon } from "lucide-react"
+import { usePoll } from "@/hooks/use-poll"
 import type { AppStore, SleepTimer as SleepState } from "@/lib/types"
 
 type Choice = { label: string; value: number | "episode" | null }
@@ -19,7 +20,8 @@ function remaining(at: string, now: number): string {
   const totalMin = Math.ceil(ms / 60_000)
   const h = Math.floor(totalMin / 60)
   const m = totalMin % 60
-  return h > 0 ? `${h} hr ${m} min` : `${m} min`
+  if (h > 0) return m > 0 ? `${h} hr ${m} min` : `${h} hr`
+  return `${m} min`
 }
 
 export function describeSleep(sleep: SleepState | undefined, now: number): string {
@@ -44,16 +46,12 @@ export function SleepTimer({
 }) {
   const [pending, startTransition] = useTransition()
   const [now, setNow] = useState<number | null>(null)
+  // The chip picked here, tied to the stop time it produced, so "1 hr" stays
+  // lit while that timer runs even though less than an hour is left.
+  const [picked, setPicked] = useState<{ minutes: number; at: string } | null>(null)
+  const chips = useRef<(HTMLButtonElement | null)[]>([])
 
-  useEffect(() => {
-    const tick = () => setNow(Date.now())
-    const first = setTimeout(tick, 0)
-    const id = setInterval(tick, 15_000)
-    return () => {
-      clearTimeout(first)
-      clearInterval(id)
-    }
-  }, [])
+  usePoll(() => setNow(Date.now()), 15_000)
 
   function choose(value: Choice["value"]) {
     startTransition(async () => {
@@ -65,40 +63,70 @@ export function SleepTimer({
         })
         const data = await res.json()
         if (!res.ok) throw new Error(data.error || "Couldn't set the sleep timer")
-        onStore(data as AppStore)
+        const next = data as AppStore
+        const at = next.runtime?.sleep?.at
+        setPicked(typeof value === "number" && at ? { minutes: value, at } : null)
+        onStore(next)
       } catch (err) {
         onError(err instanceof Error ? err.message : "Couldn't set the sleep timer")
       }
     })
   }
 
-  const active: Choice["value"] = sleep?.afterEpisode ? "episode" : null
+  const active = activeChoice(sleep, picked, now)
+  const enabledIndexes = CHOICES.map((c, i) => (pending || (!running && c.value !== null) ? -1 : i)).filter(
+    (i) => i >= 0,
+  )
+  const selectedIndex = CHOICES.findIndex((c) => c.value === active)
+  const tabStop = enabledIndexes.includes(selectedIndex) ? selectedIndex : (enabledIndexes[0] ?? -1)
+
+  function onKeyDown(event: React.KeyboardEvent, index: number) {
+    const step =
+      event.key === "ArrowRight" || event.key === "ArrowDown"
+        ? 1
+        : event.key === "ArrowLeft" || event.key === "ArrowUp"
+          ? -1
+          : 0
+    if (!step || enabledIndexes.length === 0) return
+    event.preventDefault()
+    const at = enabledIndexes.indexOf(index)
+    const next = enabledIndexes[(at + step + enabledIndexes.length) % enabledIndexes.length]
+    chips.current[next]?.focus()
+  }
+
   return (
     <div className={compact ? "space-y-2" : "space-y-3"}>
-      <div className="flex items-center gap-2 text-sm">
-        <Moon className="size-4 text-[var(--ns-muted)]" />
-        <span className="font-medium text-[var(--ns-ink)]">Sleep timer</span>
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
+        <Moon className="size-4 text-[var(--ns-muted)]" aria-hidden />
+        <span className="whitespace-nowrap font-medium text-[var(--ns-ink)]">Sleep timer</span>
         <span className="text-[var(--ns-muted)]">
           · {now == null ? "…" : describeSleep(sleep, now)}
         </span>
       </div>
-      <div className="flex flex-wrap gap-2" role="group" aria-label="Sleep timer">
-        {CHOICES.map((choice) => {
-          const selected =
-            choice.value === null
-              ? !sleep?.at && !sleep?.afterEpisode
-              : choice.value === active
+      <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Sleep timer">
+        {CHOICES.map((choice, index) => {
+          const selected = choice.value === active
           return (
             <button
               key={choice.label}
+              ref={(el) => {
+                chips.current[index] = el
+              }}
               type="button"
-              aria-pressed={selected}
+              role="radio"
+              aria-checked={selected}
+              tabIndex={index === tabStop ? 0 : -1}
               disabled={pending || (!running && choice.value !== null)}
-              onClick={() => choose(choice.value)}
-              className={`rounded-full border px-3 py-1 text-xs transition-colors disabled:opacity-40 ${
+              onClick={() => {
+                if (!selected) choose(choice.value)
+              }}
+              onKeyDown={(e) => onKeyDown(e, index)}
+              className={`border-2 text-xs transition-colors motion-reduce:transition-none disabled:cursor-not-allowed disabled:border-dashed disabled:text-[var(--ns-line-strong)] ${
+                compact ? "min-h-11 px-4" : "px-3 py-1"
+              } ${
                 selected
-                  ? "border-[var(--ns-mint)] bg-[var(--ns-mint)] text-[#062016]"
-                  : "border-[var(--ns-line)] text-[var(--ns-ink)] hover:bg-white/5"
+                  ? "border-[var(--ns-hot)] bg-[var(--ns-hot)] text-[var(--ns-on-hot)]"
+                  : "border-[var(--input)] text-[var(--ns-ink)] hover:bg-white/5"
               }`}
             >
               {choice.label}
@@ -111,4 +139,19 @@ export function SleepTimer({
       ) : null}
     </div>
   )
+}
+
+/** Which chip a timer matches: the one picked here, else the nearest fit. */
+function activeChoice(
+  sleep: SleepState | undefined,
+  picked: { minutes: number; at: string } | null,
+  now: number | null,
+): Choice["value"] {
+  if (sleep?.afterEpisode) return "episode"
+  if (!sleep?.at) return null
+  if (picked && picked.at === sleep.at) return picked.minutes
+  // Set from another screen: light the smallest chip that covers what's left.
+  const left = now == null ? 0 : Math.max(0, Date.parse(sleep.at) - now) / 60_000
+  const minutes = CHOICES.flatMap((c) => (typeof c.value === "number" ? [c.value] : []))
+  return minutes.find((m) => m >= left - 0.5) ?? minutes[minutes.length - 1]
 }

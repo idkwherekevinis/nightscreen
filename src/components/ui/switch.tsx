@@ -3,19 +3,26 @@
 import { Switch as SwitchPrimitive } from "@base-ui/react/switch"
 import { cn } from "cn"
 
-function Switch({
-  className,
-  size = "default",
-  ...props
-}: SwitchPrimitive.Root.Props & {
-  size?: "sm" | "default"
-}) {
+/**
+ * Square switch. Off: dark track with a visible border and a grey thumb.
+ * On: pink track with a near-black thumb. ToggleRow draws the same shape.
+ */
+export const switchTrackClass =
+  "relative inline-flex h-5 w-9 shrink-0 items-center border-2 transition-colors motion-reduce:transition-none"
+export const switchTrackOn = "border-[var(--ns-hot)] bg-[var(--ns-hot)]"
+export const switchTrackOff = "border-[var(--input)] bg-[var(--ns-panel-2)]"
+export const switchThumbClass = "block size-3 transition-transform motion-reduce:transition-none"
+export const switchThumbOn = "translate-x-[18px] bg-[var(--ns-on-hot)]"
+export const switchThumbOff = "translate-x-[2px] bg-[var(--ns-muted)]"
+
+function Switch({ className, ...props }: SwitchPrimitive.Root.Props) {
   return (
     <SwitchPrimitive.Root
       data-slot="switch"
-      data-size={size}
       className={cn(
-        "peer group/switch relative inline-flex shrink-0 items-center rounded-full border border-transparent transition-all outline-none group-has-[:focus-visible]/field-label:border-transparent group-has-[:focus-visible]/field-label:ring-0 after:absolute after:-inset-x-3 after:-inset-y-2 focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 aria-invalid:border-destructive aria-invalid:ring-3 aria-invalid:ring-destructive/20 data-[size=default]:h-[18.4px] data-[size=default]:w-[32px] data-[size=sm]:h-[14px] data-[size=sm]:w-[24px] dark:aria-invalid:border-destructive/50 dark:aria-invalid:ring-destructive/40 data-checked:bg-primary data-unchecked:bg-input dark:data-unchecked:bg-input/80 data-disabled:cursor-not-allowed data-disabled:opacity-50",
+        "peer group/switch after:absolute after:-inset-x-3 after:-inset-y-2 data-disabled:cursor-not-allowed data-disabled:opacity-50",
+        switchTrackClass,
+        "data-checked:border-[var(--ns-hot)] data-checked:bg-[var(--ns-hot)] data-unchecked:border-[var(--input)] data-unchecked:bg-[var(--ns-panel-2)]",
         className
       )}
       {...props}
@@ -23,10 +30,10 @@ function Switch({
       <SwitchPrimitive.Thumb
         data-slot="switch-thumb"
         className={cn(
-          "pointer-events-none block rounded-full bg-background ring-0 transition-transform",
-          "group-data-[size=default]/switch:size-4 group-data-[size=sm]/switch:size-3",
-          "group-data-checked/switch:translate-x-[calc(100%-2px)] group-data-unchecked/switch:translate-x-0",
-          "dark:group-data-checked/switch:bg-primary-foreground dark:group-data-unchecked/switch:bg-foreground",
+          "pointer-events-none",
+          switchThumbClass,
+          "group-data-checked/switch:translate-x-[18px] group-data-checked/switch:bg-[var(--ns-on-hot)]",
+          "group-data-unchecked/switch:translate-x-[2px] group-data-unchecked/switch:bg-[var(--ns-muted)]",
         )}
       />
     </SwitchPrimitive.Root>

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { rejectCrossSite } from "@/lib/request-guard"
+import { MAX_JSON_BYTES, readJsonBody, rejectCrossSite } from "@/lib/request-guard"
 
 function req(method: string, headers: Record<string, string>) {
   return new Request("http://127.0.0.1:3847/api/tv", {
@@ -62,5 +62,45 @@ describe("rejectCrossSite", () => {
       body: "{}",
     })
     expect(rejectCrossSite(r)).toBeNull()
+  })
+
+  it("ignores X-Forwarded-Host, which the client controls", () => {
+    const r = req("POST", {
+      origin: "http://evil.example",
+      "x-forwarded-host": "evil.example",
+      "content-type": "application/json",
+    })
+    expect(rejectCrossSite(r)?.status).toBe(403)
+  })
+})
+
+describe("readJsonBody", () => {
+  function post(body: string, headers: Record<string, string> = {}) {
+    return new Request("http://127.0.0.1:3847/api/x", { method: "POST", headers, body })
+  }
+
+  it("parses JSON and treats anything else as null", async () => {
+    expect(await readJsonBody(post('{"a":1}'))).toEqual({ ok: true, body: { a: 1 } })
+    expect(await readJsonBody(post("nope"))).toEqual({ ok: true, body: null })
+  })
+
+  it("refuses bodies over 64 KB, declared or not", async () => {
+    const big = JSON.stringify({ x: "y".repeat(MAX_JSON_BYTES) })
+    const declared = await readJsonBody(post(big, { "content-length": String(big.length) }))
+    expect(declared.ok).toBe(false)
+    if (!declared.ok) expect(declared.response.status).toBe(413)
+    const streamed = new Request("http://127.0.0.1:3847/api/x", {
+      method: "POST",
+      body: new ReadableStream({
+        start(c) {
+          c.enqueue(new TextEncoder().encode(big))
+          c.close()
+        },
+      }),
+      // @ts-expect-error Node's fetch needs this for a streamed body.
+      duplex: "half",
+    })
+    const result = await readJsonBody(streamed)
+    expect(result.ok).toBe(false)
   })
 })

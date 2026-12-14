@@ -1,16 +1,28 @@
 "use client"
 
-import { useEffect, useState } from "react"
-import { ArrowDown, ArrowUp, LoaderCircle, Plus, RotateCcw, Trash2 } from "lucide-react"
+import { useEffect, useRef, useState } from "react"
+import {
+  ArrowDown,
+  ArrowUp,
+  FolderPlus,
+  LoaderCircle,
+  Plus,
+  RefreshCw,
+  RotateCcw,
+  Trash2,
+} from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { ToggleRow } from "@/components/toggle-row"
-import type { StreamSource } from "@/lib/types"
+import type { FolderSummary } from "@/lib/local-library"
+import type { FolderSource, SourceRow, StreamSource } from "@/lib/types"
 
 type SourcesPayload = {
-  sources: StreamSource[]
+  sources: SourceRow[]
   usingDefaults: boolean
   fromEnv: string[]
+  /** What each enabled folder holds (missing from an older server). */
+  folders?: FolderSummary[]
   error?: string
 }
 
@@ -24,6 +36,10 @@ async function call(method: string, body?: unknown): Promise<SourcesPayload> {
   const data = (await res.json().catch(() => ({}))) as Partial<SourcesPayload>
   if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`)
   return data as SourcesPayload
+}
+
+function isFolder(source: SourceRow): source is FolderSource {
+  return source.kind === "folder"
 }
 
 export function describeSource(source: StreamSource): { title: string; detail: string } {
@@ -45,27 +61,75 @@ export function describeSource(source: StreamSource): { title: string; detail: s
   return { title: source.name || host, detail }
 }
 
+const plural = (n: number, word: string) => `${n.toLocaleString()} ${word}${n === 1 ? "" : "s"}`
+
+/** "Folder · /media/anime · 340 videos, 312 matched to your shelf" */
+export function describeFolder(
+  source: FolderSource,
+  summary: FolderSummary | undefined,
+): { title: string; detail: string; shows: string } {
+  const title = source.name || source.path.split(/[\\/]/).filter(Boolean).pop() || source.path
+  let counts: string
+  if (!source.enabled) counts = "off"
+  else if (!summary || summary.scanning) counts = "scanning…"
+  else if (summary.error) counts = "can't be read right now"
+  else {
+    counts = `${plural(summary.videos, "video")}${summary.truncated ? "+" : ""}, ${summary.matched.toLocaleString()} matched to your shelf`
+  }
+  const list = summary?.shows ?? []
+  const shows = list
+    .slice(0, 4)
+    .map((s) => `${s.name} ${s.files}`)
+    .join(" · ")
+  return {
+    title,
+    detail: `Folder · ${source.path} · ${counts}`,
+    shows: shows ? `${shows}${list.length > 4 ? " · …" : ""}` : "",
+  }
+}
+
 export function StreamSources() {
   const [data, setData] = useState<SourcesPayload | null>(null)
   const [draft, setDraft] = useState("")
+  const [folderDraft, setFolderDraft] = useState("")
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [localOnly, setLocalOnly] = useState<boolean | null>(null)
+  const polls = useRef(0)
 
   useEffect(() => {
     let alive = true
     call("GET")
       .then((next) => alive && setData(next))
       .catch((err: Error) => alive && setError(err.message))
+    fetch("/api/policy", { cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((body: { policy?: { localOnly?: boolean } } | null) => {
+        if (alive && body?.policy) setLocalOnly(!!body.policy.localOnly)
+      })
+      .catch(() => undefined)
     return () => {
       alive = false
     }
   }, [])
+
+  // A first scan of a big folder can take a moment: look again a few times.
+  const scanning = data?.folders?.some((f) => f.scanning) ?? false
+  useEffect(() => {
+    if (!scanning || busy || polls.current >= 10) return
+    const timer = setTimeout(() => {
+      polls.current += 1
+      call("GET").then(setData).catch(() => undefined)
+    }, 2500)
+    return () => clearTimeout(timer)
+  }, [scanning, busy, data])
 
   async function run(task: () => Promise<SourcesPayload>) {
     setBusy(true)
     setError(null)
     try {
       setData(await task())
+      polls.current = 0
       return true
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err))
@@ -75,135 +139,299 @@ export function StreamSources() {
     }
   }
 
-  function save(sources: StreamSource[]) {
-    if (!data) return
-    setData({ ...data, sources, usingDefaults: false })
-    void run(() => call("PUT", { sources }))
-  }
-
-  function move(index: number, delta: number) {
-    if (!data) return
-    const next = [...data.sources]
-    const target = index + delta
-    if (target < 0 || target >= next.length) return
-    ;[next[index], next[target]] = [next[target], next[index]]
-    save(next)
-  }
-
   const sources = data?.sources ?? []
+  const folders = sources.filter(isFolder)
+  const addons = sources.filter((s): s is StreamSource => !isFolder(s))
+
+  function save(nextFolders: FolderSource[], nextAddons: StreamSource[]) {
+    if (!data) return
+    const next: SourceRow[] = [...nextFolders, ...nextAddons]
+    setData({ ...data, sources: next, usingDefaults: false })
+    void run(() => call("PUT", { sources: next }))
+  }
+
+  function moved<T>(list: T[], index: number, delta: number): T[] {
+    const target = index + delta
+    if (target < 0 || target >= list.length) return list
+    const next = [...list]
+    ;[next[index], next[target]] = [next[target]!, next[index]!]
+    return next
+  }
+
+  async function saveLocalOnly(value: boolean) {
+    const before = localOnly
+    setLocalOnly(value)
+    try {
+      const res = await fetch("/api/policy", {
+        method: "PUT",
+        cache: "no-store",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ localOnly: value }),
+      })
+      if (!res.ok) throw new Error(`Couldn't save that setting (${res.status})`)
+    } catch (err) {
+      setLocalOnly(before)
+      setError(err instanceof Error ? err.message : String(err))
+    }
+  }
+
+  const summaryFor = (path: string) => data?.folders?.find((f) => f.path === path)
   const enabledCount = sources.filter((s) => s.enabled).length + (data?.fromEnv.length ?? 0)
 
   return (
-    <div className="ns-panel space-y-4 p-5 md:p-6">
+    <div className="ns-panel space-y-5 p-5 md:p-6">
       <div>
-        <h3 className="font-display text-2xl text-[var(--ns-ink)]">Stream sources</h3>
+        <h3 className="font-display text-3xl uppercase leading-none text-[var(--ns-ink)]">Stream sources</h3>
         <p className="text-sm text-[var(--ns-muted)]">
-          Stremio addons asked for streams, in this order. Paste an addon&apos;s
-          install or manifest link to add one.
+          Your own folders are checked first: a file there plays at once, with no
+          addon and no Stremio. Addons are asked only when no file matches.
         </p>
       </div>
 
       {!data && !error ? (
-        <p className="flex items-center gap-2 text-sm text-[var(--ns-muted)]">
-          <LoaderCircle className="size-4 animate-spin" /> Loading sources…
-        </p>
-      ) : null}
-
-      {data && data.fromEnv.length > 0 ? (
-        <p className="text-xs text-[var(--ns-muted)]">
-          {data.fromEnv.length} more from NIGHTSCREEN_STREAM_ADDONS, always asked first.
+        <p className="flex items-center gap-2 text-sm text-[var(--ns-muted)]" role="status">
+          <LoaderCircle className="size-4 animate-spin motion-reduce:animate-none" /> Loading sources…
         </p>
       ) : null}
 
       {data ? (
-        <ul className="space-y-2">
-          {sources.map((source, index) => {
-            const { title, detail } = describeSource(source)
-            return (
-              <li
-                key={source.url}
-                className="rounded-md border border-[var(--ns-line)] px-3 py-2"
-              >
-                <ToggleRow
-                  id={`source-${index}`}
-                  label={title}
-                  checked={source.enabled}
-                  onChange={(enabled) =>
-                    save(sources.map((s, i) => (i === index ? { ...s, enabled } : s)))
-                  }
-                />
-                <div className="flex items-center justify-between gap-2">
-                  <p
-                    className="truncate text-xs text-[var(--ns-muted)]"
-                    title={source.url}
+        <section className="space-y-2" aria-labelledby="folders-heading">
+          <p id="folders-heading" className="ns-kicker text-[var(--ns-muted)]">
+            Your folders · checked first
+          </p>
+          {folders.length === 0 ? (
+            <p className="text-xs text-[var(--ns-muted)]">
+              No folders yet. Files named like{" "}
+              <code className="font-mono text-[var(--ns-ink)]">Show Name - 04.mkv</code> or{" "}
+              <code className="font-mono text-[var(--ns-ink)]">Show Name S01E04.mkv</code>, in a
+              folder named after the show, are matched to your shelf.
+            </p>
+          ) : (
+            <ul className="space-y-2">
+              {folders.map((source, index) => {
+                const { title, detail, shows } = describeFolder(source, summaryFor(source.path))
+                return (
+                  <li
+                    key={source.id ?? source.path}
+                    className="min-w-0 border-2 border-[var(--ns-line)] px-3 py-2"
                   >
-                    {detail}
-                  </p>
-                  <div className="flex shrink-0 items-center">
-                    <Button
-                      size="icon-sm"
-                      variant="ghost"
-                      aria-label={`Move ${title} up`}
-                      disabled={busy || index === 0}
-                      onClick={() => move(index, -1)}
-                    >
-                      <ArrowUp />
-                    </Button>
-                    <Button
-                      size="icon-sm"
-                      variant="ghost"
-                      aria-label={`Move ${title} down`}
-                      disabled={busy || index === sources.length - 1}
-                      onClick={() => move(index, 1)}
-                    >
-                      <ArrowDown />
-                    </Button>
-                    <Button
-                      size="icon-sm"
-                      variant="ghost"
-                      aria-label={`Remove ${title}`}
-                      disabled={busy}
-                      onClick={() => save(sources.filter((_, i) => i !== index))}
-                    >
-                      <Trash2 />
-                    </Button>
-                  </div>
+                    <ToggleRow
+                      id={`folder-${index}`}
+                      label={title}
+                      checked={source.enabled}
+                      onChange={(enabled) =>
+                        save(
+                          folders.map((s, i) => (i === index ? { ...s, enabled } : s)),
+                          addons,
+                        )
+                      }
+                    />
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="break-all font-mono text-xs text-[var(--ns-muted)]" title={source.path}>
+                          {detail}
+                        </p>
+                        {shows ? (
+                          <p className="truncate text-xs text-[var(--ns-muted)]" title={shows}>
+                            {shows}
+                          </p>
+                        ) : null}
+                      </div>
+                      <div className="flex shrink-0 items-center">
+                        <Button
+                          size="icon-sm"
+                          variant="ghost"
+                          aria-label={`Move ${title} up`}
+                          disabled={busy || index === 0}
+                          onClick={() => save(moved(folders, index, -1), addons)}
+                        >
+                          <ArrowUp />
+                        </Button>
+                        <Button
+                          size="icon-sm"
+                          variant="ghost"
+                          aria-label={`Move ${title} down`}
+                          disabled={busy || index === folders.length - 1}
+                          onClick={() => save(moved(folders, index, 1), addons)}
+                        >
+                          <ArrowDown />
+                        </Button>
+                        <Button
+                          size="icon-sm"
+                          variant="ghost"
+                          aria-label={`Remove ${title}`}
+                          disabled={busy}
+                          onClick={() => save(folders.filter((_, i) => i !== index), addons)}
+                        >
+                          <Trash2 />
+                        </Button>
+                      </div>
+                    </div>
+                  </li>
+                )
+              })}
+            </ul>
+          )}
+
+          <form
+            className="flex min-w-0 gap-2"
+            onSubmit={(e) => {
+              e.preventDefault()
+              const path = folderDraft.trim()
+              if (!path) return
+              void run(() => call("POST", { kind: "folder", path })).then(
+                (ok) => ok && setFolderDraft(""),
+              )
+            }}
+          >
+            <Input
+              aria-label="Folder path"
+              placeholder="/home/you/Anime or D:\Anime"
+              className="font-mono"
+              value={folderDraft}
+              onChange={(e) => setFolderDraft(e.target.value)}
+              disabled={busy}
+              spellCheck={false}
+              autoCapitalize="off"
+              autoCorrect="off"
+            />
+            <Button type="submit" disabled={busy || !folderDraft.trim()}>
+              {busy ? <LoaderCircle className="animate-spin" /> : <FolderPlus />}
+              Add a folder
+            </Button>
+          </form>
+
+          {folders.length > 0 ? (
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <Button
+                variant="ghost"
+                size="sm"
+                disabled={busy}
+                onClick={() => void run(() => call("POST", { rescan: true }))}
+              >
+                <RefreshCw className={busy ? "animate-spin motion-reduce:animate-none" : undefined} />
+                Rescan
+              </Button>
+              {localOnly !== null ? (
+                <div className="min-w-0 flex-1 basis-60">
+                  <ToggleRow
+                    id="local-only"
+                    label="Only pick episodes I have as files"
+                    checked={localOnly}
+                    onChange={(value) => void saveLocalOnly(value)}
+                  />
                 </div>
-              </li>
-            )
-          })}
-        </ul>
+              ) : null}
+            </div>
+          ) : null}
+        </section>
+      ) : null}
+
+      {data ? (
+        <section className="space-y-2" aria-labelledby="addons-heading">
+          <p id="addons-heading" className="ns-kicker text-[var(--ns-muted)]">
+            Stremio addons · in this order
+          </p>
+          {data.fromEnv.length > 0 ? (
+            <p className="break-words text-xs text-[var(--ns-muted)] [overflow-wrap:anywhere]">
+              {data.fromEnv.length} more from{" "}
+              <code className="break-all font-mono text-[var(--ns-ink)]">NIGHTSCREEN_STREAM_ADDONS</code>,
+              always asked first among addons.
+            </p>
+          ) : null}
+          <ul className="space-y-2">
+            {addons.map((source, index) => {
+              const { title, detail } = describeSource(source)
+              return (
+                <li
+                  key={source.id ?? source.url}
+                  className="min-w-0 border-2 border-[var(--ns-line)] px-3 py-2"
+                >
+                  <ToggleRow
+                    id={`source-${index}`}
+                    label={title}
+                    checked={source.enabled}
+                    onChange={(enabled) =>
+                      save(
+                        folders,
+                        addons.map((s, i) => (i === index ? { ...s, enabled } : s)),
+                      )
+                    }
+                  />
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="truncate text-xs text-[var(--ns-muted)]" title={source.url}>
+                      {detail}
+                    </p>
+                    <div className="flex shrink-0 items-center">
+                      <Button
+                        size="icon-sm"
+                        variant="ghost"
+                        aria-label={`Move ${title} up`}
+                        disabled={busy || index === 0}
+                        onClick={() => save(folders, moved(addons, index, -1))}
+                      >
+                        <ArrowUp />
+                      </Button>
+                      <Button
+                        size="icon-sm"
+                        variant="ghost"
+                        aria-label={`Move ${title} down`}
+                        disabled={busy || index === addons.length - 1}
+                        onClick={() => save(folders, moved(addons, index, 1))}
+                      >
+                        <ArrowDown />
+                      </Button>
+                      <Button
+                        size="icon-sm"
+                        variant="ghost"
+                        aria-label={`Remove ${title}`}
+                        disabled={busy}
+                        onClick={() => save(folders, addons.filter((_, i) => i !== index))}
+                      >
+                        <Trash2 />
+                      </Button>
+                    </div>
+                  </div>
+                </li>
+              )
+            })}
+          </ul>
+
+          <form
+            className="flex min-w-0 gap-2"
+            onSubmit={(e) => {
+              e.preventDefault()
+              const url = draft.trim()
+              if (!url) return
+              void run(() => call("POST", { url })).then((ok) => ok && setDraft(""))
+            }}
+          >
+            <Input
+              aria-label="Addon link"
+              placeholder="https://…/manifest.json"
+              value={draft}
+              onChange={(e) => setDraft(e.target.value)}
+              disabled={busy}
+            />
+            <Button type="submit" disabled={busy || !draft.trim()}>
+              {busy ? <LoaderCircle className="animate-spin" /> : <Plus />}
+              Add
+            </Button>
+          </form>
+        </section>
       ) : null}
 
       {data && enabledCount === 0 ? (
-        <p className="text-sm text-[var(--ns-warn)]">
+        <p className="text-sm text-[var(--ns-warn)]" role="status">
           No sources are on, so nothing can play until you add or turn one on.
         </p>
       ) : null}
 
-      <form
-        className="flex gap-2"
-        onSubmit={(e) => {
-          e.preventDefault()
-          const url = draft.trim()
-          if (!url) return
-          void run(() => call("POST", { url })).then((ok) => ok && setDraft(""))
-        }}
-      >
-        <Input
-          aria-label="Addon link"
-          placeholder="https://…/manifest.json"
-          value={draft}
-          onChange={(e) => setDraft(e.target.value)}
-          disabled={busy || !data}
-        />
-        <Button type="submit" disabled={busy || !data || !draft.trim()}>
-          {busy ? <LoaderCircle className="animate-spin" /> : <Plus />}
-          Add
-        </Button>
-      </form>
-
-      {error ? <p className="text-sm text-[var(--ns-warn)]">{error}</p> : null}
+      {error ? (
+        <p className="break-words text-sm text-[var(--ns-warn)] [overflow-wrap:anywhere]" role="status">
+          {error}
+        </p>
+      ) : null}
 
       {data && !data.usingDefaults ? (
         <Button
@@ -212,7 +440,7 @@ export function StreamSources() {
           disabled={busy}
           onClick={() => void run(() => call("DELETE"))}
         >
-          <RotateCcw /> Use the built-in list
+          <RotateCcw /> Use the built-in addon list
         </Button>
       ) : null}
     </div>
