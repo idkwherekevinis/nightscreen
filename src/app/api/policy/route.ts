@@ -1,3 +1,4 @@
+import { activeChannel, channelPolicy } from "@/lib/channels"
 import { stopPresence } from "@/lib/discord"
 import { logEvent } from "@/lib/log"
 import { clearEpisodeCache, refreshPresence } from "@/lib/orchestrator"
@@ -39,11 +40,11 @@ export async function PUT(request: Request) {
       ),
     }
     // A lower binge count applies to the binge under way, too, unless that
-    // show has its own count.
+    // show (or the active channel) has its own count.
     const playing = s.shows.find((show) => show.id === s.runtime.nowPlaying?.showId)
     s.runtime.bingeRemaining = Math.min(
       s.runtime.bingeRemaining,
-      effectiveBinge(playing, s.policy) - 1,
+      effectiveBinge(playing, channelPolicy(s.policy, activeChannel(s))) - 1,
     )
     if (body.skipSpecials !== undefined && body.skipSpecials !== prevSkip) {
       clearEpisodeCache()

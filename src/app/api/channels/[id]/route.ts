@@ -1,8 +1,9 @@
-import { activeChannelKey, applyChannelPatch, channelLabel, validateChannelPatch } from "@/lib/channels"
+import { activeChannelKey, applyChannelPatch, channelLabel, channelPolicy, validateChannelPatch } from "@/lib/channels"
 import { clientStore } from "@/lib/client-store"
 import { logEvent } from "@/lib/log"
 import { replanPicks } from "@/lib/orchestrator"
 import { readJsonBody, rejectCrossSite } from "@/lib/request-guard"
+import { effectiveBinge } from "@/lib/show-settings"
 import { updateStore } from "@/lib/store"
 import type { Channel } from "@/lib/types"
 
@@ -40,6 +41,15 @@ export async function PATCH(request: Request, { params }: Params) {
       if ("error" in patch) throw new Error(patch.error)
       channel = applyChannelPatch(found, patch)
       active = activeChannelKey(s) === id
+      // A lower count applies to the binge under way too, as in Behavior,
+      // unless the show playing has its own count.
+      if (active && patch.bingeCount !== undefined) {
+        const playing = s.shows.find((show) => show.id === s.runtime.nowPlaying?.showId)
+        s.runtime.bingeRemaining = Math.min(
+          s.runtime.bingeRemaining,
+          effectiveBinge(playing, channelPolicy(s.policy, found)) - 1,
+        )
+      }
     })
     // What was picked ahead for this channel may no longer fit it.
     if (active) replanPicks()

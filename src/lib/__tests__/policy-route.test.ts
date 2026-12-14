@@ -110,6 +110,28 @@ describe("PUT /api/policy", () => {
     expect(memStore.runtime.bingeRemaining).toBe(4)
   })
 
+  it("keeps the active channel's binge count when another Behavior setting changes", async () => {
+    memStore.shows = [
+      {
+        id: "a",
+        imdbId: "tt1",
+        name: "A",
+        runtimeMinutes: 24,
+        enabled: true,
+        weight: 1,
+        episodeCount: 12,
+        addedAt: "2026-01-01T00:00:00.000Z",
+      },
+    ]
+    memStore.policy.bingeCount = 1
+    memStore.channels = [{ id: "ch-a", name: "Comfy", showIds: ["tt1"], bingeCount: 4 }]
+    memStore.runtime.activeChannelId = "ch-a"
+    memStore.runtime.nowPlaying = { showId: "a" } as AppStore["runtime"]["nowPlaying"]
+    memStore.runtime.bingeRemaining = 3
+    await put({ skipFiller: true })
+    expect(memStore.runtime.bingeRemaining).toBe(3)
+  })
+
   it("turns Up next off and on", async () => {
     expect(memStore.policy.upNext).toBe(true)
     await put({ upNext: false })

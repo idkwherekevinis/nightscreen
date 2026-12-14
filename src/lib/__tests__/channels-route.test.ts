@@ -161,6 +161,19 @@ describe("PATCH /api/channels/[id]", () => {
     await patch(id, { showIds: ["tt0000002"] })
     expect(replans).toHaveLength(1)
   })
+
+  it("shortens the binge under way when the active channel's count goes down", async () => {
+    const { id } = await made({ bingeCount: 6 })
+    memStore.runtime.activeChannelId = id
+    memStore.runtime.nowPlaying = { showId: "tt0000001" } as AppStore["runtime"]["nowPlaying"]
+    memStore.runtime.bingeRemaining = 5
+    await patch(id, { bingeCount: 2 })
+    expect(memStore.runtime.bingeRemaining).toBe(1)
+    // Another channel's count leaves the binge alone.
+    const other = (await (await create({ name: "Other", bingeCount: 6 })).json()).channel.id
+    await patch(other, { bingeCount: 1 })
+    expect(memStore.runtime.bingeRemaining).toBe(1)
+  })
 })
 
 describe("DELETE /api/channels/[id]", () => {

@@ -349,13 +349,28 @@ async function dropFillerAndRecaps(
   const filler = !!policy?.skipFiller
   const recap = !!policy?.skipRecaps
   if ((!filler && !recap) || show.kind === "movie" || episodes.length < 2) return episodes
+  // Count each season once, so long runners don't cost seasons × episodes per episode.
+  const all = epCache().get(`${show.imdbId}:${skipSpecials ? 1 : 0}`)?.episodes ?? []
+  const perSeason = new Map<number, number>()
+  for (const e of all) perSeason.set(e.season, (perSeason.get(e.season) ?? 0) + 1)
+  const before = new Map<number, number | undefined>()
+  let running: number | undefined = 0
+  const maxSeason = Math.max(0, ...episodes.map((e) => e.season))
+  for (let season = 1; season <= maxSeason; season++) {
+    before.set(season, running)
+    const count = perSeason.get(season) ?? 0
+    running = running === undefined || count === 0 ? undefined : running + count
+  }
   const refs = episodes
     .filter((e) => e.season > 0)
-    .map((e) => ({
-      season: e.season,
-      episode: e.episode,
-      absoluteEpisode: skipHintsFor(show, e, skipSpecials)?.absoluteEpisode,
-    }))
+    .map((e) => {
+      const offset = e.season > 1 ? before.get(e.season) : undefined
+      return {
+        season: e.season,
+        episode: e.episode,
+        absoluteEpisode: offset === undefined ? undefined : offset + e.episode,
+      }
+    })
   const skip = await skippableEpisodes(show.imdbId, refs, { filler, recap }).catch(() => new Set<string>())
   if (skip.size === 0) return episodes
   const kept = episodes.filter((e) => !skip.has(episodeKey(e.season, e.episode)))
