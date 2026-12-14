@@ -35,6 +35,7 @@ import {
   trustedAddonUrls,
 } from "@/lib/sources"
 import { readStore } from "@/lib/store"
+import { noteEngine } from "@/lib/stream-engines"
 import type { AllowlistedShow, AppStore, MediaKind } from "@/lib/types"
 
 /** Stremio's local streaming server, which turns torrents into HTTP streams. */
@@ -258,6 +259,8 @@ export async function resolvePlayableUrl(stream: AddonStream): Promise<string> {
     )
   }
 
+  // Keep the streaming server's memory in check: only the newest few torrents stay loaded.
+  void noteEngine(SERVER, infoHash)
   return `${SERVER}/${infoHash}/${fileIdx}`
 }
 

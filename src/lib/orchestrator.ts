@@ -20,8 +20,11 @@ import {
   prepareTopStream,
   stopPlayer,
   streamKey,
+  streamServerUp,
   type PreparedStream,
 } from "@/lib/player"
+import { releaseEngines } from "@/lib/stream-engines"
+import { STREAM_SERVER } from "@/lib/streams"
 import {
   effectiveBinge,
   effectiveOrder,
@@ -82,6 +85,12 @@ type GlobalOrchestrator = {
    * it was announced over; the advance after that launch plays it.
    */
   upNext?: { launchId: string; channelId: string | null; target: Target } | null
+  /** Notes mpv's position now and then, so a crash of the streaming server can pick up there. */
+  watchTimer?: ReturnType<typeof setTimeout> | null
+  /** mpv's position, last time the watch looked, for the launch it belongs to. */
+  lastSeen?: { launchId: string; position: number; duration: number | null } | null
+  /** Pick-ups after the streaming server died, per episode, so a server that keeps dying can't loop. */
+  rescues?: { episodeId: string; count: number } | null
 }
 
 const globalForOrch = globalThis as typeof globalThis & {
@@ -138,9 +147,11 @@ function clearTimers() {
   if (state.timer) clearTimeout(state.timer)
   if (state.prefetchTimer) clearTimeout(state.prefetchTimer)
   if (state.upNextTimer) clearTimeout(state.upNextTimer)
+  if (state.watchTimer) clearTimeout(state.watchTimer)
   state.timer = null
   state.prefetchTimer = null
   state.upNextTimer = null
+  state.watchTimer = null
 }
 
 /** Forget picks made ahead of time (Start, Stop and giving up start afresh). */
@@ -441,6 +452,69 @@ const UP_NEXT_RECHECK_MAX_MS = 2 * 60_000
 const UP_NEXT_RECHECK_MIN_MS = 5_000
 /** mpv not answering yet (still opening the stream): try again this much later. */
 const UP_NEXT_NO_PLAYER_MS = 60_000
+
+/** How often the watch notes mpv's position. */
+const WATCH_EVERY_MS = 20_000
+/** A pick-up needs at least this much of the episode left; less, and it just moves on. */
+const RESCUE_MIN_LEFT_SEC = 90
+/** Start this far before the last position seen, so nothing is missed. */
+const RESCUE_REWIND_SEC = 10
+/** Pick-ups per episode before giving up on it. */
+const RESCUE_MAX = 2
+
+/**
+ * Note mpv's position every WATCH_EVERY_MS while an episode plays, so that if
+ * Stremio's streaming server dies mid-episode (mpv then ends or fails early),
+ * the episode can start again from about where it was.
+ */
+function scheduleWatch(store: AppStore, gen: number) {
+  const np = store.runtime.nowPlaying
+  if (store.policy.mockLaunch || !np?.launchId) return
+  const state = orchState()
+  if (state.watchTimer) clearTimeout(state.watchTimer)
+  const launchId = np.launchId
+  const look = async () => {
+    state.watchTimer = null
+    if (!isCurrentGeneration(gen)) return
+    const playback = await getPlaybackState().catch(() => null)
+    if (!isCurrentGeneration(gen)) return
+    if (playback?.position != null && playback.position > 0) {
+      state.lastSeen = { launchId, position: playback.position, duration: playback.duration ?? null }
+    }
+    state.watchTimer = setTimeout(() => void look().catch(logFailure("watch failed")), WATCH_EVERY_MS)
+  }
+  state.watchTimer = setTimeout(() => void look().catch(logFailure("watch failed")), WATCH_EVERY_MS)
+}
+
+/**
+ * mpv stopped early because Stremio's streaming server died (it ran out of
+ * memory, say)? Then start the server again and pick up the same episode
+ * where it was, instead of skipping on. True when it did that.
+ */
+async function rescueFromServerCrash(store: AppStore, launchId?: string): Promise<boolean> {
+  const np = store.runtime.nowPlaying
+  const state = orchState()
+  const seen = state.lastSeen
+  if (!store.runtime.running || store.policy.mockLaunch || !np?.launchId || !seen) return false
+  if (seen.launchId !== np.launchId || (launchId && launchId !== np.launchId)) return false
+  if (seen.duration != null && seen.duration - seen.position < RESCUE_MIN_LEFT_SEC) return false
+  const tries = state.rescues?.episodeId === np.episodeId ? state.rescues.count : 0
+  if (tries >= RESCUE_MAX) return false
+  if (await streamServerUp()) return false
+  state.rescues = { episodeId: np.episodeId, count: tries + 1 }
+  const at = Math.max(0, Math.floor(seen.position) - RESCUE_REWIND_SEC)
+  logEvent("play", "streaming server stopped mid-episode; picking up again", {
+    show: np.showName,
+    episode: `S${np.season}E${np.episode}`,
+    at,
+    attempt: tries + 1,
+  })
+  await replayCurrent({
+    startAtSec: at,
+    notice: "Stremio's streaming server stopped, so I started it again and picked up where you were",
+  })
+  return true
+}
 
 /**
  * Near the end of the episode, put "Up next: …" on mpv's screen. The first
@@ -852,6 +926,7 @@ function playInBackground(
         if (isCurrentGeneration(gen)) {
           scheduleAdvance(after.runtime.nowPlaying.advanceAt, gen, false)
           scheduleUpNext(after, gen)
+          scheduleWatch(after, gen)
           const np = after.runtime.nowPlaying
           if (after.policy.discordPresence && np.playerStarted && np.episodeId === episode.id) {
             // Runtime, not advanceAt: that one includes the buffer minutes.
@@ -1218,6 +1293,7 @@ function restoreAfterRestart(store: AppStore) {
     scheduleAdvance(np.advanceAt, state.generation, store.policy.mockLaunch)
   }
   if (np?.playerStarted && !state.upNextTimer) scheduleUpNext(store, state.generation)
+  if (np?.playerStarted && !state.watchTimer) scheduleWatch(store, state.generation)
   refreshPresence(store)
   if (store.policy.stayAwake) void setStayAwake(true).catch(logFailure("stay-awake failed"))
 }
@@ -1358,6 +1434,10 @@ export async function stopTv(opts?: {
   void setStayAwake(false).catch(logFailure("releasing stay-awake failed"))
   const resume = opts?.forgetSpot ? undefined : await captureResumePoint(opts?.stoppedAt)
   await stopPlayer()
+  orchState().lastSeen = null
+  orchState().rescues = null
+  // Free the torrents Nightscreen opened on the streaming server.
+  void releaseEngines(STREAM_SERVER)
   return updateStore((store) => {
     const wasRunning = store.runtime.running
     store.runtime.running = false
@@ -1399,6 +1479,7 @@ export async function playerClosed(stoppedAt?: StopPosition, launchId?: string):
 export async function playerEnded(launchId?: string): Promise<AppStore> {
   const store = await readStore()
   if (isStaleReport(store, launchId)) return store
+  if (await rescueFromServerCrash(store, launchId).catch(() => false)) return readStore()
   // "ended" follows normal binge rules (and uses a warm show prefetch when hopping).
   return advance("ended")
 }
@@ -1410,6 +1491,7 @@ export async function playerEnded(launchId?: string): Promise<AppStore> {
 export async function playerFailed(launchId?: string, code?: number): Promise<AppStore> {
   const store = await readStore()
   if (!store.runtime.running || isStaleReport(store, launchId)) return store
+  if (await rescueFromServerCrash(store, launchId).catch(() => false)) return readStore()
   const np = store.runtime.nowPlaying
   const what = np ? `${np.showName} S${np.season}E${np.episode}` : "the stream"
   const detail = `mpv couldn't play ${what}${code != null && code >= 0 ? ` (exit code ${code})` : ""}`
@@ -1498,7 +1580,10 @@ export async function advance(
     // timers (the fallback advance and "Up next", which clearTimers dropped).
     if (wasRunning && playing) {
       scheduleAdvance(playing.advanceAt, gen, store.policy.mockLaunch)
-      if (playing.playerStarted) scheduleUpNext(store, gen)
+      if (playing.playerStarted) {
+        scheduleUpNext(store, gen)
+        scheduleWatch(store, gen)
+      }
     }
     return updateStore((s) => {
       s.runtime.lastError = message
@@ -1506,7 +1591,7 @@ export async function advance(
   }
 }
 
-export async function replayCurrent(): Promise<AppStore> {
+export async function replayCurrent(opts?: { startAtSec?: number; notice?: string }): Promise<AppStore> {
   const store = await readStore()
   const np = store.runtime.nowPlaying
   if (!np) {
@@ -1521,7 +1606,7 @@ export async function replayCurrent(): Promise<AppStore> {
   // A new launch: reports from the mpv being replaced no longer count.
   const launchId = newLaunchId()
   const after = await updateStore((s) => {
-    s.runtime.notice = STARTING_NOTICE
+    s.runtime.notice = opts?.notice ?? STARTING_NOTICE
     s.runtime.lastError = undefined
     if (s.runtime.nowPlaying?.episodeId === np.episodeId) {
       s.runtime.nowPlaying.launchId = launchId
@@ -1541,7 +1626,7 @@ export async function replayCurrent(): Promise<AppStore> {
     store.policy.mockLaunch,
     null,
     gen,
-    0,
+    opts?.startAtSec ?? 0,
     launchId,
   )
   return after

@@ -29,3 +29,22 @@ describe("isSafePlayUrl", async () => {
     expect(isSafePlayUrl("")).toBe(false)
   })
 })
+
+describe("heap for the streaming server", () => {
+  const GB = 1024 * 1024 * 1024
+  it("gives half the memory, between 2 and 4 GB", async () => {
+    const { streamServerNodeOptions } = await import("@/lib/player")
+    expect(streamServerNodeOptions({}, 16 * GB)).toBe("--max-old-space-size=4096")
+    expect(streamServerNodeOptions({}, 6 * GB)).toBe("--max-old-space-size=3072")
+    expect(streamServerNodeOptions({}, 2 * GB)).toBe("--max-old-space-size=2048")
+  })
+  it("uses NIGHTSCREEN_STREAM_SERVER_HEAP_MB and keeps other NODE_OPTIONS", async () => {
+    const { streamServerNodeOptions } = await import("@/lib/player")
+    expect(
+      streamServerNodeOptions(
+        { NIGHTSCREEN_STREAM_SERVER_HEAP_MB: "6144", NODE_OPTIONS: "--trace-warnings --max-old-space-size=100" },
+        16 * GB,
+      ),
+    ).toBe("--trace-warnings --max-old-space-size=6144")
+  })
+})

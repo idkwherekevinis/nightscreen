@@ -106,7 +106,10 @@ let playerRunning = false
 const playOpts: Record<string, unknown>[] = []
 let launchSkips: { kind: "op" | "ed" | "recap"; start: number; end: number }[] | undefined
 
+// Whether Stremio's streaming server answers.
+let serverUp = true
 vi.mock("@/lib/player", () => ({
+  streamServerUp: async () => serverUp,
   streamKey: (id: string, s: number, e: number) => `${id}:${s}:${e}`,
   prepareTopStream: async () => null,
   isPlayerRunning: async () => playerRunning,
@@ -173,6 +176,7 @@ beforeEach(() => {
   startOffsets.length = 0
   stayAwakeCalls.length = 0
   playbackState = null
+  serverUp = true
   memStore = structuredClone({
     ...DEFAULT_STORE,
     policy: { ...DEFAULT_POLICY, stayAwake: false, mode: "continue-then-hop" },
@@ -1717,5 +1721,59 @@ describe("Skipping filler and recaps", () => {
     await orch.startTv()
     await waitForPending(1)
     expect(pending[0]!.key.startsWith("tt1:1:")).toBe(true)
+  })
+})
+
+describe("The streaming server dying mid-episode", () => {
+  const midway = { paused: false, position: 600, duration: 1440, volume: 100 }
+
+  it("starts the same episode again where it was", async () => {
+    await startAndPlay()
+    playbackState = midway
+    await vi.advanceTimersByTimeAsync(25_000)
+    serverUp = false
+    await orch.playerEnded(launchIds[0])
+    await waitForPending(2)
+    expect(pending[1]!.key).toBe(pending[0]!.key)
+    expect(startOffsets[1]).toBe(590)
+    expect(memStore.runtime.notice).toMatch(/streaming server stopped/)
+  })
+
+  it("moves on as usual when the server is fine", async () => {
+    await startAndPlay()
+    playbackState = midway
+    await vi.advanceTimersByTimeAsync(25_000)
+    await orch.playerEnded(launchIds[0])
+    await waitForPending(2)
+    expect(pending[1]!.key).not.toBe(pending[0]!.key)
+  })
+
+  it("moves on when the episode was nearly over", async () => {
+    await startAndPlay()
+    playbackState = { ...midway, position: 1400 }
+    await vi.advanceTimersByTimeAsync(25_000)
+    serverUp = false
+    await orch.playerEnded(launchIds[0])
+    await waitForPending(2)
+    expect(pending[1]!.key).not.toBe(pending[0]!.key)
+  })
+
+  it("gives up on the episode after two tries", async () => {
+    await startAndPlay()
+    serverUp = false
+    for (let i = 0; i < 2; i++) {
+      playbackState = midway
+      await vi.advanceTimersByTimeAsync(25_000)
+      await orch.playerEnded(memStore.runtime.nowPlaying!.launchId)
+      await waitForPending(i + 2)
+      pending[i + 1]!.release()
+      await flush()
+    }
+    expect(pending[2]!.key).toBe(pending[0]!.key)
+    playbackState = midway
+    await vi.advanceTimersByTimeAsync(25_000)
+    await orch.playerEnded(memStore.runtime.nowPlaying!.launchId)
+    await waitForPending(4)
+    expect(pending[3]!.key).not.toBe(pending[0]!.key)
   })
 })
