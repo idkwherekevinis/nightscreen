@@ -26,6 +26,7 @@ import { ShelfTransfer } from "@/components/shelf-transfer"
 import { SleepTimer } from "@/components/sleep-timer"
 import { SystemCheck } from "@/components/system-check"
 import { ToggleRow } from "@/components/toggle-row"
+import { goToUnlockIfLocked } from "@/lib/locked"
 import type {
   AllowlistedShow,
   AppStore,
@@ -53,6 +54,7 @@ type TopAnimeHit = {
 
 async function fetchStatus(): Promise<AppStore> {
   const res = await fetch("/api/status", { cache: "no-store" })
+  if (goToUnlockIfLocked(res)) throw new Error("Enter the PIN")
   if (!res.ok) throw new Error("Failed to load status")
   return res.json()
 }

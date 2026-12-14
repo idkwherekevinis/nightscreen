@@ -17,6 +17,7 @@ import {
 import { SleepTimer } from "@/components/sleep-timer"
 import type { AppStore } from "@/lib/types"
 import type { PlaybackState } from "@/lib/mpv-ipc"
+import { goToUnlockIfLocked } from "@/lib/locked"
 
 const POLL_MS = 2000
 
@@ -55,6 +56,7 @@ export function Remote({ initial }: { initial: AppStore }) {
           fetch("/api/player", { cache: "no-store" }),
         ])
         if (cancelled) return
+        if (goToUnlockIfLocked(statusRes)) return
         if (statusRes.ok) setStore(await statusRes.json())
         if (playerRes.ok) setPlayback((await playerRes.json()).playback ?? null)
       } catch {
