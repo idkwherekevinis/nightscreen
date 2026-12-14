@@ -55,7 +55,8 @@ export function parseShow(raw: unknown, now = new Date().toISOString()): Allowli
     name,
     runtimeMinutes: Math.round(num(row.runtimeMinutes, 1, 600, 24)),
     enabled: row.enabled !== false,
-    weight: num(row.weight, 0.1, 10, 1),
+    // Same range the shelf API allows: whole numbers 1 to 10.
+    weight: Math.round(num(row.weight, 1, 10, 1)),
     episodeCount: Math.round(num(row.episodeCount, 0, 100_000, 0)),
     addedAt: text(row.addedAt, 40) && !Number.isNaN(Date.parse(row.addedAt as string))
       ? (row.addedAt as string)

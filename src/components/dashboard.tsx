@@ -13,6 +13,7 @@ import {
   Shuffle,
   RotateCcw,
   Smartphone,
+  Star,
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -538,6 +539,30 @@ export function Dashboard({
                       </p>
                     </div>
                     <div className="flex items-center gap-3">
+                      <Button
+                        size="icon"
+                        variant="ghost"
+                        aria-pressed={show.weight > 1}
+                        aria-label={
+                          show.weight > 1
+                            ? `${show.name} is a favorite; plays more often`
+                            : `Play ${show.name} more often`
+                        }
+                        title={show.weight > 1 ? "Favorite: plays about 3× as often" : "Play more often"}
+                        onClick={() => {
+                          void patchShow(show.id, { weight: show.weight > 1 ? 1 : 3 }).catch(
+                            (err: Error) => setActionError(err.message),
+                          )
+                        }}
+                      >
+                        <Star
+                          className={
+                            show.weight > 1
+                              ? "fill-[var(--ns-amber)] text-[var(--ns-amber)]"
+                              : "text-[var(--ns-muted)]"
+                          }
+                        />
+                      </Button>
                       <Switch
                         checked={show.enabled}
                         onCheckedChange={(enabled) => {
