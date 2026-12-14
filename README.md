@@ -81,7 +81,11 @@ The first run installs a systemd user service (`nightscreen.service`) pointed at
 ## How it works
 
 - **Shelf** — the shows and films Nightscreen may pick from (Cinemeta / IMDb ids). Search to add more, or add from the **Top anime** list (from AniList).
-- **Picking** — *random episodes* shuffles across the shelf; *continue then hop* watches a few episodes of one show in order, then switches. Show weights make favourites come up more often.
+- **Picking** — *random episodes* shuffles across the shelf; *continue then hop* watches a few episodes of one show in order, then switches. Show weights make favourites come up more often, and a hop never lands on the show that just played while another is on.
+- **Smart shuffle** — Nightscreen remembers when each episode last played (the newest 200 per show). Random picks favour episodes that never played or haven't in a while, and a show's last few picks sit out, so short shows stop repeating.
+- **Per-show settings** — the sliders button on a shelf row sets that show's seasons (`2`, `1-3`, `3+` or `1,3,5`), order (in order or random) and episodes in a row. "Same as Behavior" follows the panel-wide settings. API: `PATCH /api/shows/<id>` with `seasons`, `fromSeason`, `toSeason`, `order` (`"random"` or `"inOrder"`), `bingeCount` (1–12) or `excludedEpisodes`; `null` clears a setting.
+- **Not this one** — on the panel and the phone remote: *Skip* plays something else without counting the episode as watched, *Never this episode* keeps it out of future picks (cleared from the show's settings), and *Turn off show* takes the show off the shuffle. API: `POST /api/tv` with `{ "action": "skip" | "never" | "drop-show", "episodeId": … }`.
+- **Up next** — about a minute before an episode ends, mpv shows "Up next: Show · S2E5" for a few seconds, and that is the episode that plays next. Turn it off under Behavior.
 - **Playing** — streams come from the configured Stremio addons, are ranked (1080p, subbed releases first, cams last), prepared on Stremio's streaming server and opened in mpv. The next show hop is warmed up in the background so switching is quick.
 - **Next episode** — when mpv reaches the end of the file it tells Nightscreen to move on. A backup timer based on the episode runtime covers the case where that signal never arrives; it waits while mpv is still open, so pausing doesn't skip the episode.
 - **Controls** — Next, New show, Replay and Stop in the panel. Stop also cancels a stream that is still loading.
@@ -92,7 +96,7 @@ The first run installs a systemd user service (`nightscreen.service`) pointed at
 - **Closing the player** — pressing `q` or closing the mpv window stops TV mode, the same as Stop, rather than jumping to the next episode.
 - **Resume** — Stop (or the sleep timer, or closing the player) remembers where the episode was, and the next Start picks it up a few seconds earlier. Points in the first minute or last two minutes are skipped, and anything older than three days starts fresh.
 - **Sleep timer** — stop after this episode, or after 30 minutes, 1 hour or 2 hours. It's on the panel and the phone remote, and survives a restart of the app.
-- **Phone remote** — open `http://<laptop-ip>:3847/remote` on your phone (the panel shows the address) for big buttons: pause/play, skip back 10 s or ahead 30 s, volume, next episode, new show, start and stop. It talks to mpv over its IPC socket. You can add it to your home screen.
+- **Phone remote** — open `http://<laptop-ip>:3847/remote` on your phone (the panel shows the address) for big buttons: pause/play, skip back 10 s or ahead 30 s, volume, next episode, new show, not this one, start and stop. It talks to mpv over its IPC socket. You can add it to your home screen.
 - **PIN lock** — the panel listens on your home network, so anyone on the same Wi-Fi can open it. Set `NIGHTSCREEN_PIN` (in `.env.local`) and every page and API asks for that PIN once per device. The `anime` command and the mpv wrapper get through with a private token the server keeps in `data/.internal-token`. After five wrong tries, each further try waits longer (1 minute, doubling up to an hour), counted for all devices together. The desktop app and the `anime` command are never locked out.
 - **Stay awake** — the laptop doesn't sleep while TV mode is on (see *How playback differs by system*).
 

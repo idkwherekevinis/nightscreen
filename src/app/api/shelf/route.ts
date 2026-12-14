@@ -1,5 +1,6 @@
 import { rejectCrossSite } from "@/lib/request-guard"
 import { exportShelf, mergeShelf, parseShelf } from "@/lib/shelf-file"
+import { pruneHistory } from "@/lib/shuffle"
 import { readStore, updateStore } from "@/lib/store"
 
 export const runtime = "nodejs"
@@ -41,6 +42,7 @@ export async function POST(request: Request) {
       // Progress for shows that are gone no longer means anything.
       const ids = new Set(parsed.shows.map((show) => show.id))
       s.progress = Object.fromEntries(Object.entries(s.progress).filter(([id]) => ids.has(id)))
+      pruneHistory(s)
     } else {
       const merged = mergeShelf(s.shows, parsed.shows)
       s.shows = merged.shows

@@ -1,7 +1,10 @@
 import { rejectCrossSite } from "@/lib/request-guard"
 import { cleanLaunchId } from "@/lib/player"
+import { forClient } from "@/lib/shuffle"
 import {
+  NotPlayingError,
   advance,
+  notThisOne,
   playerClosed,
   playerEnded,
   playerFailed,
@@ -24,6 +27,9 @@ type Action =
   | "closed"
   | "failed"
   | "sleep"
+  | "skip"
+  | "never"
+  | "drop-show"
 
 export async function POST(request: Request) {
   const blocked = rejectCrossSite(request)
@@ -39,6 +45,8 @@ export async function POST(request: Request) {
     launchId?: unknown
     /** For "failed": mpv's exit code. */
     code?: unknown
+    /** For "skip", "never" and "drop-show": the episode the button was showing. */
+    episodeId?: unknown
   }
   const action = body.action
   const launchId = cleanLaunchId(body.launchId)
@@ -46,19 +54,30 @@ export async function POST(request: Request) {
   try {
     switch (action) {
       case "start":
-        return Response.json(await startTv())
+        return json(await startTv())
       case "stop":
-        return Response.json(await stopTv())
+        return json(await stopTv())
       case "next":
-        return Response.json(await advance("next"))
+        return json(await advance("next"))
       case "skip-show":
-        return Response.json(await advance("skip-show"))
+        return json(await advance("skip-show"))
+      case "skip":
+      case "never":
+      case "drop-show": {
+        // "Not this one". The episode id is optional (older clients), but
+        // must be a plain id when given.
+        const episodeId = body.episodeId
+        if (episodeId !== undefined && (typeof episodeId !== "string" || !/^[\w:.-]{1,80}$/.test(episodeId))) {
+          return Response.json({ error: "episodeId must be an episode id" }, { status: 400 })
+        }
+        return json(await notThisOne(action, episodeId))
+      }
       case "ended":
         // mpv finished cleanly — hop using warm show prefetch when available
-        return Response.json(await playerEnded(launchId))
+        return json(await playerEnded(launchId))
       case "closed":
         // The player was closed by hand: stop and remember the spot.
-        return Response.json(
+        return json(
           await playerClosed(
             {
               position: seconds(body.position),
@@ -69,7 +88,7 @@ export async function POST(request: Request) {
         )
       case "failed":
         // mpv couldn't open the stream: skip ahead now.
-        return Response.json(
+        return json(
           await playerFailed(launchId, typeof body.code === "number" ? body.code : undefined),
         )
       case "sleep": {
@@ -80,17 +99,23 @@ export async function POST(request: Request) {
             { status: 400 },
           )
         }
-        return Response.json(await setSleepTimer(value))
+        return json(await setSleepTimer(value))
       }
       case "replay":
-        return Response.json(await replayCurrent())
+        return json(await replayCurrent())
       default:
         return Response.json({ error: "Unknown action" }, { status: 400 })
     }
   } catch (err) {
     const message = err instanceof Error ? err.message : "TV action failed"
-    return Response.json({ error: message }, { status: 400 })
+    // 409: the screen changed under the button; the client just refreshes.
+    return Response.json({ error: message }, { status: err instanceof NotPlayingError ? 409 : 400 })
   }
+}
+
+/** Every action answers with the store, minus the play history (see forClient). */
+function json(store: object) {
+  return Response.json(forClient(store))
 }
 
 function seconds(value: unknown): number | null {

@@ -13,6 +13,7 @@ import {
   Volume1,
   Volume2,
 } from "lucide-react"
+import { NotThisOne } from "@/components/not-this-one"
 import { ProgressBar, formatClock } from "@/components/player-bar"
 import { PosterArt } from "@/components/poster-art"
 import { SleepTimer } from "@/components/sleep-timer"
@@ -20,6 +21,7 @@ import { usePoll } from "@/hooks/use-poll"
 import type { AppStore } from "@/lib/types"
 import type { PlaybackState } from "@/lib/mpv-ipc"
 import { goToUnlockIfLocked } from "@/lib/locked"
+import { effectiveOrder } from "@/lib/show-settings"
 
 const POLL_MS = 2000
 /** Failed status polls in a row before we say the connection is lost. */
@@ -120,6 +122,8 @@ export function Remote({ initial }: { initial: AppStore }) {
   }
 
   const np = store.runtime.nowPlaying
+  const npShow = np ? store.shows.find((s) => s.id === np.showId) : undefined
+  const npInOrder = !!npShow && npShow.kind !== "movie" && effectiveOrder(npShow, store.policy) === "inOrder"
   const mock = store.policy.mockLaunch
   // A stale answer from before Stop doesn't count.
   const hasPlayer = onAir && playback != null
@@ -177,6 +181,7 @@ export function Remote({ initial }: { initial: AppStore }) {
             {np && (
               <p className="line-clamp-2 break-words text-sm text-[var(--ns-muted)]">
                 S{np.season}E{np.episode} · {np.episodeName}
+                {npInOrder ? <span className="text-[var(--ns-hot)]"> · in order</span> : null}
               </p>
             )}
           </div>
@@ -243,6 +248,17 @@ export function Remote({ initial }: { initial: AppStore }) {
             <Shuffle className="size-5 shrink-0" /> New show
           </RemoteButton>
         </section>
+
+        {onAir && np ? (
+          <NotThisOne
+            remote
+            episodeId={np.episodeId}
+            isFilm={npShow?.kind === "movie"}
+            disabled={pending}
+            onStore={setStore}
+            onError={(message) => setError(`Couldn't do that. ${message}`)}
+          />
+        ) : null}
 
         {onAir ? (
           <RemoteButton label="Stop TV mode" wide disabled={pending} onClick={() => tv("stop")}>

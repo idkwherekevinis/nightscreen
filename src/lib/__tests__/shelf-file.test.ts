@@ -68,3 +68,25 @@ describe("shelf files", () => {
     expect(shows[0]!.weight).toBe(3)
   })
 })
+
+describe("per-show settings in a shelf file", () => {
+  it("travel with the show, and bad ones are dropped", () => {
+    const show = parseShow({
+      imdbId: "tt0000001",
+      name: "A",
+      seasons: [2, 1],
+      order: "inOrder",
+      bingeCount: 99,
+      excludedEpisodes: ["tt0000001:1:1"],
+    })
+    expect(show).toMatchObject({ seasons: [1, 2], order: "inOrder", excludedEpisodes: ["tt0000001:1:1"] })
+    expect(show).not.toHaveProperty("bingeCount")
+  })
+
+  it("leaves a show without settings exactly as before", () => {
+    const show = parseShow({ imdbId: "tt0000001", name: "A" })!
+    expect(Object.keys(show).sort()).toEqual(
+      ["addedAt", "enabled", "episodeCount", "id", "imdbId", "name", "runtimeMinutes", "weight"].sort(),
+    )
+  })
+})

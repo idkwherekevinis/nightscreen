@@ -1,4 +1,6 @@
 import { rejectCrossSite } from "@/lib/request-guard"
+import { applySettingsPatch, effectiveBinge, validateSettingsPatch } from "@/lib/show-settings"
+import { pruneHistory } from "@/lib/shuffle"
 import { readStore, updateStore } from "@/lib/store"
 
 export const runtime = "nodejs"
@@ -10,27 +12,40 @@ export async function PATCH(request: Request, { params }: Params) {
   const blocked = rejectCrossSite(request)
   if (blocked) return blocked
   const { id } = await params
-  const body = ((await request.json().catch(() => null)) ?? {}) as {
-    enabled?: boolean
-    weight?: number
-  }
+  const raw = (await request.json().catch(() => null)) as Record<string, unknown> | null
+  const body = raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {}
+  // Per-show settings are checked strictly; enabled and weight keep their old
+  // lenient handling (a wrong type is ignored), as clients rely on that.
+  const settings = validateSettingsPatch(body)
+  if ("error" in settings) return Response.json({ error: settings.error }, { status: 400 })
 
   try {
     const store = await updateStore((s) => {
       const show = s.shows.find((item) => item.id === id || item.imdbId === id)
-      if (!show) throw new Error("Show not found")
+      if (!show) throw new Error(NOT_FOUND)
       if (typeof body.enabled === "boolean") show.enabled = body.enabled
       if (typeof body.weight === "number" && body.weight >= 1) {
         show.weight = Math.min(10, Math.round(body.weight))
+      }
+      const invalid = applySettingsPatch(show, settings)
+      if (invalid) throw new Error(invalid.error)
+      // A smaller "episodes in a row" applies to the binge under way, too.
+      if (s.runtime.nowPlaying?.showId === show.id && settings.bingeCount !== undefined) {
+        s.runtime.bingeRemaining = Math.min(
+          s.runtime.bingeRemaining,
+          effectiveBinge(show, s.policy) - 1,
+        )
       }
     })
     return Response.json({ shows: store.shows })
   } catch (err) {
     const message = err instanceof Error ? err.message : "Update failed"
-    const status = message === "Show not found" ? 404 : 400
+    const status = message === NOT_FOUND ? 404 : 400
     return Response.json({ error: message }, { status })
   }
 }
+
+const NOT_FOUND = "Show not found"
 
 export async function DELETE(request: Request, { params }: Params) {
   const blocked = rejectCrossSite(request)
@@ -45,6 +60,7 @@ export async function DELETE(request: Request, { params }: Params) {
   const store = await updateStore((s) => {
     s.shows = s.shows.filter((item) => item.id !== id && item.imdbId !== id)
     delete s.progress[id]
+    pruneHistory(s)
   })
 
   return Response.json({ shows: store.shows })

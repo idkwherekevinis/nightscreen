@@ -146,3 +146,10 @@ export async function changeVolume(delta: number): Promise<void> {
   const clamped = Math.max(-50, Math.min(50, Math.round(delta)))
   await mpvCommand(["add", "volume", clamped])
 }
+
+/** Show a line of text over the video (mpv's OSD) for `durationMs`. */
+export async function showText(text: string, durationMs = 6000): Promise<void> {
+  // mpv expands ${property} in show-text, so a title can't read mpv's state.
+  const plain = text.replace(/\$/g, "$$$$").slice(0, 200)
+  await mpvCommand(["show-text", plain, Math.round(durationMs)])
+}

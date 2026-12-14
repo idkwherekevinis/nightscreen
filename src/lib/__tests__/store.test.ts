@@ -33,6 +33,22 @@ describe("store", () => {
     expect(leftovers).toEqual([])
   })
 
+  it("loads a store.json from before smart shuffle, per-show settings and Up next", async () => {
+    const old = {
+      shows: [{ id: "a", imdbId: "tt1", name: "A", enabled: true, weight: 1 }],
+      policy: { bingeCount: 3, mode: "random-episode", skipSpecials: true },
+      runtime: { running: false, nowPlaying: null, bingeRemaining: 0, recentLaunches: [] },
+      progress: { a: "tt1:1:2" },
+    }
+    await fs.writeFile(path.join(dir, "data", "store.json"), JSON.stringify(old))
+    const { readStore } = await import("@/lib/store")
+    const store = await readStore()
+    expect(store.history).toEqual({})
+    expect(store.policy.upNext).toBe(true)
+    expect(store.shows[0]).toEqual(old.shows[0])
+    expect(store.progress).toEqual(old.progress)
+  })
+
   it("doesn't lose updates made at the same time", async () => {
     const { updateStore, readStore } = await import("@/lib/store")
     await Promise.all(

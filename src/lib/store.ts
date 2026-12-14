@@ -70,7 +70,13 @@ function withDefaults(raw: Partial<AppStore> | null | undefined): AppStore {
       recentLaunches: raw?.runtime?.recentLaunches ?? [],
     },
     progress: raw?.progress ?? {},
+    // Stores from before smart shuffle have none: every episode counts as unplayed.
+    history: isRecord(raw?.history) ? raw.history : {},
   }
+}
+
+function isRecord(value: unknown): value is Record<string, Record<string, number>> {
+  return !!value && typeof value === "object" && !Array.isArray(value)
 }
 
 async function readShelfDefaults(): Promise<Partial<AppStore>> {

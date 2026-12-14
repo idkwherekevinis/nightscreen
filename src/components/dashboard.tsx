@@ -13,6 +13,7 @@ import {
   Play,
   Trash2,
   Shuffle,
+  SlidersHorizontal,
   RotateCcw,
   Smartphone,
   Star,
@@ -25,7 +26,9 @@ import { Label } from "@/components/ui/label"
 import { Switch } from "@/components/ui/switch"
 import { Badge } from "@/components/ui/badge"
 import { Separator } from "@/components/ui/separator"
+import { NotThisOne } from "@/components/not-this-one"
 import { PlayerBar } from "@/components/player-bar"
+import { ShowSettings } from "@/components/show-settings"
 import { SleepTimer } from "@/components/sleep-timer"
 import { SystemCheck } from "@/components/system-check"
 import { ToggleRow } from "@/components/toggle-row"
@@ -33,6 +36,7 @@ import { PosterArt } from "@/components/poster-art"
 import { usePoll } from "@/hooks/use-poll"
 import { goToUnlockIfLocked } from "@/lib/locked"
 import type { HealthReport } from "@/lib/health"
+import { effectiveOrder, type SettingsPatch } from "@/lib/show-settings"
 import type { AllowlistedShow, AppStore, PlaybackPolicy } from "@/lib/types"
 
 // Below the fold: load after the first paint.
@@ -98,6 +102,8 @@ export function Dashboard({
   const [statusFails, setStatusFails] = useState(0)
   const [setupFailures, setSetupFailures] = useState(0)
   const [pending, startTransition] = useTransition()
+  // The shelf row whose settings are open (one at a time keeps the list short).
+  const [settingsFor, setSettingsFor] = useState<string | null>(null)
   const searchInput = useRef<HTMLInputElement>(null)
   const lastStatusText = useRef<string | null>(null)
   const trimmedQuery = query.trim()
@@ -218,7 +224,7 @@ export function Dashboard({
     })
   }
 
-  async function patchShow(id: string, patch: Partial<AllowlistedShow>) {
+  async function patchShow(id: string, patch: Partial<AllowlistedShow> | SettingsPatch) {
     const res = await fetch(`/api/shows/${encodeURIComponent(id)}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
@@ -254,6 +260,9 @@ export function Dashboard({
   const reportError = (err: Error) => setActionError(err.message)
 
   const np = store.runtime.nowPlaying
+  const npShow = np ? store.shows.find((s) => s.id === np.showId) : undefined
+  // Only worth saying when it isn't the usual shuffle.
+  const npInOrder = !!npShow && npShow.kind !== "movie" && effectiveOrder(npShow, store.policy) === "inOrder"
   const onAir = store.runtime.running
   const mock = store.policy.mockLaunch
   const enabledCount = store.shows.filter((s) => s.enabled).length
@@ -341,6 +350,7 @@ export function Dashboard({
                     </h2>
                     <p className="mt-3 break-words text-sm text-[var(--ns-muted)]">
                       S{np.season}E{np.episode} · {np.episodeName}
+                      {npInOrder ? <span className="text-[var(--ns-hot)]"> · in order</span> : null}
                     </p>
                   </div>
                   <PlayerBar
@@ -427,6 +437,17 @@ export function Dashboard({
                 Reopen in mpv
               </Button>
             </div>
+            {onAir && np ? (
+              <div className="mt-3">
+                <NotThisOne
+                  episodeId={np.episodeId}
+                  isFilm={npShow?.kind === "movie"}
+                  disabled={pending}
+                  onStore={setStore}
+                  onError={setActionError}
+                />
+              </div>
+            ) : null}
             {!onAir && enabledCount === 0 ? (
               <p id="start-hint" className="mt-3 text-sm text-[var(--ns-muted)]">
                 Turn on a show to start.
@@ -600,6 +621,8 @@ export function Dashboard({
               <ul className="space-y-3">
                 {store.shows.map((show) => {
                   const favorite = show.weight > 1
+                  const settingsOpen = settingsFor === show.id
+                  const settingsId = `show-settings-${show.id}`
                   return (
                     <li key={show.id} className="ns-show-row flex-wrap">
                       <div className="relative size-14 shrink-0 overflow-hidden bg-[var(--ns-panel-2)]">
@@ -612,9 +635,21 @@ export function Dashboard({
                             ? "Film"
                             : `${show.episodeCount} episode${show.episodeCount === 1 ? "" : "s"}`}
                           {favorite ? " · favorite" : ""}
+                          {describeShowSettings(show)}
                         </p>
                       </div>
                       <div className="ml-auto flex shrink-0 items-center gap-1 sm:gap-3">
+                        <Button
+                          size="icon"
+                          variant="ghost"
+                          aria-expanded={settingsOpen}
+                          aria-controls={settingsOpen ? settingsId : undefined}
+                          aria-label={`Settings for ${show.name}`}
+                          title="Seasons, order, episodes in a row"
+                          onClick={() => setSettingsFor(settingsOpen ? null : show.id)}
+                        >
+                          <SlidersHorizontal className={settingsOpen ? "text-[var(--ns-hot)]" : undefined} />
+                        </Button>
                         <Button
                           size="icon"
                           variant="ghost"
@@ -651,6 +686,15 @@ export function Dashboard({
                           <Trash2 />
                         </Button>
                       </div>
+                      {settingsOpen ? (
+                        <ShowSettings
+                          id={settingsId}
+                          show={show}
+                          policy={store.policy}
+                          onPatch={(patch) => patchShow(show.id, patch)}
+                          onError={reportError}
+                        />
+                      ) : null}
                     </li>
                   )
                 })}
@@ -756,6 +800,14 @@ export function Dashboard({
               </p>
             </div>
 
+            <ToggleRow
+              id="up-next"
+              label="Show “Up next” in mpv near the end"
+              checked={store.policy.upNext}
+              onChange={(upNext) => {
+                void savePolicy({ upNext }).catch(reportError)
+              }}
+            />
             <ToggleRow
               id="skip-specials"
               label="Skip specials (season 0)"
@@ -958,6 +1010,21 @@ function PolicyField(props: {
       </p>
     </div>
   )
+}
+
+/** A short note on a shelf row when the show has its own settings. */
+function describeShowSettings(show: AllowlistedShow): string {
+  if (show.kind === "movie") return ""
+  const parts: string[] = []
+  if (show.seasons?.length) parts.push(`seasons ${show.seasons.join(", ")}`)
+  else if (show.fromSeason !== undefined || show.toSeason !== undefined) {
+    const from = show.fromSeason ?? 1
+    parts.push(show.toSeason === undefined ? `seasons ${from}+` : from === show.toSeason ? `season ${from}` : `seasons ${from}-${show.toSeason}`)
+  }
+  if (show.order) parts.push(show.order === "inOrder" ? "in order" : "random")
+  if (show.bingeCount) parts.push(`${show.bingeCount} in a row`)
+  if (show.excludedEpisodes?.length) parts.push(`${show.excludedEpisodes.length} never`)
+  return parts.length > 0 ? ` · ${parts.join(" · ")}` : ""
 }
 
 function formatDuration(ms: number) {

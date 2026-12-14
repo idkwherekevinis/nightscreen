@@ -8,7 +8,14 @@ vi.mock("@/lib/orchestrator", () => {
       calls.push([name, ...args])
       return {}
     }
+  class NotPlayingError extends Error {}
   return {
+    NotPlayingError,
+    notThisOne: async (kind: string, episodeId?: string) => {
+      calls.push(["notThisOne", kind, episodeId])
+      if (episodeId === "gone:1:1") throw new NotPlayingError("That episode isn't playing any more.")
+      return { shows: [], history: { a: { "x:1:1": 1 } } }
+    },
     advance: record("advance"),
     playerClosed: record("playerClosed"),
     playerEnded: record("playerEnded"),
@@ -61,5 +68,34 @@ describe("POST /api/tv exit reports", () => {
   it("drops a malformed launch id", async () => {
     await post({ action: "ended", launchId: { evil: true } })
     expect(calls).toEqual([["playerEnded", undefined]])
+  })
+})
+
+describe("POST /api/tv Not this one", () => {
+  it.each(["skip", "never", "drop-show"])("passes %s on with the episode the button showed", async (action) => {
+    const res = await post({ action, episodeId: "tt1:1:2" })
+    expect(res.status).toBe(200)
+    expect(calls).toEqual([["notThisOne", action, "tt1:1:2"]])
+  })
+
+  it("works without an episode id (older clients)", async () => {
+    await post({ action: "skip" })
+    expect(calls).toEqual([["notThisOne", "skip", undefined]])
+  })
+
+  it("refuses a malformed episode id", async () => {
+    const res = await post({ action: "never", episodeId: { evil: true } })
+    expect(res.status).toBe(400)
+    expect(calls).toEqual([])
+  })
+
+  it("answers 409 when the episode is no longer playing", async () => {
+    const res = await post({ action: "never", episodeId: "gone:1:1" })
+    expect(res.status).toBe(409)
+  })
+
+  it("doesn't send the play history to the client", async () => {
+    const res = await post({ action: "skip" })
+    expect(await res.json()).toEqual({ shows: [] })
   })
 })

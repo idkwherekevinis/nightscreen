@@ -19,7 +19,14 @@ vi.mock("@/lib/store", () => ({
 vi.mock("@/lib/log", () => ({ logEvent: () => undefined }))
 // What mpv reports when asked for its position (null: no mpv).
 let playbackState: { paused: boolean; position: number | null; duration: number | null; volume: number | null } | null = null
-vi.mock("@/lib/mpv-ipc", () => ({ getPlaybackState: async () => playbackState }))
+// What was put on mpv's screen with show-text.
+const osd: string[] = []
+vi.mock("@/lib/mpv-ipc", () => ({
+  getPlaybackState: async () => playbackState,
+  showText: async (text: string) => {
+    osd.push(text)
+  },
+}))
 // Never touch real processes (pkill mpv) from tests.
 vi.mock("child_process", () => ({
   execFile: (_cmd: string, _args: string[], cb: (err: Error | null, out: string) => void) =>
@@ -38,8 +45,9 @@ let metaGate: Promise<void> | null = null
 let metaGateIds: string[] | null = null
 // Cinemeta failing (down, or timing out).
 let metaFail = false
-// Episodes per show (default 3).
+// Episodes per season (default 3) and seasons (default 1) per show.
 const episodeCounts: Record<string, number> = {}
+const seasonCounts: Record<string, number> = {}
 vi.mock("@/lib/cinemeta", () => ({
   getSeriesMeta: async (imdbId: string) => {
     if (metaGate && (!metaGateIds || metaGateIds.includes(imdbId))) await metaGate
@@ -47,12 +55,14 @@ vi.mock("@/lib/cinemeta", () => ({
     return { id: imdbId, name: imdbId }
   },
   episodesFromMeta: (meta: { id: string }) =>
-    Array.from({ length: episodeCounts[meta.id] ?? 3 }, (_, i) => i + 1).map((n) => ({
-      id: `${meta.id}:1:${n}`,
-      season: 1,
-      episode: n,
-      name: `Ep ${n}`,
-    })),
+    Array.from({ length: seasonCounts[meta.id] ?? 1 }, (_, s) => s + 1).flatMap((season) =>
+      Array.from({ length: episodeCounts[meta.id] ?? 3 }, (_, i) => i + 1).map((n) => ({
+        id: `${meta.id}:${season}:${n}`,
+        season,
+        episode: n,
+        name: `Ep ${n}`,
+      })),
+    ),
 }))
 
 // ---- Player double: stream resolution waits until the test releases it -----
@@ -119,6 +129,8 @@ beforeEach(() => {
   metaGateIds = null
   metaFail = false
   for (const key of Object.keys(episodeCounts)) delete episodeCounts[key]
+  for (const key of Object.keys(seasonCounts)) delete seasonCounts[key]
+  osd.length = 0
   launchIds.length = 0
   playerRunning = false
   orch.clearEpisodeCache()
@@ -823,5 +835,313 @@ describe("Replay", () => {
     await waitForPending(2)
     expect(memStore.runtime.nowPlaying!.launchId).not.toBe(first)
     expect(launchIds.at(-1)).toBe(memStore.runtime.nowPlaying!.launchId)
+  })
+})
+
+describe("Smart shuffle", () => {
+  it("records an episode in the play history only once it really starts", async () => {
+    await orch.startTv()
+    await waitForPending(1)
+    expect(memStore.history?.a ?? {}).toEqual({})
+
+    pending[0]!.release(true)
+    await flush()
+    expect(Object.keys(memStore.history!.a!)).toEqual([pending[0]!.key])
+    expect(memStore.runtime.nowPlaying!.playedBefore).toBeNull()
+  })
+
+  it("doesn't record a stream that failed to open", async () => {
+    await orch.startTv()
+    await waitForPending(1)
+    pending[0]!.release(false)
+    await flush()
+    expect(memStore.history?.a?.[pending[0]!.key]).toBeUndefined()
+  })
+
+  it("forgets an episode that mpv couldn't open", async () => {
+    await startAndPlay()
+    expect(memStore.history!.a).toHaveProperty("tt1:1:1")
+    await orch.playerFailed(launchIds[0], 2)
+    expect(memStore.history!.a).not.toHaveProperty("tt1:1:1")
+  })
+
+  it("favours an episode that hasn't played lately", async () => {
+    vi.spyOn(Math, "random").mockReturnValue(0.5)
+    memStore.policy.mode = "random-episode"
+    episodeCounts.tt1 = 4
+    const now = Date.now()
+    memStore.history = {
+      a: { "tt1:1:1": now - 60_000, "tt1:1:2": now - 120_000, "tt1:1:3": now - 180_000 },
+    }
+    await orch.startTv()
+    await waitForPending(1)
+    expect(pending[0]!.key).toBe("tt1:1:4")
+  })
+
+  it("hops away from the show that just played while another is on", async () => {
+    vi.spyOn(Math, "random").mockReturnValue(0)
+    memStore.policy.mode = "random-episode"
+    memStore.policy.bingeCount = 1
+    addShow("b", "tt2")
+    await startAndPlay()
+    expect(pending[0]!.key.startsWith("tt1:")).toBe(true)
+
+    await orch.advance("ended")
+    await waitForPending(2)
+    expect(pending[1]!.key.startsWith("tt2:")).toBe(true)
+    pending[1]!.release(true)
+    await flush()
+
+    await orch.advance("ended")
+    await waitForPending(3)
+    expect(pending[2]!.key.startsWith("tt1:")).toBe(true)
+  })
+})
+
+describe("Per-show settings", () => {
+  it("plays only the seasons chosen for the show", async () => {
+    vi.spyOn(Math, "random").mockReturnValue(0.99)
+    memStore.policy.mode = "random-episode"
+    seasonCounts.tt1 = 3
+    memStore.shows[0]!.fromSeason = 2
+    memStore.shows[0]!.toSeason = 2
+    await orch.startTv()
+    await waitForPending(1)
+    expect(pending[0]!.key.startsWith("tt1:2:")).toBe(true)
+  })
+
+  it("plays a show in order when set, even with random episodes in Behavior", async () => {
+    memStore.policy.mode = "random-episode"
+    memStore.shows[0]!.order = "inOrder"
+    memStore.progress.a = "tt1:1:1"
+    await orch.startTv()
+    await waitForPending(1)
+    expect(pending[0]!.key).toBe("tt1:1:2")
+  })
+
+  it("shuffles a show set to random even when Behavior plays in order", async () => {
+    vi.spyOn(Math, "random").mockReturnValue(0.99)
+    memStore.shows[0]!.order = "random"
+    memStore.progress.a = "tt1:1:1"
+    await orch.startTv()
+    await waitForPending(1)
+    expect(pending[0]!.key).toBe("tt1:1:3")
+  })
+
+  it("binges as many episodes as the show says", async () => {
+    vi.spyOn(Math, "random").mockReturnValue(0)
+    memStore.policy.bingeCount = 3
+    memStore.shows[0]!.bingeCount = 1
+    addShow("b", "tt2", { bingeCount: undefined })
+    await startAndPlay()
+    expect(pending[0]!.key.startsWith("tt1:")).toBe(true)
+    expect(memStore.runtime.bingeRemaining).toBe(0)
+
+    await orch.advance("ended")
+    await waitForPending(2)
+    expect(pending[1]!.key.startsWith("tt2:")).toBe(true)
+    expect(memStore.runtime.bingeRemaining).toBe(2)
+  })
+
+  it("never picks an excluded episode", async () => {
+    memStore.shows[0]!.excludedEpisodes = ["tt1:1:1", "tt1:1:2"]
+    await orch.startTv()
+    await waitForPending(1)
+    expect(pending[0]!.key).toBe("tt1:1:3")
+  })
+
+  it("passes over a show whose settings leave nothing to play", async () => {
+    vi.spyOn(Math, "random").mockReturnValue(0)
+    memStore.shows[0]!.seasons = [7]
+    addShow("b", "tt2", { seasons: undefined })
+    await orch.startTv()
+    await waitForPending(1)
+    expect(pending[0]!.key.startsWith("tt2:")).toBe(true)
+  })
+})
+
+describe("Not this one", () => {
+  it("skip plays something else and doesn't count the episode as watched", async () => {
+    memStore.history = { a: { "tt1:1:1": 1000 } }
+    await startAndPlay()
+    expect(pending[0]!.key).toBe("tt1:1:1")
+    expect(memStore.history!.a!["tt1:1:1"]).toBeGreaterThan(1000)
+
+    await orch.notThisOne("skip", "tt1:1:1")
+    await waitForPending(2)
+    expect(pending[1]!.key).toBe("tt1:1:2")
+    expect(memStore.history!.a!["tt1:1:1"]).toBe(1000)
+    expect(memStore.shows[0]!.excludedEpisodes).toBeUndefined()
+  })
+
+  it("skip forgets an episode that had never played before", async () => {
+    await startAndPlay()
+    await orch.notThisOne("skip")
+    await waitForPending(2)
+    expect(memStore.history!.a).not.toHaveProperty("tt1:1:1")
+  })
+
+  it("never excludes the episode and moves on", async () => {
+    await startAndPlay()
+    await orch.notThisOne("never", "tt1:1:1")
+    await waitForPending(2)
+    expect(memStore.shows[0]!.excludedEpisodes).toEqual(["tt1:1:1"])
+    expect(pending[1]!.key).toBe("tt1:1:2")
+  })
+
+  it("changes nothing when the episode it names is no longer on", async () => {
+    await startAndPlay()
+    await expect(orch.notThisOne("never", "tt1:1:3")).rejects.toBeInstanceOf(orch.NotPlayingError)
+    expect(memStore.shows[0]!.excludedEpisodes).toBeUndefined()
+    expect(pending).toHaveLength(1)
+  })
+
+  it("drop show turns the show off and hops to another", async () => {
+    vi.spyOn(Math, "random").mockReturnValue(0)
+    addShow("b", "tt2")
+    await startAndPlay()
+    expect(pending[0]!.key.startsWith("tt1:")).toBe(true)
+
+    await orch.notThisOne("drop-show")
+    await waitForPending(2)
+    expect(memStore.shows[0]!.enabled).toBe(false)
+    expect(pending[1]!.key.startsWith("tt2:")).toBe(true)
+  })
+
+  it("drop show stops TV mode when no other show is on", async () => {
+    await startAndPlay()
+    await orch.notThisOne("drop-show")
+    expect(memStore.runtime.running).toBe(false)
+    expect(memStore.runtime.notice).toMatch(/Turned off Show A/)
+    expect(memStore.runtime.resume).toBeUndefined()
+  })
+
+  it("never on a film turns the film off", async () => {
+    vi.spyOn(Math, "random").mockReturnValue(0)
+    memStore.shows = [{ ...memStore.shows[0]!, id: "m", imdbId: "tt9", name: "Film", kind: "movie" }]
+    addShow("a", "tt1")
+    await startAndPlay()
+    await orch.notThisOne("never")
+    await waitForPending(2)
+    expect(memStore.shows[0]!.enabled).toBe(false)
+    expect(pending[1]!.key.startsWith("tt1:")).toBe(true)
+  })
+})
+
+describe("Up next", () => {
+  const nearEnd = { paused: false, position: 24 * 60 - 65, duration: 24 * 60, volume: 100 }
+
+  it("shows the next episode in mpv about a minute before the end", async () => {
+    await startAndPlay()
+    playbackState = nearEnd
+    await vi.advanceTimersByTimeAsync(18 * 60_000)
+    expect(osd).toEqual([])
+    await vi.advanceTimersByTimeAsync(90_000)
+    await flush()
+    expect(osd).toEqual(["Up next: Show A · S1E2"])
+
+    await orch.playerEnded(launchIds[0])
+    await waitForPending(2)
+    expect(pending[1]!.key).toBe("tt1:1:2")
+  })
+
+  it("plays the very episode it announced, though the shuffle would now pick another", async () => {
+    const random = vi.spyOn(Math, "random").mockReturnValue(0)
+    memStore.policy.mode = "random-episode"
+    episodeCounts.tt1 = 4
+    await startAndPlay()
+    expect(pending[0]!.key).toBe("tt1:1:1")
+    playbackState = nearEnd
+    await vi.advanceTimersByTimeAsync(20 * 60_000)
+    await flush()
+    expect(osd).toEqual(["Up next: Show A · S1E2"])
+
+    random.mockReturnValue(0.99)
+    await orch.playerEnded(launchIds[0])
+    await waitForPending(2)
+    expect(pending[1]!.key).toBe("tt1:1:2")
+  })
+
+  it("names the prepared show when the binge is over", async () => {
+    vi.spyOn(Math, "random").mockReturnValue(0)
+    memStore.policy.bingeCount = 1
+    addShow("b", "tt2")
+    await startAndPlay()
+    playbackState = nearEnd
+    await vi.advanceTimersByTimeAsync(20 * 60_000)
+    await flush()
+    expect(osd).toEqual(["Up next: Show B · S1E1"])
+  })
+
+  it("waits while mpv is paused near the end", async () => {
+    await startAndPlay()
+    playbackState = { ...nearEnd, paused: true }
+    await vi.advanceTimersByTimeAsync(20 * 60_000)
+    await flush()
+    expect(osd).toEqual([])
+
+    playbackState = nearEnd
+    await vi.advanceTimersByTimeAsync(6_000)
+    await flush()
+    expect(osd).toHaveLength(1)
+  })
+
+  it("goes by mpv's own length when the runtime is off", async () => {
+    await startAndPlay()
+    // The file is 30 minutes, not the 24 Cinemeta said.
+    playbackState = { paused: false, position: 19 * 60, duration: 30 * 60, volume: 100 }
+    await vi.advanceTimersByTimeAsync(20 * 60_000)
+    await flush()
+    expect(osd).toEqual([])
+
+    playbackState = { ...playbackState, position: 30 * 60 - 62 }
+    await vi.advanceTimersByTimeAsync(2 * 60_000)
+    await flush()
+    expect(osd).toHaveLength(1)
+  })
+
+  it("stays quiet when turned off in Behavior", async () => {
+    memStore.policy.upNext = false
+    await startAndPlay()
+    playbackState = nearEnd
+    await vi.advanceTimersByTimeAsync(23 * 60_000)
+    await flush()
+    expect(osd).toEqual([])
+  })
+
+  it("stays quiet when turned off while the episode plays", async () => {
+    await startAndPlay()
+    memStore.policy.upNext = false
+    playbackState = nearEnd
+    await vi.advanceTimersByTimeAsync(20 * 60_000)
+    await flush()
+    expect(osd).toEqual([])
+  })
+
+  it("stays quiet when the sleep timer stops after this episode", async () => {
+    await startAndPlay()
+    await orch.setSleepTimer("episode")
+    playbackState = nearEnd
+    await vi.advanceTimersByTimeAsync(20 * 60_000)
+    await flush()
+    expect(osd).toEqual([])
+  })
+
+  it("uses the announced pick once, for whatever moves on first", async () => {
+    await startAndPlay()
+    playbackState = nearEnd
+    await vi.advanceTimersByTimeAsync(20 * 60_000)
+    await flush()
+    expect(osd).toEqual(["Up next: Show A · S1E2"])
+
+    // Next before the end plays what was announced; the one after is picked afresh.
+    await orch.advance("next")
+    await waitForPending(2)
+    expect(pending[1]!.key).toBe("tt1:1:2")
+    pending[1]!.release(true)
+    await flush()
+    await orch.advance("next")
+    await waitForPending(3)
+    expect(pending[2]!.key).toBe("tt1:1:3")
   })
 })

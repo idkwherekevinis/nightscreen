@@ -76,6 +76,34 @@ describe("PUT /api/policy", () => {
     expect(memStore.runtime.bingeRemaining).toBe(1)
   })
 
+  it("keeps a playing show's own binge count when Behavior's goes down", async () => {
+    memStore.shows = [
+      {
+        id: "a",
+        imdbId: "tt1",
+        name: "A",
+        runtimeMinutes: 24,
+        enabled: true,
+        weight: 1,
+        episodeCount: 12,
+        addedAt: "2026-01-01T00:00:00.000Z",
+        bingeCount: 6,
+      },
+    ]
+    memStore.runtime.nowPlaying = { showId: "a" } as AppStore["runtime"]["nowPlaying"]
+    memStore.runtime.bingeRemaining = 4
+    await put({ bingeCount: 1 })
+    expect(memStore.runtime.bingeRemaining).toBe(4)
+  })
+
+  it("turns Up next off and on", async () => {
+    expect(memStore.policy.upNext).toBe(true)
+    await put({ upNext: false })
+    expect(memStore.policy.upNext).toBe(false)
+    await put({ upNext: "no" })
+    expect(memStore.policy.upNext).toBe(false)
+  })
+
   it("releases stay-awake right away when it's turned off while TV mode runs", async () => {
     memStore.runtime.running = true
     await put({ stayAwake: false })

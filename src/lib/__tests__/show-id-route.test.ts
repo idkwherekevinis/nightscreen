@@ -103,14 +103,83 @@ describe("PATCH /api/shows/[id]", () => {
   })
 })
 
+describe("PATCH /api/shows/[id] per-show settings", () => {
+  it("sets seasons, order and episodes in a row", async () => {
+    const res = await patch("tt0000001", { fromSeason: 2, toSeason: 3, order: "inOrder", bingeCount: 5 })
+    expect(res.status).toBe(200)
+    expect(find("tt0000001")).toMatchObject({ fromSeason: 2, toSeason: 3, order: "inOrder", bingeCount: 5 })
+    const body = await res.json()
+    expect(body.shows[0]).toMatchObject({ order: "inOrder" })
+  })
+
+  it("swaps a season range for a list", async () => {
+    await patch("tt0000001", { fromSeason: 2, toSeason: 3 })
+    await patch("tt0000001", { seasons: [4, 1] })
+    const show = find("tt0000001")!
+    expect(show.seasons).toEqual([1, 4])
+    expect(show).not.toHaveProperty("fromSeason")
+    expect(show).not.toHaveProperty("toSeason")
+  })
+
+  it("clears settings with null so the show follows Behavior again", async () => {
+    await patch("tt0000001", { order: "random", bingeCount: 2, seasons: [1] })
+    await patch("tt0000001", { order: null, bingeCount: null, seasons: null })
+    const show = find("tt0000001")!
+    expect(show).not.toHaveProperty("order")
+    expect(show).not.toHaveProperty("bingeCount")
+    expect(show).not.toHaveProperty("seasons")
+  })
+
+  it("clears the never-pick list", async () => {
+    memStore.shows[0]!.excludedEpisodes = ["tt0000001:1:1", "tt0000001:1:2"]
+    await patch("tt0000001", { excludedEpisodes: [] })
+    expect(find("tt0000001")).not.toHaveProperty("excludedEpisodes")
+  })
+
+  it.each([
+    [{ order: "backwards" }],
+    [{ bingeCount: 0 }],
+    [{ bingeCount: "3" }],
+    [{ seasons: [-1] }],
+    [{ fromSeason: 3, toSeason: 1 }],
+    [{ excludedEpisodes: [42] }],
+  ])("refuses %j and changes nothing", async (body) => {
+    const before = structuredClone(find("tt0000001"))
+    const res = await patch("tt0000001", { enabled: false, ...body })
+    expect(res.status).toBe(400)
+    expect((await res.json()).error).toBeTruthy()
+    expect(find("tt0000001")).toEqual(before)
+  })
+
+  it("shortens the binge under way when the playing show gets a smaller count", async () => {
+    memStore.runtime.nowPlaying = {
+      showId: "tt0000001",
+      showName: "First",
+      imdbId: "tt0000001",
+      episodeId: "tt0000001:1:3",
+      season: 1,
+      episode: 3,
+      episodeName: "Ep 3",
+      deepLink: "x",
+      startedAt: "2026-01-01T00:00:00.000Z",
+      advanceAt: "2026-01-01T00:24:00.000Z",
+    }
+    memStore.runtime.bingeRemaining = 2
+    await patch("tt0000001", { bingeCount: 1 })
+    expect(memStore.runtime.bingeRemaining).toBe(0)
+  })
+})
+
 describe("DELETE /api/shows/[id]", () => {
-  it("removes the show and its progress", async () => {
+  it("removes the show, its progress and its play history", async () => {
+    memStore.history = { tt0000001: { "tt0000001:1:1": 1 }, tt0000002: { "tt0000002:1:1": 2 } }
     const res = await del("tt0000001")
     expect(res.status).toBe(200)
     const body = await res.json()
     expect(body.shows.map((s: AllowlistedShow) => s.id)).toEqual(["tt0000002"])
     expect(memStore.progress).not.toHaveProperty("tt0000001")
     expect(memStore.progress).toHaveProperty("tt0000002")
+    expect(memStore.history).toEqual({ tt0000002: { "tt0000002:1:1": 2 } })
   })
 
   it("says when the show isn't on the shelf", async () => {

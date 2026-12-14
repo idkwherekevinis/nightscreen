@@ -8,6 +8,9 @@ export type Episode = {
 
 export type MediaKind = "series" | "movie"
 
+/** How one show picks its episodes: shuffled, or one after another. */
+export type EpisodeOrder = "random" | "inOrder"
+
 export type AllowlistedShow = {
   id: string
   imdbId: string
@@ -22,6 +25,22 @@ export type AllowlistedShow = {
   weight: number
   episodeCount: number
   addedAt: string
+  /**
+   * Per-show settings. Each is optional; missing means "follow Behavior", so
+   * shelves and stores from before these existed play exactly as they did.
+   */
+  /** Only these seasons. Wins over fromSeason/toSeason when both are set. */
+  seasons?: number[]
+  /** First season to pick from (inclusive). */
+  fromSeason?: number
+  /** Last season to pick from (inclusive). */
+  toSeason?: number
+  /** Overrides Behavior's episode picking for this show. */
+  order?: EpisodeOrder
+  /** Overrides Behavior's "episodes before hopping shows" for this show. */
+  bingeCount?: number
+  /** Episode ids never to pick again ("Not this one" → Never). */
+  excludedEpisodes?: string[]
 }
 
 export type PlaybackPolicy = {
@@ -45,6 +64,8 @@ export type PlaybackPolicy = {
   subtitles: boolean
   /** Subtitle languages in order, as mpv language codes (comma-separated). */
   subtitleLanguages: string
+  /** Show "Up next: …" in mpv about a minute before an episode ends. */
+  upNext: boolean
 }
 
 export type NowPlaying = {
@@ -69,6 +90,12 @@ export type NowPlaying = {
   launchId?: string
   /** True once mpv has been started for this episode (its position is this episode's). */
   playerStarted?: boolean
+  /**
+   * When this episode last played before this launch (epoch ms; null: never),
+   * set when the launch is recorded in the play history. "Skip" puts it back,
+   * so a skipped episode doesn't count as watched.
+   */
+  playedBefore?: number | null
 }
 
 export type LaunchLogEntry = {
@@ -136,7 +163,15 @@ export type AppStore = {
   runtime: TvRuntime
   /** Last episode id played per show, for continue mode. */
   progress: Record<string, string>
+  /**
+   * When each episode last played, per show (show id → episode id → epoch ms),
+   * newest PLAY_HISTORY_LIMIT per show. Smart shuffle uses it to favour
+   * episodes you haven't seen lately. Missing in stores from older versions.
+   */
+  history?: PlayHistory
 }
+
+export type PlayHistory = Record<string, Record<string, number>>
 
 export const DEFAULT_POLICY: PlaybackPolicy = {
   bingeCount: 3,
@@ -149,6 +184,7 @@ export const DEFAULT_POLICY: PlaybackPolicy = {
   audioPreference: "original",
   subtitles: true,
   subtitleLanguages: "eng,en,enm,enUS,en-US,english",
+  upNext: true,
 }
 
 export const DEFAULT_STORE: AppStore = {
@@ -161,4 +197,5 @@ export const DEFAULT_STORE: AppStore = {
     recentLaunches: [],
   },
   progress: {},
+  history: {},
 }

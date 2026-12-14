@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next"
 import { Remote } from "@/components/remote"
 import { getStatus } from "@/lib/orchestrator"
+import { forClient } from "@/lib/shuffle"
 
 export const dynamic = "force-dynamic"
 
@@ -15,6 +16,7 @@ export const viewport: Viewport = {
 }
 
 export default async function RemotePage() {
-  const initial = await getStatus()
+  // The play history is server-only and would bloat the page.
+  const initial = forClient(await getStatus())
   return <Remote initial={initial} />
 }

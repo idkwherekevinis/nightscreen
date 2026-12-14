@@ -2,6 +2,7 @@ import { logEvent } from "@/lib/log"
 import { clearEpisodeCache } from "@/lib/orchestrator"
 import { cleanLanguageList } from "@/lib/playback-prefs"
 import { rejectCrossSite } from "@/lib/request-guard"
+import { effectiveBinge } from "@/lib/show-settings"
 import { readStore, updateStore } from "@/lib/store"
 import { setStayAwake } from "@/lib/stremio"
 import type { PlaybackPolicy } from "@/lib/types"
@@ -34,8 +35,13 @@ export async function PUT(request: Request) {
         30,
       ),
     }
-    // A lower binge count applies to the binge under way, too.
-    s.runtime.bingeRemaining = Math.min(s.runtime.bingeRemaining, s.policy.bingeCount - 1)
+    // A lower binge count applies to the binge under way, too, unless that
+    // show has its own count.
+    const playing = s.shows.find((show) => show.id === s.runtime.nowPlaying?.showId)
+    s.runtime.bingeRemaining = Math.min(
+      s.runtime.bingeRemaining,
+      effectiveBinge(playing, s.policy) - 1,
+    )
     if (body.skipSpecials !== undefined && body.skipSpecials !== prevSkip) {
       clearEpisodeCache()
     }
@@ -58,6 +64,7 @@ const BOOLEAN_KEYS = [
   "autoConfirmStream",
   "mockLaunch",
   "subtitles",
+  "upNext",
 ] as const satisfies readonly (keyof PlaybackPolicy)[]
 
 /** Keep only known settings with the right types, so a bad request can't corrupt the store. */

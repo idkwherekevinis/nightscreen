@@ -3,7 +3,7 @@ import net from "net"
 import os from "os"
 import path from "path"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
-import { changeVolume, getPlaybackState, mpvCommand, seekBy, togglePause } from "@/lib/mpv-ipc"
+import { changeVolume, getPlaybackState, mpvCommand, seekBy, showText, togglePause } from "@/lib/mpv-ipc"
 
 let dir: string
 let server: net.Server | null = null
@@ -99,6 +99,12 @@ describe("mpv IPC", () => {
       ["seek", 600, "relative"],
       ["add", "volume", -7],
     ])
+  })
+
+  it("puts text on screen, with $ kept literal so a title can't expand mpv properties", async () => {
+    await startFakeMpv()
+    await showText("Up next: ${path} $5 Show · S1E2", 6000)
+    expect(received).toEqual([["show-text", "Up next: $${path} $$5 Show · S1E2", 6000]])
   })
 
   it("surfaces mpv errors", async () => {

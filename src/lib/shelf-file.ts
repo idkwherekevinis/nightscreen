@@ -1,3 +1,4 @@
+import { importSettings } from "@/lib/show-settings"
 import type { AllowlistedShow, AppStore } from "@/lib/types"
 
 export const SHELF_FORMAT = "nightscreen-shelf"
@@ -68,7 +69,8 @@ export function parseShow(raw: unknown, now = new Date().toISOString()): Allowli
   if (poster) show.poster = poster
   if (background) show.background = background
   if (year) show.year = year
-  return show
+  // Per-show settings travel with an exported shelf; bad ones are dropped.
+  return Object.assign(show, importSettings(row))
 }
 
 export type ParsedShelf = { shows: AllowlistedShow[]; skipped: number }

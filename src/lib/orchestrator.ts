@@ -1,7 +1,7 @@
 import { randomUUID } from "crypto"
 import { episodesFromMeta, getSeriesMeta } from "@/lib/cinemeta"
 import { logEvent } from "@/lib/log"
-import { getPlaybackState } from "@/lib/mpv-ipc"
+import { getPlaybackState, showText } from "@/lib/mpv-ipc"
 import {
   isPlayerRunning,
   playTopStream,
@@ -10,6 +10,14 @@ import {
   streamKey,
   type PreparedStream,
 } from "@/lib/player"
+import {
+  effectiveBinge,
+  effectiveOrder,
+  episodeAllowed,
+  excludeEpisode,
+  playableEpisodes,
+} from "@/lib/show-settings"
+import { pickFreshEpisode, recordPlay, unrecordPlay } from "@/lib/shuffle"
 import { readStore, updateStore } from "@/lib/store"
 import { buildEpisodeDeepLink, setStayAwake } from "@/lib/stremio"
 import type {
@@ -51,6 +59,13 @@ type GlobalOrchestrator = {
    * starts with none, so the first status check re-arms them (see getStatus).
    */
   restored?: boolean
+  /** Checks mpv's position to show "Up next" near the end of the episode. */
+  upNextTimer?: ReturnType<typeof setTimeout> | null
+  /**
+   * The next pick, decided early so "Up next" can name it. Tied to the launch
+   * it was announced over; the advance after that launch plays it.
+   */
+  upNext?: { launchId: string; target: Target } | null
 }
 
 const globalForOrch = globalThis as typeof globalThis & {
@@ -107,8 +122,17 @@ function clearTimers() {
   const state = orchState()
   if (state.timer) clearTimeout(state.timer)
   if (state.prefetchTimer) clearTimeout(state.prefetchTimer)
+  if (state.upNextTimer) clearTimeout(state.upNextTimer)
   state.timer = null
   state.prefetchTimer = null
+  state.upNextTimer = null
+}
+
+/** Forget picks made ahead of time (Start, Stop and giving up start afresh). */
+function clearPlannedPicks() {
+  const state = orchState()
+  state.prefetch = null
+  state.upNext = null
 }
 
 function pushLaunch(runtime: TvRuntime, entry: LaunchLogEntry) {
@@ -158,14 +182,11 @@ function nextContinueEpisode(
   return after ?? episodes[0]!
 }
 
-function randomEpisode(episodes: Episode[]): Episode | null {
-  if (episodes.length === 0) return null
-  return episodes[Math.floor(Math.random() * episodes.length)]!
-}
-
 /**
- * The episode to play from this show. `avoidId` is the episode that was just
- * on: it is never picked again while the show has any other.
+ * The episode to play from this show (`episodes` already filtered by its
+ * settings). `avoidId` is the episode that was just on: it is never picked
+ * again while the show has any other. Random order is a smart shuffle that
+ * favours episodes not played lately (see shuffle.ts).
  */
 function chooseEpisode(
   store: AppStore,
@@ -173,9 +194,8 @@ function chooseEpisode(
   episodes: Episode[],
   avoidId?: string,
 ): Episode | null {
-  if (store.policy.mode === "random-episode") {
-    const others = episodes.filter((e) => e.id !== avoidId)
-    return randomEpisode(others.length > 0 ? others : episodes)
+  if (effectiveOrder(show, store.policy) === "random") {
+    return pickFreshEpisode(episodes, store.history?.[show.id], { avoidId })
   }
   const next = nextContinueEpisode(episodes, store.progress[show.id])
   if (next && next.id === avoidId && episodes.length > 1) {
@@ -216,6 +236,11 @@ async function loadEpisodes(show: AllowlistedShow, skipSpecials: boolean): Promi
   const episodes = episodesFromMeta(meta, { skipSpecials })
   epCache().set(key, { at: Date.now(), episodes })
   return episodes
+}
+
+/** The show's episodes that its own settings (seasons, never-pick list) let play. */
+async function playableFor(show: AllowlistedShow, skipSpecials: boolean): Promise<Episode[]> {
+  return playableEpisodes(show, await loadEpisodes(show, skipSpecials))
 }
 
 /**
@@ -267,6 +292,98 @@ function scheduleAdvance(advanceAtIso: string, gen: number, mock: boolean) {
   later(delay)
 }
 
+/** Show "Up next" this long before the episode ends. */
+const UP_NEXT_LEAD_SEC = 60
+/** How long the message stays on screen. */
+const UP_NEXT_SHOW_MS = 6_000
+/** First look at mpv this long before the expected end: Cinemeta runtimes are rough. */
+const UP_NEXT_FIRST_LOOK_SEC = 5 * 60
+/** Look again at most this far apart, so a seek or a pause is noticed. */
+const UP_NEXT_RECHECK_MAX_MS = 2 * 60_000
+const UP_NEXT_RECHECK_MIN_MS = 5_000
+/** mpv not answering yet (still opening the stream): try again this much later. */
+const UP_NEXT_NO_PLAYER_MS = 60_000
+
+/**
+ * Near the end of the episode, put "Up next: …" on mpv's screen. The first
+ * look is a few minutes before the end the runtime suggests; from then on
+ * mpv's own position and length decide, so a pause, a seek or a runtime that
+ * Cinemeta got wrong still gets the message about a minute before the end.
+ */
+function scheduleUpNext(store: AppStore, gen: number) {
+  const np = store.runtime.nowPlaying
+  if (!store.policy.upNext || store.policy.mockLaunch || !np?.launchId) return
+  const state = orchState()
+  if (state.upNextTimer) clearTimeout(state.upNextTimer)
+  const launchId = np.launchId
+
+  const later = (ms: number) => {
+    state.upNextTimer = setTimeout(() => void check().catch(logFailure("up next failed")), ms)
+  }
+  const check = async () => {
+    state.upNextTimer = null
+    if (!isCurrentGeneration(gen)) return
+    const playback = await getPlaybackState().catch(() => null)
+    if (!isCurrentGeneration(gen)) return
+    const left = secondsLeft(playback)
+    if (left === null) return later(UP_NEXT_NO_PLAYER_MS)
+    // Too close to the end to be any use.
+    if (left < 10) return
+    if (playback!.paused || left > UP_NEXT_LEAD_SEC + 10) {
+      const wait = (left - UP_NEXT_LEAD_SEC) * 1000
+      return later(Math.min(UP_NEXT_RECHECK_MAX_MS, Math.max(UP_NEXT_RECHECK_MIN_MS, wait)))
+    }
+    await announceUpNext(gen, launchId)
+  }
+
+  const bufferMs = store.policy.advanceBufferMinutes * 60_000
+  const endsInMs = Date.parse(np.advanceAt) - bufferMs - Date.now()
+  later(Math.max(10_000, endsInMs - UP_NEXT_FIRST_LOOK_SEC * 1000))
+}
+
+function secondsLeft(playback: Awaited<ReturnType<typeof getPlaybackState>>): number | null {
+  if (playback?.position == null || playback.duration == null || playback.duration <= 0) return null
+  return playback.duration - playback.position
+}
+
+function upNextText(target: Target): string {
+  const { show, episode } = target
+  if (show.kind === "movie") return `Up next: ${show.name}`
+  return `Up next: ${show.name} · S${episode.season}E${episode.episode}`
+}
+
+async function announceUpNext(gen: number, launchId: string) {
+  const target = await planNextPick(gen, launchId)
+  if (!target || !isCurrentGeneration(gen)) return
+  await showText(upNextText(target), UP_NEXT_SHOW_MS)
+  logEvent("play", "up next", { show: target.show.name, episode: target.episode.id })
+}
+
+/**
+ * Decide the next episode now, so the message names what will really play:
+ * the prepared show hop when the binge is over, else a normal pick. The
+ * advance after this launch takes it (see takeAnnouncedPick).
+ */
+async function planNextPick(gen: number, launchId: string): Promise<Target | null> {
+  const state = orchState()
+  if (state.upNext?.launchId === launchId) return state.upNext.target
+  const store = await readStore()
+  if (!store.runtime.running || store.runtime.nowPlaying?.launchId !== launchId) return null
+  // Turned off in Behavior since this episode started.
+  if (!store.policy.upNext) return null
+  // The sleep timer ends TV mode around here: nothing is up next.
+  const sleepAt = store.runtime.sleep?.at ? Date.parse(store.runtime.sleep.at) : Infinity
+  if (store.runtime.sleep?.afterEpisode || sleepAt <= Date.now() + (UP_NEXT_LEAD_SEC + 30) * 1000) {
+    return null
+  }
+  const target =
+    (store.runtime.bingeRemaining <= 0 ? warmTarget(store) : null) ??
+    (await pickNextTarget(store).catch(() => null))
+  if (!target || !isCurrentGeneration(gen)) return null
+  state.upNext = { launchId, target }
+  return target
+}
+
 function advanceAtFrom(startMs: number, runtimeMinutes: number, bufferMinutes: number): string {
   return new Date(startMs + (runtimeMinutes + bufferMinutes) * 60_000).toISOString()
 }
@@ -295,7 +412,7 @@ async function pickNextTarget(
   // Stay with the show while the binge lasts, if it has another episode.
   const currentShow = current ? enabled.find((s) => s.id === current.showId) : undefined
   if (!opts?.forceNewShow && currentShow && store.runtime.bingeRemaining > 0 && currentShow.kind !== "movie") {
-    const episodes = await loadEpisodes(currentShow, skipSpecials).catch(() => [])
+    const episodes = await playableFor(currentShow, skipSpecials).catch(() => [])
     if (!playsOnce(currentShow, episodes)) {
       const episode = chooseEpisode(store, currentShow, episodes, current?.episodeId)
       if (episode) {
@@ -322,7 +439,7 @@ async function pickNextTarget(
     tried.add(show.id)
     let episodes: Episode[]
     try {
-      episodes = await loadEpisodes(show, skipSpecials)
+      episodes = await playableFor(show, skipSpecials)
     } catch (err) {
       loadError = err
       logFailure(`episodes failed to load for ${show.name}`)(err)
@@ -330,7 +447,7 @@ async function pickNextTarget(
     }
     const episode = chooseEpisode(store, show, episodes, current?.episodeId)
     if (!episode) continue
-    const binge = playsOnce(show, episodes) ? 1 : Math.max(1, store.policy.bingeCount)
+    const binge = playsOnce(show, episodes) ? 1 : effectiveBinge(show, store.policy)
     return { show, episode, bingeRemainingAfter: binge - 1, forceNewShow: true }
   }
   if (loadError) throw loadError
@@ -421,7 +538,7 @@ function giveUp(detail: string) {
   const state = orchState()
   clearTimers()
   clearSleepTimer()
-  state.prefetch = null
+  clearPlannedPicks()
   state.generation += 1
   void setStayAwake(false).catch(logFailure("releasing stay-awake failed"))
   void stopPlayer().catch(logFailure("stopping the player failed"))
@@ -560,6 +677,10 @@ function playInBackground(
         if (launch.ok && np?.episodeId === episode.id && (!launchId || np.launchId === launchId)) {
           // From here on, mpv's position is this episode's (see captureResumePoint).
           np.playerStarted = true
+          // Smart shuffle counts what really started, not what was only picked.
+          // A replay keeps the first launch's "before", so Skip still undoes it.
+          const before = recordPlay(store, show.id, episode.id)
+          if (np.playedBefore === undefined) np.playedBefore = before
           // The episode really starts now, not when it was queued, so count its
           // runtime from here (resolving a stream can take a minute or more).
           if (!launch.mock) {
@@ -574,6 +695,7 @@ function playInBackground(
       if (launch.ok && !launch.mock && after.runtime.running && after.runtime.nowPlaying) {
         if (isCurrentGeneration(gen)) {
           scheduleAdvance(after.runtime.nowPlaying.advanceAt, gen, false)
+          scheduleUpNext(after, gen)
         }
       }
       // A launch that worked doesn't reset failStreak: mpv may still fail to
@@ -729,8 +851,6 @@ async function chooseAndPlay(
   gen: number,
   opts?: { forceNewShow?: boolean; resume?: ResumePoint },
 ): Promise<Played> {
-  const state = orchState()
-
   const resume = opts?.resume
   const resumeShow = resume && store.shows.find((s) => s.id === resume.showId && s.enabled)
   if (resume && resumeShow) {
@@ -748,35 +868,33 @@ async function chooseAndPlay(
       store,
       resumeShow,
       episode,
-      once ? 0 : Math.max(0, store.policy.bingeCount - 1),
+      once ? 0 : effectiveBinge(resumeShow, store.policy) - 1,
       null,
       gen,
       resume.positionSec,
     )
   }
 
+  // "Up next" already named the next episode on screen: play that one.
+  const announced = takeAnnouncedPick(store, opts)
+  if (announced) {
+    const slot = takePrefetchFor(announced.show.id, announced.episode.id)
+    return playEpisode(
+      store,
+      announced.show,
+      announced.episode,
+      announced.bingeRemainingAfter,
+      slot?.prepared ?? null,
+      gen,
+    )
+  }
+
   // Prefer a warm show-hop prefetch when we're actually hopping shows.
   if (opts?.forceNewShow || store.runtime.bingeRemaining <= 0) {
-    const warm = state.prefetch
-    // The shelf may have changed since the prefetch: the show must still be on it and enabled.
-    const warmShow = warm && store.shows.find((s) => s.id === warm.show.id && s.enabled)
-    if (
-      warm?.forceNewShow &&
-      warmShow &&
-      warm.show.id !== store.runtime.nowPlaying?.showId &&
-      Date.now() - warm.at < 50 * 60_000
-    ) {
-      const slot = takePrefetchFor(warm.show.id, warm.episode.id)
-      if (slot) {
-        return playEpisode(
-          store,
-          warmShow,
-          slot.episode,
-          slot.bingeRemainingAfter,
-          slot.prepared,
-          gen,
-        )
-      }
+    const warm = warmTarget(store)
+    const slot = warm && takePrefetchFor(warm.show.id, warm.episode.id)
+    if (warm && slot) {
+      return playEpisode(store, warm.show, slot.episode, slot.bingeRemainingAfter, slot.prepared, gen)
     }
   }
 
@@ -791,6 +909,43 @@ async function chooseAndPlay(
     slot?.prepared ?? null,
     gen,
   )
+}
+
+/**
+ * The prepared show hop, if it still fits: the shelf may have changed since
+ * (show turned off, episode excluded, seasons narrowed).
+ */
+function warmTarget(store: AppStore): Target | null {
+  const warm = orchState().prefetch
+  if (!warm?.forceNewShow || Date.now() - warm.at >= 50 * 60_000) return null
+  const show = store.shows.find((s) => s.id === warm.show.id && s.enabled)
+  if (!show || show.id === store.runtime.nowPlaying?.showId) return null
+  if (!episodeAllowed(show, warm.episode)) return null
+  return {
+    show,
+    episode: warm.episode,
+    bingeRemainingAfter: warm.bingeRemainingAfter,
+    forceNewShow: true,
+  }
+}
+
+/**
+ * The pick "Up next" announced over the episode that is ending, if it still
+ * fits. It is used once: any advance after that launch clears it.
+ */
+function takeAnnouncedPick(store: AppStore, opts?: { forceNewShow?: boolean }): Target | null {
+  const state = orchState()
+  const planned = state.upNext
+  state.upNext = null
+  const np = store.runtime.nowPlaying
+  if (!planned || !np?.launchId || planned.launchId !== np.launchId) return null
+  const show = store.shows.find((s) => s.id === planned.target.show.id && s.enabled)
+  if (!show || !episodeAllowed(show, planned.target.episode)) return null
+  // "New show" must leave the current one; an announced pick from it won't do.
+  if (opts?.forceNewShow && show.id === np.showId) return null
+  // Never the episode that is on now (a skip or "never" of it).
+  if (planned.target.episode.id === np.episodeId && show.id === np.showId) return null
+  return { ...planned.target, show }
 }
 
 /** Resume points older than this are dropped; by then you'd rather start fresh. */
@@ -875,6 +1030,7 @@ function restoreAfterRestart(store: AppStore) {
     logEvent("play", "restoring the advance timer after a restart", { advanceAt: np.advanceAt })
     scheduleAdvance(np.advanceAt, state.generation, store.policy.mockLaunch)
   }
+  if (np?.playerStarted && !state.upNextTimer) scheduleUpNext(store, state.generation)
   if (store.policy.stayAwake) void setStayAwake(true).catch(logFailure("stay-awake failed"))
 }
 
@@ -939,7 +1095,7 @@ export async function setSleepTimer(value: number | "episode" | null): Promise<A
 export async function startTv(): Promise<AppStore> {
   const state = orchState()
   clearTimers()
-  state.prefetch = null
+  clearPlannedPicks()
   state.failStreak = 0
   state.pickFailStreak = 0
   state.restored = true
@@ -1000,15 +1156,17 @@ export async function stopTv(opts?: {
   notice?: string
   /** Playback position when mpv has already closed and can't be asked. */
   stoppedAt?: StopPosition
+  /** Don't remember the spot (the episode was turned down, not paused for later). */
+  forgetSpot?: boolean
 }): Promise<AppStore> {
   clearTimers()
   clearSleepTimer()
-  orchState().prefetch = null
+  clearPlannedPicks()
   orchState().restored = true
   // Bump first, so a stream that resolves while mpv is asked for its position can't launch.
   orchState().generation += 1
   void setStayAwake(false).catch(logFailure("releasing stay-awake failed"))
-  const resume = await captureResumePoint(opts?.stoppedAt)
+  const resume = opts?.forgetSpot ? undefined : await captureResumePoint(opts?.stoppedAt)
   await stopPlayer()
   return updateStore((store) => {
     const wasRunning = store.runtime.running
@@ -1068,6 +1226,12 @@ export async function playerFailed(launchId?: string, code?: number): Promise<Ap
   logEvent("play", "player failed", { detail, launchId })
   const after = await updateStore((s) => {
     if (!np) return
+    // mpv never showed it, so smart shuffle shouldn't count it as watched.
+    const live = s.runtime.nowPlaying
+    if (live && live.launchId === np.launchId && live.playedBefore !== undefined) {
+      unrecordPlay(s, live.showId, live.episodeId, live.playedBefore)
+      delete live.playedBefore
+    }
     pushLaunch(s.runtime, {
       at: new Date().toISOString(),
       deepLink: np.deepLink,
@@ -1177,4 +1341,59 @@ export async function replayCurrent(): Promise<AppStore> {
     launchId,
   )
   return after
+}
+
+/** "Not this one": what to do about the episode that is on. */
+export type NotThisOne = "skip" | "never" | "drop-show"
+
+/** The episode named in a "Not this one" request is no longer the one playing. */
+export class NotPlayingError extends Error {}
+
+/**
+ * Move off the episode that is on now.
+ * - skip: play something else, as Next does, but the episode doesn't count as
+ *   watched (smart shuffle still sees it as unplayed, or as played when it
+ *   was before).
+ * - never: also never pick this episode again (the show's excludedEpisodes).
+ * - drop-show: turn the show off on the shelf and hop to another one; with no
+ *   other show on, TV mode stops.
+ * `episodeId` is what the button was showing: if something else is on by
+ * now, nothing changes, so a late tap can't exclude the wrong episode.
+ */
+export async function notThisOne(kind: NotThisOne, episodeId?: string): Promise<AppStore> {
+  const store = await readStore()
+  const np = store.runtime.nowPlaying
+  if (!np) throw new Error("Nothing is playing.")
+  if (episodeId && episodeId !== np.episodeId) {
+    throw new NotPlayingError("That episode isn't playing any more.")
+  }
+  const show = store.shows.find((s) => s.id === np.showId)
+  // A film has one "episode": never playing it again is turning it off.
+  const action = kind === "never" && show?.kind === "movie" ? "drop-show" : kind
+  let enabledLeft = 0
+  const after = await updateStore((s) => {
+    if (s.runtime.nowPlaying?.episodeId !== np.episodeId) return
+    const current = s.shows.find((item) => item.id === np.showId)
+    // Every way out of "Not this one" means it wasn't watched.
+    const before = s.runtime.nowPlaying.playedBefore
+    if (before !== undefined) {
+      unrecordPlay(s, np.showId, np.episodeId, before)
+      delete s.runtime.nowPlaying.playedBefore
+    }
+    if (current && action === "never") excludeEpisode(current, np.episodeId)
+    if (current && action === "drop-show") current.enabled = false
+    enabledLeft = s.shows.filter((item) => item.enabled).length
+  })
+  logEvent("play", "not this one", { action, show: np.showName, episode: np.episodeId })
+  if (!after.runtime.running) return after
+  if (action === "drop-show") {
+    if (enabledLeft === 0) {
+      return stopTv({
+        notice: `Turned off ${np.showName}. No other show is on, so TV mode stopped`,
+        forgetSpot: true,
+      })
+    }
+    return advance("skip-show")
+  }
+  return advance("next")
 }

@@ -87,13 +87,20 @@ Project
 
 ## Now: features (small, high value)
 
-1. **done** **Smart shuffle.** Remembers what played per show and favours
-   episodes you haven't seen lately, so short shows stop repeating.
-2. **done** **Per-show settings.** Season or episode range, in order or
-   random, and how many episodes in a row.
-3. **done** **Not this one.** Skip an episode, or never pick it again, from the
-   panel and the remote.
-4. **done** **Up next.** mpv shows what's coming near the end of an episode.
+1. **done** **Smart shuffle.** Remembers when each episode last played (the
+   newest 200 per show) and favours ones that never played or haven't in a
+   while; a show's last few picks sit out, so short shows stop repeating.
+   Only episodes mpv really opened count.
+2. **done** **Per-show settings.** Seasons (a range or a list), in order or
+   random, and episodes in a row, per show, from a settings row on the shelf
+   or `PATCH /api/shows/<id>`; unset means "follow Behavior".
+3. **done** **Not this one.** Skip (doesn't count as watched), never pick this
+   episode again, or turn the show off, from the panel and the remote
+   (`POST /api/tv` actions `skip`, `never`, `drop-show`). The never list can
+   be cleared from the show's settings.
+4. **done** **Up next.** About a minute before the end (by mpv's own position
+   and length), mpv shows the next pick for six seconds, and the advance plays
+   that same pick. A Behavior toggle, on by default.
 5. **Discord status (opt-in).** Show and episode as Rich Presence. *S*
 
 ## Next (bigger)
