@@ -31,7 +31,7 @@ import {
   streamLabel,
 } from "@/lib/streams"
 import type { MediaKind, SkipIntroMode, SkipRange } from "@/lib/types"
-import { engineOf, forgetEngines, isDead, pinPlaying } from "@/lib/stream-engines"
+import { engineOf, forgetEngines, isDead, pinPlaying, serverLooksBusy } from "@/lib/stream-engines"
 
 const DIALOGUE_SUB_SCRIPT = scriptPath("mpv-prefer-dialogue-subs.lua")
 
@@ -58,6 +58,11 @@ export type PlayResult = {
   streamTitle?: string
   /** Openings, endings and recaps mpv was told to skip (or offer to skip). */
   skips?: SkipRange[]
+  /**
+   * Nothing played because Stremio's streaming server kept timing out, not
+   * because this episode has no stream: worth trying again after a wait.
+   */
+  serverBusy?: boolean
 }
 
 /** Checked right before mpv starts; return false to drop a launch that is no longer wanted. */
@@ -747,6 +752,15 @@ export async function playTopStream(
 
   if (!prepared) {
     prepared = await prepareTopStream(imdbId, season, episode, kind)
+  }
+  if (!prepared && serverLooksBusy()) {
+    logEvent("play", "streaming server too busy to open a stream", { imdbId, season, episode, kind })
+    return {
+      ok: false,
+      mock: false,
+      serverBusy: true,
+      detail: "Stremio's streaming server is taking too long to open torrents",
+    }
   }
   if (!prepared) {
     logEvent("play", "nothing playable", { imdbId, season, episode, kind })

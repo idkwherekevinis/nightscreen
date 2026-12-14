@@ -132,7 +132,7 @@ describe("a torrent the streaming server can't open in time", () => {
     vi.unstubAllGlobals()
   })
 
-  it("is kept out of the next picks and dropped from the server", async () => {
+  it("is kept out of picks only once it times out a second time", async () => {
     const { resolveFirstPlayable } = await import("@/lib/streams")
     const { isDead, forgetEngines } = await import("@/lib/stream-engines")
     const slow = "e".repeat(40)
@@ -147,14 +147,16 @@ describe("a torrent the streaming server can't open in time", () => {
       }
       return new Response("{}")
     })
-    const result = await resolveFirstPlayable([
+    const streams = [
       { infoHash: slow, fileIdx: 3, title: "No peers" },
       { infoHash: good, fileIdx: 0, title: "Healthy" },
-    ])
-    expect(result?.stream.infoHash).toBe(good)
+    ]
+    expect((await resolveFirstPlayable(streams))?.stream.infoHash).toBe(good)
+    // Once can be a busy server: tried again next time, and not removed meanwhile.
+    expect(isDead(slow)).toBe(false)
+    expect(opened.some((u) => u.endsWith(`${slow}/remove`))).toBe(false)
+    expect((await resolveFirstPlayable(streams))?.stream.infoHash).toBe(good)
     expect(isDead(slow)).toBe(true)
-    await Promise.resolve()
-    expect(opened.some((u) => u.endsWith(`${slow}/remove`))).toBe(true)
     forgetEngines()
   })
 
@@ -179,5 +181,32 @@ describe("a torrent the streaming server can't open in time", () => {
     expect(result).toBeNull()
     expect(tries).toHaveLength(2)
     forgetEngines()
+  })
+})
+
+describe("a streaming server where every create times out", () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  it("stops trying more streams and says the server looks busy", async () => {
+    const { resolveFirstPlayable } = await import("@/lib/streams")
+    const { forgetEngines, isDead, serverLooksBusy } = await import("@/lib/stream-engines")
+    const tries: string[] = []
+    vi.stubGlobal("fetch", async (url: string) => {
+      if (url.endsWith("/create")) {
+        tries.push(url)
+        const err = new Error("The operation was aborted due to timeout")
+        err.name = "TimeoutError"
+        throw err
+      }
+      return new Response("{}")
+    })
+    const streams = ["1", "2", "3", "4", "5"].map((c) => ({ infoHash: c.repeat(40), title: c }))
+    expect(await resolveFirstPlayable(streams, 5, 10 * 60_000)).toBeNull()
+    expect(tries).toHaveLength(3)
+    expect(serverLooksBusy()).toBe(true)
+    // None of them is blamed for it yet.
+    expect(streams.some((s) => isDead(s.infoHash))).toBe(false)
+    forgetEngines()
+    expect(serverLooksBusy()).toBe(false)
   })
 })

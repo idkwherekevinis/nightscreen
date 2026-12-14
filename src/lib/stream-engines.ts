@@ -23,6 +23,53 @@ const globalForEngines = globalThis as typeof globalThis & {
 /** How long a torrent that stalled stays out of the running. */
 export const DEAD_FOR_MS = 6 * 60 * 60_000
 
+/** A torrent whose create timed out this many times is treated as stalled. */
+export const CREATE_TIMEOUTS_TO_DEAD = 2
+/** This many timed-out creates in a row, any torrents, means the server is struggling, not the torrents. */
+export const BUSY_AFTER_TIMEOUTS = 3
+
+type CreateHealth = { streak: number; perHash: Map<string, number> }
+
+function createHealth(): CreateHealth {
+  const g = globalThis as typeof globalThis & { __nightscreenCreateHealth?: CreateHealth }
+  if (!g.__nightscreenCreateHealth) g.__nightscreenCreateHealth = { streak: 0, perHash: new Map() }
+  return g.__nightscreenCreateHealth
+}
+
+/**
+ * The streaming server didn't open this torrent in time. Once can be the
+ * server being busy (hours of TV mode leave it holding gigabytes), so the
+ * torrent only counts as stalled when it times out again.
+ */
+export function noteCreateTimeout(infoHash: string): void {
+  const hash = infoHash.toLowerCase()
+  const health = createHealth()
+  health.streak += 1
+  const count = (health.perHash.get(hash) ?? 0) + 1
+  health.perHash.set(hash, count)
+  if (count >= CREATE_TIMEOUTS_TO_DEAD) {
+    health.perHash.delete(hash)
+    markDead(hash)
+  }
+}
+
+/** The streaming server opened a torrent: whatever slowed it down has passed. */
+export function noteCreateOk(infoHash: string): void {
+  const health = createHealth()
+  health.streak = 0
+  health.perHash.delete(infoHash.toLowerCase())
+}
+
+/** Several creates in a row timed out: the server, not the torrents, is the problem. */
+export function serverLooksBusy(): boolean {
+  return createHealth().streak >= BUSY_AFTER_TIMEOUTS
+}
+
+/** Give the server a fresh chance (after a wait, or once it restarted). */
+export function resetServerBusy(): void {
+  createHealth().streak = 0
+}
+
 function dead(): Map<string, number> {
   if (!globalForEngines.__nightscreenDeadEngines) globalForEngines.__nightscreenDeadEngines = new Map()
   return globalForEngines.__nightscreenDeadEngines
@@ -75,19 +122,6 @@ export function trackedEngines(): string[] {
   return [...engines()]
 }
 
-/**
- * Ask the streaming server to drop a torrent and stop tracking it (a create
- * that timed out, say: the server keeps hunting for peers otherwise).
- * Never throws.
- */
-export function dropEngine(server: string, infoHash: string): Promise<void> {
-  const hash = infoHash.toLowerCase()
-  const list = engines()
-  const at = list.indexOf(hash)
-  if (at >= 0) list.splice(at, 1)
-  return removeEngine(server, hash)
-}
-
 async function removeEngine(server: string, infoHash: string): Promise<void> {
   try {
     await fetch(`${server}/${infoHash}/remove`, {
@@ -133,6 +167,8 @@ export function releaseEngines(server: string, keep: string[] = []): Promise<voi
 
 /** The streaming server restarted: whatever it had loaded is gone. */
 export function forgetEngines(): void {
+  resetServerBusy()
+  createHealth().perHash.clear()
   globalForEngines.__nightscreenEngines = []
   globalForEngines.__nightscreenPlayingEngine = null
 }

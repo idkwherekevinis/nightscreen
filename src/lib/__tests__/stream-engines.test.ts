@@ -6,8 +6,11 @@ import {
   forgetEngines,
   isDead,
   markDead,
+  noteCreateOk,
+  noteCreateTimeout,
   noteEngine,
   pinPlaying,
+  serverLooksBusy,
   releaseEngines,
   trackedEngines,
 } from "@/lib/stream-engines"
@@ -81,5 +84,26 @@ describe("torrents that stalled", () => {
     expect(isDead(hash(9), 1000 + DEAD_FOR_MS + 1)).toBe(false)
     expect(isDead(hash(9), 1000 + 60_000)).toBe(false)
     expect(isDead(undefined)).toBe(false)
+  })
+})
+
+describe("create timeouts", () => {
+  afterEach(() => forgetEngines())
+
+  it("count a torrent as stalled on the second timeout", () => {
+    noteCreateTimeout(hash(7))
+    expect(isDead(hash(7))).toBe(false)
+    noteCreateTimeout(hash(7))
+    expect(isDead(hash(7))).toBe(true)
+  })
+
+  it("point at the server after three in a row, until a create works", () => {
+    noteCreateTimeout(hash(1))
+    noteCreateTimeout(hash(2))
+    expect(serverLooksBusy()).toBe(false)
+    noteCreateTimeout(hash(3))
+    expect(serverLooksBusy()).toBe(true)
+    noteCreateOk(hash(4))
+    expect(serverLooksBusy()).toBe(false)
   })
 })
