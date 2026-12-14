@@ -49,7 +49,8 @@ describe("access", () => {
     vi.stubEnv("NIGHTSCREEN_PIN", "4321")
     const first = (await load()).internalToken()
     const file = path.join(dir, "data", ".internal-token")
-    expect(fs.statSync(file).mode & 0o777).toBe(0o600)
+    // Windows has no Unix file modes to check.
+    if (process.platform !== "win32") expect(fs.statSync(file).mode & 0o777).toBe(0o600)
     vi.resetModules()
     expect((await load()).internalToken()).toBe(first)
   })

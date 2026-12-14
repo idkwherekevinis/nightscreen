@@ -15,7 +15,7 @@ const syne = Syne({
 export const metadata: Metadata = {
   title: "Nightscreen",
   description:
-    "Hands-off anime TV for Linux: shuffle your Stremio library on a laptop and monitor.",
+    "Hands-off anime TV from your shelf, playing in the background on Linux, macOS and Windows.",
 }
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

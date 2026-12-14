@@ -1,7 +1,9 @@
 name: Desktop build
 
-# Builds the Linux AppImage and .deb on demand and keeps them as workflow
-# artifacts. Nothing is published or released.
+# Builds the desktop app for Linux (AppImage, .deb), Windows (installer) and
+# macOS (disk image, zip) on demand, and keeps them as workflow artifacts for
+# two weeks. Nothing is published or released, and nothing is signed with a
+# developer account: the Mac build is only ad-hoc signed so it opens at all.
 on:
   workflow_dispatch:
 
@@ -9,9 +11,27 @@ permissions:
   contents: read
 
 jobs:
-  linux:
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            name: linux
+            files: |
+              dist-desktop/release/*.AppImage
+              dist-desktop/release/*.deb
+          - os: windows-latest
+            name: windows
+            files: |
+              dist-desktop/release/*.exe
+          - os: macos-latest
+            name: mac
+            files: |
+              dist-desktop/release/*.dmg
+              dist-desktop/release/*.zip
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -19,13 +39,15 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: npm run desktop:dist
+      - run: npm test
+      - run: npm run desktop:dist -- --publish never
         env:
           NEXT_TELEMETRY_DISABLED: "1"
+          # Never pick up a signing certificate, even if one is configured later.
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
       - uses: actions/upload-artifact@v4
         with:
-          name: nightscreen-linux
-          path: |
-            dist-desktop/release/*.AppImage
-            dist-desktop/release/*.deb
+          name: nightscreen-${{ matrix.name }}
+          path: ${{ matrix.files }}
+          if-no-files-found: error
           retention-days: 14

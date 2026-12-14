@@ -1,38 +1,54 @@
 # Nightscreen
 
-Hands-off anime TV for a **Linux laptop + external monitor**.
+Hands-off anime TV for a laptop and a second screen, on **Linux, macOS and Windows**.
 
 You keep a shelf of shows. Nightscreen picks what to play next, finds a stream through Stremio addons, plays it fullscreen in **mpv** with English subtitles on, keeps the laptop awake, and moves to the next episode when one ends. You don't have to touch the remote.
 
 ## What you need
 
-- Linux with a desktop session (X11 or Wayland)
-- [Node.js](https://nodejs.org/) 20 or newer
-- [mpv](https://mpv.io/) — plays the episodes
+- Linux with a desktop session (X11 or Wayland), macOS, or Windows 10 or later
+- [mpv](https://mpv.io/) — plays the episodes. Linux: your package manager. macOS: `brew install mpv`. Windows: a build from [mpv.io/installation](https://mpv.io/installation/) or `scoop install mpv`. If mpv lives somewhere unusual, set `NIGHTSCREEN_MPV` to the program's full path.
 - [Stremio](https://www.stremio.com/) desktop — Nightscreen uses its local streaming server on port 11470 and starts it if needed
-- Optional: `jq` (nicer output from the `anime` command), `xdotool`
+- To run from source: [Node.js](https://nodejs.org/) 20 or newer. The desktop app brings its own.
+- Optional, Linux: `jq` (nicer output from the `anime` command), `xdotool`
 
 Only add stream addons and sources you're allowed to use.
 
 ## Desktop app
 
-Nightscreen also comes as a Linux desktop app: it runs the server for you, opens the panel in its own window and sits in the tray with **Start TV**, **Next episode**, **New show**, **Stop TV**, the phone remote address and **Start at login**. Closing the window keeps it playing in the background; **Quit Nightscreen** in the tray stops everything.
+Nightscreen also comes as a desktop app for Linux, macOS and Windows: it runs the server for you, opens the panel in its own window and sits in the tray (the menu bar on a Mac) with **Start TV**, **Next episode**, **New show**, **Stop TV**, the phone remote address and **Start at login**. Closing the window keeps it playing in the background; **Quit Nightscreen** in the tray stops everything.
 
-Build it from a checkout:
+Build it on the system you want it for:
 
 ```bash
 npm install
-npm run desktop:dist      # makes dist-desktop/release/Nightscreen-<version>-x86_64.AppImage and a .deb
+npm run desktop:dist
 ```
 
-- **AppImage**: make it executable (`chmod +x Nightscreen-*.AppImage`) and open it. Nothing to install.
-- **.deb** (Debian, Ubuntu, Mint): `sudo apt install ./dist-desktop/release/nightscreen_*.deb` also installs mpv and curl.
+| System | What you get in `dist-desktop/release/` | How to install |
+| --- | --- | --- |
+| Linux | `Nightscreen-<version>-x86_64.AppImage` and a `.deb` | AppImage: `chmod +x` it and open it. `.deb`: `sudo apt install ./nightscreen_*.deb`, which also installs mpv and curl. |
+| Windows | `Nightscreen-Setup-<version>-x64.exe` | Run the installer. It isn't signed, so Windows SmartScreen asks first: **More info**, then **Run anyway**. Allow Nightscreen on private networks when the firewall asks, so the phone remote can reach it. |
+| macOS | `Nightscreen-<version>-arm64.dmg` (Apple silicon) and `-x64.dmg` (Intel), plus `.zip` copies | Drag Nightscreen to Applications. It isn't notarized, so the first time, open it, then go to **System Settings → Privacy & Security** and choose **Open Anyway**. |
 
-You still need mpv and Stremio (for its streaming server); the Setup card tells you what's missing. The app keeps your shelf and settings in `~/.config/Nightscreen/data`, starting from `data/default-shelf.json`. If the `anime` service is already running on port 3847, the app uses it instead of starting a second server.
+You still need mpv and Stremio (for its streaming server); the Setup card tells you what's missing and how to get it on your system. The app keeps your shelf and settings in your user folder, starting from `data/default-shelf.json`:
+
+- Linux: `~/.config/Nightscreen/data`
+- macOS: `~/Library/Application Support/Nightscreen/data`
+- Windows: `%APPDATA%\Nightscreen\data`
+
+If a Nightscreen server is already running on port 3847 (for example the `anime` service), the app uses it instead of starting a second one.
 
 On GNOME the tray icon needs the AppIndicator extension (Ubuntu has it already). Without a tray, closing the window quits the app, and opening Nightscreen again brings the window back.
 
-To try the app from a checkout without packaging: `npm run desktop:prepare && npm run desktop`. There's also a **Desktop build** workflow you can run by hand in GitHub Actions; it keeps the AppImage and .deb as build files and publishes nothing.
+To try the app from a checkout without packaging: `npm run desktop:prepare && npm run desktop`. The **Desktop build** workflow in GitHub Actions (run it by hand) builds all three and keeps them as build files for two weeks; it publishes nothing and signs nothing with a developer account.
+
+### How playback differs by system
+
+- **Linux** starts mpv through `scripts/mpv-play.sh` (with `systemd-run` when there is a user session), keeps the laptop awake with `systemd-inhibit`, and talks to mpv over a socket in `$XDG_RUNTIME_DIR`.
+- **macOS** and **Windows** start mpv straight from the server and watch it close; macOS keeps awake with `caffeinate`, Windows with the system's own keep-awake setting. On Windows the remote talks to mpv over the pipe `\\.\pipe\nightscreen-mpv`.
+- Everywhere, closing mpv yourself (q or the window's close button) stops TV mode and remembers where you were, and an episode that ends moves on to the next.
+- The `anime` command and the systemd service are Linux only. On macOS and Windows, use the desktop app (or `npm run dev` / `npm start`).
 
 ## Quick start (from source)
 
@@ -94,9 +110,11 @@ Copy `.env.example` to `.env.local` and adjust:
 | `NIGHTSCREEN_TORRENTIO_URL` | built-in | Replaces the first built-in addon URL |
 | `NIGHTSCREEN_STREAM_SERVER` | `http://127.0.0.1:11470` | Stremio streaming server |
 | `NIGHTSCREEN_PORT` | `3847` | Port the `anime` command and the mpv wrapper talk to |
-| `NIGHTSCREEN_MPV_SOCKET` | `$XDG_RUNTIME_DIR/nightscreen-mpv.sock` | mpv IPC socket used by the remote |
+| `NIGHTSCREEN_MPV_SOCKET` | `$XDG_RUNTIME_DIR/nightscreen-mpv.sock` (Windows: `\\.\pipe\nightscreen-mpv`) | mpv IPC socket used by the remote |
+| `NIGHTSCREEN_MPV` | found on PATH | Full path to the mpv program, when it isn't found by itself |
+| `NIGHTSCREEN_STREMIO` | found on PATH | Full path to the Stremio program, when it isn't found by itself |
 | `NIGHTSCREEN_PIN` | — | When set, phones and browsers have to enter this PIN before they can use the panel or the remote |
-| `NIGHTSCREEN_DATA_DIR` | `./data` | Where the shelf, settings and log are kept (the desktop app uses `~/.config/Nightscreen/data`) |
+| `NIGHTSCREEN_DATA_DIR` | `./data` | Where the shelf, settings and log are kept (the desktop app uses your user folder, see above) |
 | `NIGHTSCREEN_PROD` | `0` | `1` makes the systemd service run the production build (`npm run build` first) |
 
 ## Development

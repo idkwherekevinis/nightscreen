@@ -40,7 +40,9 @@ async function startFakeMpv() {
 
 beforeEach(async () => {
   dir = await fs.mkdtemp(path.join(os.tmpdir(), "ns-mpv-"))
-  process.env.NIGHTSCREEN_MPV_SOCKET = path.join(dir, "mpv.sock")
+  // Windows has named pipes where Linux and macOS have socket files.
+  process.env.NIGHTSCREEN_MPV_SOCKET =
+    process.platform === "win32" ? `\\\\.\\pipe\\ns-test-${process.pid}-${Date.now()}` : path.join(dir, "mpv.sock")
   received.length = 0
 })
 

@@ -18,7 +18,9 @@ const run = (cmd, args) =>
     env: { ...process.env, NIGHTSCREEN_STANDALONE: "1" },
   })
 
-run(process.platform === "win32" ? "npx.cmd" : "npx", ["next", "build"])
+// Run Next's own script with this Node, which works the same on every system
+// (Windows won't start npx.cmd without a shell).
+run(process.execPath, [path.join(root, "node_modules", "next", "dist", "bin", "next"), "build"])
 
 fs.rmSync(server, { recursive: true, force: true })
 fs.rmSync(appRoot, { recursive: true, force: true })
@@ -49,6 +51,19 @@ fs.copyFileSync(
 // electron-builder leaves node_modules out of extra resources, so the server
 // ships as one tar file that the app unpacks into your user folder on first run.
 fs.rmSync(path.join(out, "server.tar"), { force: true })
-execFileSync("tar", ["-cf", path.join(out, "server.tar"), "-C", out, "server"], { stdio: "inherit" })
+execFileSync(tarCommand(), ["-cf", path.join(out, "server.tar"), "-C", out, "server"], {
+  stdio: "inherit",
+  // Keeps macOS from adding ._ metadata files to the archive.
+  env: { ...process.env, COPYFILE_DISABLE: "1" },
+})
+
+/**
+ * Windows' own tar (bsdtar) understands C:\ paths; the GNU tar that comes
+ * with Git for Windows reads "C:" as a remote host, so name the system one.
+ */
+function tarCommand() {
+  if (process.platform !== "win32") return "tar"
+  return path.join(process.env.SystemRoot || "C:\\Windows", "System32", "tar.exe")
+}
 
 console.log(`\nDesktop server ready in ${path.relative(root, out)}/`)

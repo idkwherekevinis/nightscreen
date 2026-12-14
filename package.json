@@ -13,7 +13,10 @@
     "anime:stop": "./scripts/anime --stop",
     "desktop": "electron desktop",
     "desktop:prepare": "node desktop/prepare.mjs",
-    "desktop:dist": "node desktop/prepare.mjs && electron-builder --linux AppImage deb"
+    "desktop:dist": "node desktop/prepare.mjs && electron-builder",
+    "desktop:dist:linux": "node desktop/prepare.mjs && electron-builder --linux",
+    "desktop:dist:win": "node desktop/prepare.mjs && electron-builder --win",
+    "desktop:dist:mac": "node desktop/prepare.mjs && electron-builder --mac"
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",
@@ -102,6 +105,52 @@
     },
     "appImage": {
       "artifactName": "Nightscreen-${version}-${arch}.AppImage"
+    },
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "desktop/icons/256x256.png"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "shortcutName": "Nightscreen",
+      "artifactName": "Nightscreen-Setup-${version}-${arch}.${ext}"
+    },
+    "mac": {
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "arm64",
+            "x64"
+          ]
+        },
+        {
+          "target": "zip",
+          "arch": [
+            "arm64",
+            "x64"
+          ]
+        }
+      ],
+      "category": "public.app-category.video",
+      "icon": "desktop/icons/512x512.png",
+      "identity": "-",
+      "hardenedRuntime": false,
+      "gatekeeperAssess": false,
+      "artifactName": "Nightscreen-${version}-${arch}.${ext}"
+    },
+    "dmg": {
+      "title": "Nightscreen ${version}"
     },
     "publish": null
   },

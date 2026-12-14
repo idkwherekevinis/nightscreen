@@ -57,6 +57,7 @@ vi.mock("@/lib/player", () => ({
   streamKey: (id: string, s: number, e: number) => `${id}:${s}:${e}`,
   prepareTopStream: async () => null,
   isPlayerRunning: async () => playerRunning,
+  stopPlayer: async () => undefined,
   playTopStream: async (
     imdbId: string,
     season: number,

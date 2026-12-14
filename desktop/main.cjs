@@ -17,6 +17,9 @@ const DEFAULT_PORT = 3847
 const STATUS_POLL_MS = 5000
 
 app.setName(APP_NAME)
+// Windows groups the taskbar button and notifications by this id.
+if (process.platform === "win32") app.setAppUserModelId("io.github.idkwherekevinis.nightscreen")
+const IS_MAC = process.platform === "darwin"
 
 // ---- Where things live ------------------------------------------------------
 
@@ -26,7 +29,11 @@ const RESOURCES = app.isPackaged ? process.resourcesPath : path.join(__dirname, 
 const DEV_SERVER_DIR = path.join(RESOURCES, "dist-desktop", "server")
 const APP_ROOT = app.isPackaged ? path.join(RESOURCES, "app-root") : RESOURCES
 const ICONS = path.join(__dirname, "icons")
-/** Your shelf, settings and log: ~/.config/Nightscreen/data on Linux. */
+/**
+ * Your shelf, settings and log: ~/.config/Nightscreen/data on Linux,
+ * ~/Library/Application Support/Nightscreen/data on macOS and
+ * %APPDATA%\Nightscreen\data on Windows.
+ */
 const DATA_DIR = path.join(app.getPath("userData"), "data")
 
 // ---- State ------------------------------------------------------------------
@@ -41,7 +48,9 @@ let port = DEFAULT_PORT
 let quitting = false
 /** @type {any} */
 let lastStatus = null
-const startHidden = process.argv.includes("--hidden")
+// macOS can't pass --hidden to a login item, but says when it opened us at login.
+const startHidden =
+  process.argv.includes("--hidden") || (IS_MAC && app.getLoginItemSettings().wasOpenedAtLogin)
 
 const baseUrl = () => `http://127.0.0.1:${port}`
 
@@ -111,7 +120,12 @@ function unpackServer() {
 
   fs.rmSync(target, { recursive: true, force: true })
   fs.mkdirSync(target, { recursive: true })
-  execFileSync("tar", ["-xf", tarFile, "-C", target])
+  // tar comes with macOS, Linux and Windows 10 and later.
+  const tar =
+    process.platform === "win32"
+      ? path.join(process.env.SystemRoot || "C:\\Windows", "System32", "tar.exe")
+      : "tar"
+  execFileSync(tar, ["-xf", tarFile, "-C", target], { windowsHide: true })
   fs.writeFileSync(path.join(target, ".ready"), stamp)
   for (const name of fs.readdirSync(runtimeDir)) {
     if (name !== stamp) fs.rmSync(path.join(runtimeDir, name), { recursive: true, force: true })
@@ -152,8 +166,10 @@ async function startServer() {
   const logFile = fs.openSync(path.join(DATA_DIR, "server.log"), "a")
   server = spawn(process.execPath, [serverJs], {
     cwd: serverDir,
+    windowsHide: true,
     env: {
       ...process.env,
+      PATH: serverPath(),
       // Run Electron's bundled Node, not another copy of the app.
       ELECTRON_RUN_AS_NODE: "1",
       NODE_ENV: "production",
@@ -182,6 +198,17 @@ async function startServer() {
   throw new Error(`The server didn't answer on port ${port}. See ${path.join(DATA_DIR, "server.log")}.`)
 }
 
+/**
+ * Apps opened from the macOS Dock or Finder get a bare PATH, so add the usual
+ * Homebrew folders for mpv. Elsewhere PATH is left as it is.
+ */
+function serverPath() {
+  const current = process.env.PATH || ""
+  if (!IS_MAC) return current
+  const extra = ["/opt/homebrew/bin", "/usr/local/bin"].filter((dir) => !current.split(":").includes(dir))
+  return [current, ...extra].filter(Boolean).join(":")
+}
+
 // ---- Window -----------------------------------------------------------------
 
 function appIcon() {
@@ -189,6 +216,8 @@ function appIcon() {
 }
 
 function showWindow() {
+  // On a Mac the Dock icon only shows while the window is open.
+  if (IS_MAC) void app.dock?.show()
   if (win && !win.isDestroyed()) {
     if (win.isMinimized()) win.restore()
     win.show()
@@ -225,6 +254,7 @@ function showWindow() {
     if (!quitting && tray) {
       event.preventDefault()
       win?.hide()
+      if (IS_MAC) app.dock?.hide()
     }
   })
   void win.loadURL(baseUrl())
@@ -243,7 +273,7 @@ function trustOwnWindow() {
   )
 }
 
-// ---- Start at login (Linux autostart) --------------------------------------
+// ---- Start at login (Linux autostart; macOS and Windows login items) --------
 
 function autostartFile() {
   const config = process.env.XDG_CONFIG_HOME || path.join(os.homedir(), ".config")
@@ -265,6 +295,7 @@ function startsAtLogin() {
 /** @param {boolean} on */
 function setStartAtLogin(on) {
   if (process.platform !== "linux") {
+    // Windows passes --hidden; macOS reports wasOpenedAtLogin instead (see startHidden).
     app.setLoginItemSettings({ openAtLogin: on, args: ["--hidden"] })
     return
   }
@@ -366,14 +397,26 @@ function refreshTray() {
   tray.setToolTip(`${APP_NAME}: ${nowPlayingLabel()}`)
 }
 
+function trayImage() {
+  if (IS_MAC) {
+    // A black "template" image: macOS recolors it for light and dark menu bars.
+    const image = nativeImage.createFromPath(path.join(ICONS, "trayTemplate.png"))
+    image.setTemplateImage(true)
+    return image
+  }
+  const size = process.platform === "win32" ? 16 : 22
+  return nativeImage.createFromPath(path.join(ICONS, "tray.png")).resize({ width: size, height: size })
+}
+
 function createTray() {
   try {
-    tray = new Tray(nativeImage.createFromPath(path.join(ICONS, "tray.png")).resize({ width: 22, height: 22 }))
+    tray = new Tray(trayImage())
   } catch {
     tray = null // No tray on this desktop: closing the window quits instead.
     return
   }
-  tray.on("click", () => showWindow())
+  // macOS opens the menu on click; Windows and Linux open the window.
+  if (!IS_MAC) tray.on("click", () => showWindow())
   refreshTray()
 }
 
@@ -384,6 +427,7 @@ async function boot() {
   trustOwnWindow()
   createTray()
   if (!startHidden || !tray) showWindow()
+  else if (IS_MAC) app.dock?.hide()
   await pollStatus()
   setInterval(() => void pollStatus(), STATUS_POLL_MS)
 }
@@ -403,6 +447,9 @@ app.on("before-quit", () => {
 app.on("will-quit", () => {
   if (server && !server.killed) server.kill("SIGTERM")
 })
+
+// Clicking the Dock icon on a Mac brings the window back.
+app.on("activate", () => showWindow())
 
 // With a tray, closing every window keeps Nightscreen going.
 app.on("window-all-closed", () => {

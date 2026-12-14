@@ -21,6 +21,8 @@ export type PlaybackState = {
 export function mpvSocketPath(): string {
   const override = process.env.NIGHTSCREEN_MPV_SOCKET
   if (override) return override
+  // Windows has no Unix sockets; mpv takes a named pipe there instead.
+  if (process.platform === "win32") return "\\\\.\\pipe\\nightscreen-mpv"
   const uid = typeof process.getuid === "function" ? process.getuid() : 1000
   const runtime = process.env.XDG_RUNTIME_DIR || `/run/user/${uid}`
   const dir = fs.existsSync(/*turbopackIgnore: true*/ runtime) ? runtime : os.tmpdir()

@@ -1,5 +1,3 @@
-import { execFile as execFileCb } from "child_process"
-import { promisify } from "util"
 import { episodesFromMeta, getSeriesMeta } from "@/lib/cinemeta"
 import { logEvent } from "@/lib/log"
 import { getPlaybackState } from "@/lib/mpv-ipc"
@@ -7,6 +5,7 @@ import {
   isPlayerRunning,
   playTopStream,
   prepareTopStream,
+  stopPlayer,
   streamKey,
   type PreparedStream,
 } from "@/lib/player"
@@ -74,12 +73,6 @@ const EP_CACHE_TTL_MS = 30 * 60_000
 const PLAYER_RECHECK_MS = 60_000
 /** Give up waiting for mpv this long after the expected end and move on anyway. */
 const MAX_OVERRUN_MS = 90 * 60_000
-
-const execFile = promisify(execFileCb)
-
-async function stopPlayer(): Promise<void> {
-  await execFile("pkill", ["-x", "mpv"]).catch(() => undefined)
-}
 
 function clearTimers() {
   const state = orchState()

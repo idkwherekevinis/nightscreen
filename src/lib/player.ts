@@ -1,12 +1,18 @@
-import { spawn } from "child_process"
-import { promisify } from "util"
-import { execFile as execFileCb } from "child_process"
+import { spawn, type ChildProcess } from "child_process"
 import fs from "fs"
 import os from "os"
+import path from "path"
 import { accessPin, internalToken } from "@/lib/access"
 import { logEvent } from "@/lib/log"
 import { dataDir, scriptPath } from "@/lib/paths"
-import { mpvSocketPath } from "@/lib/mpv-ipc"
+import { mpvCommand, mpvSocketPath } from "@/lib/mpv-ipc"
+import {
+  currentOs,
+  findExecutable,
+  isProcessRunning,
+  killProcesses,
+  macStremioApp,
+} from "@/lib/platform"
 import {
   DEFAULT_PREFS,
   currentPrefs,
@@ -26,8 +32,6 @@ const DIALOGUE_SUB_SCRIPT = scriptPath("mpv-prefer-dialogue-subs.lua")
 const MPV_WRAPPER = scriptPath("mpv-play.sh")
 /** Makes closing the player stop TV mode instead of starting the next episode. */
 const CLOSE_SCRIPT = scriptPath("mpv-nightscreen-close.lua")
-
-const execFile = promisify(execFileCb)
 
 export type PlayResult = {
   ok: boolean
@@ -56,6 +60,9 @@ export type PreparedStream = {
 
 function sessionEnv(): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = { ...process.env }
+  if (!env.HOME) env.HOME = os.homedir()
+  // Only a Linux service can start without the desktop session's variables.
+  if (currentOs() !== "linux") return env
   const uid = typeof process.getuid === "function" ? process.getuid() : 1000
   const runtime = env.XDG_RUNTIME_DIR || `/run/user/${uid}`
   env.DISPLAY = env.DISPLAY || ":0"
@@ -79,17 +86,7 @@ function sessionEnv(): NodeJS.ProcessEnv {
       // optional
     }
   }
-  if (!env.HOME) env.HOME = os.homedir()
   return env
-}
-
-async function commandExists(bin: string): Promise<boolean> {
-  try {
-    await execFile("which", [bin])
-    return true
-  } catch {
-    return false
-  }
 }
 
 /** Port the mpv wrapper calls back on when an episode ends. */
@@ -104,12 +101,17 @@ function runUser(command: string, args: string[]): void {
     // The mpv wrapper finds the internal token here (see access.ts).
     NIGHTSCREEN_DATA_DIR: dataDir(),
   }
+  // Where mpv is, for scripts/mpv-play.sh when it isn't on the service's PATH.
+  const mpvBin = findExecutable("mpv")
+  if (mpvBin) env.NIGHTSCREEN_MPV_BIN = mpvBin
   let useSystemd = false
-  try {
-    fs.accessSync(`${env.XDG_RUNTIME_DIR}/systemd/private`)
-    useSystemd = true
-  } catch {
-    useSystemd = false
+  if (currentOs() === "linux") {
+    try {
+      fs.accessSync(`${env.XDG_RUNTIME_DIR}/systemd/private`)
+      useSystemd = true
+    } catch {
+      useSystemd = false
+    }
   }
 
   if (useSystemd) {
@@ -129,6 +131,7 @@ function runUser(command: string, args: string[]): void {
         // systemd-run starts a clean environment, so pass the callback port explicitly.
         `--setenv=NIGHTSCREEN_PORT=${env.NIGHTSCREEN_PORT}`,
         `--setenv=NIGHTSCREEN_DATA_DIR=${env.NIGHTSCREEN_DATA_DIR}`,
+        ...(env.NIGHTSCREEN_MPV_BIN ? [`--setenv=NIGHTSCREEN_MPV_BIN=${env.NIGHTSCREEN_MPV_BIN}`] : []),
         command,
         ...args,
       ],
@@ -138,7 +141,8 @@ function runUser(command: string, args: string[]): void {
     return
   }
 
-  const child = spawn(command, args, { detached: true, stdio: "ignore", env })
+  const child = spawn(command, args, { detached: true, stdio: "ignore", env, windowsHide: false })
+  child.on("error", (err) => logEvent("play", "launch failed", { command, error: err.message }))
   child.unref()
 }
 
@@ -153,10 +157,17 @@ async function ensureStreamingServer(): Promise<void> {
     // need to start
   }
 
-  if (await commandExists("stremio")) {
-    runUser("stremio", [])
-  } else if (fs.existsSync("/opt/stremio/server.js") && (await commandExists("node"))) {
-    runUser("node", ["/opt/stremio/server.js"])
+  const osName = currentOs()
+  const macApp = osName === "mac" ? macStremioApp() : null
+  const stremio = findExecutable("stremio")
+  const node = osName === "linux" ? findExecutable("node") : null
+  if (macApp) {
+    // -g opens Stremio without bringing it to the front.
+    runUser("open", ["-g", "-a", macApp])
+  } else if (stremio) {
+    runUser(stremio, [])
+  } else if (node && fs.existsSync("/opt/stremio/server.js")) {
+    runUser(node, ["/opt/stremio/server.js"])
   } else {
     throw new Error("Stremio streaming server is not running and could not be started")
   }
@@ -176,22 +187,30 @@ async function ensureStreamingServer(): Promise<void> {
   throw new Error(`Timed out waiting for the Stremio streaming server at ${STREAM_SERVER}`)
 }
 
+/** The mpv this server started itself (macOS and Windows), while it runs. */
+let ownPlayer: ChildProcess | null = null
+
 /** True while an mpv started by Nightscreen (or anyone) is still open. */
 export async function isPlayerRunning(): Promise<boolean> {
-  try {
-    await execFile("pgrep", ["-x", "mpv"])
-    return true
-  } catch {
-    return false
-  }
+  if (ownPlayer && ownPlayer.exitCode === null && ownPlayer.signalCode === null) return true
+  return isProcessRunning("mpv")
 }
 
-async function stopPreviousPlayer(): Promise<void> {
+/** mpv's exit code for "stopped by Nightscreen": the wrapper reports nothing for it. */
+const STOPPED_BY_APP = 4
+
+/** Close mpv: politely over its control socket, then by force if it hangs on. */
+export async function stopPlayer(): Promise<void> {
   try {
-    await execFile("pkill", ["-x", "mpv"])
+    await mpvCommand(["quit", STOPPED_BY_APP], 800)
   } catch {
-    // none running
+    // Not listening (or already gone); fall through to the check below.
   }
+  for (let i = 0; i < 10; i++) {
+    if (!(await isPlayerRunning())) return
+    await new Promise((r) => setTimeout(r, 100))
+  }
+  await killProcesses("mpv")
 }
 
 export function streamKey(imdbId: string, season: number, episode: number): string {
@@ -225,6 +244,7 @@ export async function prepareTopStream(
 }
 
 function launchMpv(
+  mpvBin: string,
   playUrl: string,
   label: string,
   opts?: { notifyOnExit?: boolean; prefs?: PlaybackPrefs; startAtSec?: number },
@@ -245,8 +265,13 @@ function launchMpv(
   if (fs.existsSync(DIALOGUE_SUB_SCRIPT)) {
     mpvArgs.push(`--script=${DIALOGUE_SUB_SCRIPT}`)
   }
-  const useWrapper = !!opts?.notifyOnExit && fs.existsSync(MPV_WRAPPER)
-  if (useWrapper && fs.existsSync(CLOSE_SCRIPT)) {
+  const notify = !!opts?.notifyOnExit
+  // Linux runs mpv through scripts/mpv-play.sh (it outlives a server restart);
+  // macOS and Windows have no bash to rely on, so the server watches mpv itself.
+  const useWrapper =
+    notify && currentOs() === "linux" && fs.existsSync(MPV_WRAPPER) && !!findExecutable("bash")
+  const watchHere = notify && !useWrapper
+  if ((useWrapper || watchHere) && fs.existsSync(CLOSE_SCRIPT)) {
     mpvArgs.push(`--script=${CLOSE_SCRIPT}`)
   }
   // "--" ends mpv's options, so a stream URL can never be read as an option
@@ -257,9 +282,71 @@ function launchMpv(
     // The wrapper reads this token to report the end of an episode when a PIN is set.
     if (accessPin()) internalToken()
     runUser("bash", [MPV_WRAPPER, ...mpvArgs])
+  } else if (watchHere) {
+    launchWatched(mpvBin, mpvArgs)
   } else {
-    runUser("mpv", mpvArgs)
+    runUser(mpvBin, mpvArgs)
   }
+}
+
+export type ExitReport =
+  | { action: "ended" }
+  | { action: "closed"; position: number; duration: number }
+
+/**
+ * What to tell Nightscreen when mpv exits, the same way scripts/mpv-play.sh
+ * does: 0 is the end of the episode, 7 is closed by hand (with where it was,
+ * from mpv-nightscreen-close.lua), and anything else needs no report.
+ */
+export function exitReport(code: number | null, closeFileText: string | null): ExitReport | null {
+  if (code === 0) return { action: "ended" }
+  if (code !== 7) return null
+  const [pos, dur] = (closeFileText ?? "").trim().split(/\s+/)
+  const whole = (value: string | undefined) => (value && /^-?\d+$/.test(value) ? Number(value) : -1)
+  return { action: "closed", position: whole(pos), duration: whole(dur) }
+}
+
+async function reportExit(report: ExitReport): Promise<void> {
+  const headers: Record<string, string> = { "Content-Type": "application/json" }
+  // Lets the report through when a PIN is set.
+  if (accessPin()) headers["X-Nightscreen-Token"] = internalToken()
+  try {
+    await fetch(`http://127.0.0.1:${appPort()}/api/tv`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify(report),
+      signal: AbortSignal.timeout(8000),
+    })
+  } catch (err) {
+    logEvent("play", "exit report failed", { error: err instanceof Error ? err.message : String(err) })
+  }
+}
+
+/** Start mpv as this server's child and report how it ends (macOS, Windows). */
+function launchWatched(mpvBin: string, mpvArgs: string[]): void {
+  const closeFile = path.join(os.tmpdir(), `nightscreen-close-${process.pid}-${Date.now()}.txt`)
+  const child = spawn(mpvBin, mpvArgs, {
+    stdio: "ignore",
+    windowsHide: false,
+    env: { ...sessionEnv(), NIGHTSCREEN_CLOSE_FILE: closeFile },
+  })
+  ownPlayer = child
+  child.on("error", (err) => {
+    if (ownPlayer === child) ownPlayer = null
+    logEvent("play", "mpv failed to start", { error: err.message })
+  })
+  child.on("exit", (code) => {
+    if (ownPlayer === child) ownPlayer = null
+    let text: string | null = null
+    try {
+      text = fs.readFileSync(closeFile, "utf8")
+    } catch {
+      text = null
+    }
+    fs.rm(closeFile, { force: true }, () => undefined)
+    const report = exitReport(code, text)
+    if (report) void reportExit(report)
+  })
 }
 
 export function isSafePlayUrl(url: string): boolean {
@@ -284,7 +371,8 @@ export async function launchPreparedStream(
       streamTitle: prepared.label,
     }
   }
-  if (!(await commandExists("mpv"))) {
+  const mpvBin = findExecutable("mpv")
+  if (!mpvBin) {
     logEvent("play", "mpv missing", { label: prepared.label })
     return {
       ok: false,
@@ -297,13 +385,13 @@ export async function launchPreparedStream(
   if (opts?.shouldLaunch && !(await opts.shouldLaunch())) {
     return { ok: false, mock: false, cancelled: true, detail: CANCELLED_DETAIL }
   }
-  await stopPreviousPlayer()
-  // Brief pause so pkill settles before the next mpv starts.
+  await stopPlayer()
+  // Brief pause so the old window is gone before the next mpv starts.
   await new Promise((r) => setTimeout(r, 150))
   if (opts?.shouldLaunch && !(await opts.shouldLaunch())) {
     return { ok: false, mock: false, cancelled: true, detail: CANCELLED_DETAIL }
   }
-  launchMpv(prepared.playUrl, prepared.label, {
+  launchMpv(mpvBin, prepared.playUrl, prepared.label, {
     notifyOnExit: opts?.notifyOnExit ?? true,
     prefs: await currentPrefs(),
     startAtSec: opts?.startAtSec,

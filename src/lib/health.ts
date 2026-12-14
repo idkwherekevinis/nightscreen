@@ -1,6 +1,7 @@
 import { execFile as execFileCb } from "child_process"
 import fs from "fs"
 import { promisify } from "util"
+import { currentOs, findExecutable, installHint, macStremioApp, type OsName } from "@/lib/platform"
 import { activeSourceUrls } from "@/lib/sources"
 import { STREAM_SERVER } from "@/lib/streams"
 import { readStore } from "@/lib/store"
@@ -25,17 +26,15 @@ export type HealthReport = {
 }
 
 async function which(bin: string): Promise<boolean> {
-  try {
-    await execFile("which", [bin])
-    return true
-  } catch {
-    return false
-  }
+  if (bin === "stremio" && currentOs() === "mac" && macStremioApp()) return true
+  return findExecutable(bin) !== null
 }
 
 async function mpvVersion(): Promise<string | null> {
+  const mpv = findExecutable("mpv")
+  if (!mpv) return null
   try {
-    const { stdout } = await execFile("mpv", ["--version"], { timeout: 3000 })
+    const { stdout } = await execFile(mpv, ["--version"], { timeout: 3000, windowsHide: true })
     return stdout.split("\n")[0]?.trim() || "mpv"
   } catch {
     return null
@@ -55,6 +54,8 @@ async function streamServerUp(): Promise<boolean> {
 }
 
 function hasDisplay(): boolean {
+  // macOS and Windows always have their desktop when someone is logged in.
+  if (currentOs() !== "linux") return true
   if (process.env.WAYLAND_DISPLAY || process.env.DISPLAY) return true
   const uid = typeof process.getuid === "function" ? process.getuid() : 1000
   const runtime = process.env.XDG_RUNTIME_DIR || `/run/user/${uid}`
@@ -68,6 +69,8 @@ export type HealthProbes = {
   streamServerUp: () => Promise<boolean>
   hasDisplay: () => boolean
   serverScriptExists: () => boolean
+  /** Which system's advice to give; defaults to this one. */
+  os?: OsName
 }
 
 const realProbes: HealthProbes = {
@@ -75,7 +78,7 @@ const realProbes: HealthProbes = {
   mpvVersion,
   streamServerUp,
   hasDisplay,
-  serverScriptExists: () => fs.existsSync("/opt/stremio/server.js"),
+  serverScriptExists: () => currentOs() === "linux" && fs.existsSync("/opt/stremio/server.js"),
 }
 
 /** Everything Nightscreen needs to play, in the order people should fix it. */
@@ -92,6 +95,10 @@ export async function runHealthCheck(probes: HealthProbes = realProbes): Promise
       probes.which("systemd-inhibit"),
     ])
 
+  const osName = probes.os ?? currentOs()
+  // Only Linux plays through scripts/mpv-play.sh (curl) and systemd-inhibit;
+  // elsewhere the server watches mpv itself and uses the system's own sleep control.
+  const linux = osName === "linux"
   const checks: HealthCheck[] = []
   const mock = store.policy.mockLaunch
 
@@ -113,7 +120,7 @@ export async function runHealthCheck(probes: HealthProbes = realProbes): Promise
           label: "mpv player",
           status: mock ? "warn" : "fail",
           detail: "mpv isn't installed or isn't on PATH.",
-          fix: "Install mpv from your package manager, e.g. `sudo pacman -S mpv` or `sudo apt install mpv`.",
+          fix: installHint("mpv", osName),
         },
   )
 
@@ -137,7 +144,7 @@ export async function runHealthCheck(probes: HealthProbes = realProbes): Promise
       label: "Stremio streaming server",
       status: mock ? "warn" : "fail",
       detail: `Nothing answers at ${STREAM_SERVER}, and Stremio isn't installed to start it.`,
-      fix: "Install Stremio (it includes the streaming server), or set NIGHTSCREEN_STREAM_SERVER to a running one.",
+      fix: installHint("stremio", osName),
     })
   }
 
@@ -183,7 +190,7 @@ export async function runHealthCheck(probes: HealthProbes = realProbes): Promise
         },
   )
 
-  checks.push(
+  if (linux) checks.push(
     hasCurl
       ? { id: "curl", label: "Auto-advance", status: "ok", detail: "curl is available to report finished episodes." }
       : {
@@ -195,7 +202,7 @@ export async function runHealthCheck(probes: HealthProbes = realProbes): Promise
         },
   )
 
-  if (store.policy.stayAwake && !hasInhibit) {
+  if (linux && store.policy.stayAwake && !hasInhibit) {
     checks.push({
       id: "stay-awake",
       label: "Keep awake",

@@ -9,12 +9,13 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 TOKEN_FILE="${NIGHTSCREEN_DATA_DIR:-${ROOT}/data}/.internal-token"
 
 # mpv-nightscreen-close.lua writes "<position> <duration>" here when closed by hand.
-NIGHTSCREEN_CLOSE_FILE="$(mktemp "${XDG_RUNTIME_DIR:-/tmp}/nightscreen-close.XXXXXX" 2>/dev/null || true)"
+NIGHTSCREEN_CLOSE_FILE="$(mktemp "${XDG_RUNTIME_DIR:-/tmp}/nightscreen-close.XXXXXX" 2>/dev/null \
+  || mktemp "${TMPDIR:-/tmp}/nightscreen-close.XXXXXX" 2>/dev/null || true)"
 export NIGHTSCREEN_CLOSE_FILE
 cleanup() { [[ -n "$NIGHTSCREEN_CLOSE_FILE" ]] && rm -f "$NIGHTSCREEN_CLOSE_FILE"; }
 trap cleanup EXIT
 
-mpv "$@"
+"${NIGHTSCREEN_MPV_BIN:-mpv}" "$@"
 code=$?
 
 tell() {

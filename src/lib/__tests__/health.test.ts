@@ -78,3 +78,20 @@ describe("runHealthCheck", () => {
     expect(byId(report, "mpv")?.status).toBe("warn")
   })
 })
+
+describe("runHealthCheck on other systems", () => {
+  it("gives Mac install advice and skips Linux-only checks", async () => {
+    store.policy = { ...DEFAULT_POLICY, stayAwake: true }
+    const report = await runHealthCheck(
+      probes({ os: "mac", mpvVersion: async () => null, which: async (bin) => bin !== "curl" && bin !== "systemd-inhibit" }),
+    )
+    expect(byId(report, "mpv")?.fix).toMatch(/brew install mpv/)
+    expect(byId(report, "curl")).toBeUndefined()
+    expect(byId(report, "stay-awake")).toBeUndefined()
+  })
+
+  it("gives Windows install advice", async () => {
+    const report = await runHealthCheck(probes({ os: "windows", mpvVersion: async () => null }))
+    expect(byId(report, "mpv")?.fix).toMatch(/mpv\.exe/)
+  })
+})
