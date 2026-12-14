@@ -2,11 +2,25 @@
 /**
  * Nightscreen desktop app: runs the Nightscreen server in the background,
  * shows the panel in its own window, and puts Start, Next, Stop and friends
- * in a tray menu. Closing the window keeps Nightscreen running in the tray;
- * Quit in the tray menu stops TV mode and shuts everything down.
+ * in a tray menu. Closing the window keeps Nightscreen running in the tray
+ * (where the desktop has one); quitting, however it happens, stops TV mode and
+ * shuts everything down.
  */
-const { app, BrowserWindow, Menu, Tray, clipboard, nativeImage, shell, dialog } = require("electron")
-const { execFileSync, spawn } = require("child_process")
+const {
+  app,
+  BrowserWindow,
+  Menu,
+  Notification,
+  Tray,
+  clipboard,
+  dialog,
+  nativeImage,
+  screen,
+  session,
+  shell,
+  utilityProcess,
+} = require("electron")
+const { execFile, execFileSync } = require("child_process")
 const fs = require("fs")
 const net = require("net")
 const os = require("os")
@@ -14,7 +28,14 @@ const path = require("path")
 
 const APP_NAME = "Nightscreen"
 const DEFAULT_PORT = 3847
-const STATUS_POLL_MS = 5000
+/** How often the tray re-reads the status: often while it's all you see, less while the window is open. */
+const POLL_MS = 5000
+const POLL_MS_WINDOW_OPEN = 15_000
+/** How long quitting waits for TV mode to stop before it goes anyway. */
+const STOP_TIMEOUT_MS = 3000
+/** A server that crashes this often in this long is broken, not unlucky. */
+const RESTART_LIMIT = 3
+const RESTART_WINDOW_MS = 2 * 60_000
 
 app.setName(APP_NAME)
 // Windows groups the taskbar button and notifications by this id.
@@ -35,6 +56,10 @@ const ICONS = path.join(__dirname, "icons")
  * %APPDATA%\Nightscreen\data on Windows.
  */
 const DATA_DIR = path.join(app.getPath("userData"), "data")
+/** The unpacked server (one folder per build) and server.json, which says which one runs where. */
+const RUNTIME_DIR = path.join(app.getPath("userData"), "runtime")
+const SERVER_INFO = path.join(RUNTIME_DIR, "server.json")
+const WINDOW_STATE = path.join(app.getPath("userData"), "window-state.json")
 
 // ---- State ------------------------------------------------------------------
 
@@ -42,62 +67,109 @@ const DATA_DIR = path.join(app.getPath("userData"), "data")
 let win = null
 /** @type {Tray | null} */
 let tray = null
-/** @type {import("child_process").ChildProcess | null} */
+/** @type {Electron.UtilityProcess | null} */
 let server = null
+/** True once our server answers; a crash before that is a boot failure. */
+let serverReady = false
+/** A server left from an earlier run of this same build that we use instead of starting one. */
+let adoptedPid = 0
+/** @type {string} */
+let serverDir = ""
+/** @type {fs.WriteStream | null} */
+let serverLog = null
+/** @type {number[]} */
+let restarts = []
 let port = DEFAULT_PORT
+let booted = false
 let quitting = false
+let shutdownStarted = false
+let shutdownDone = false
 /** @type {any} */
 let lastStatus = null
+/** @type {NodeJS.Timeout | undefined} */
+let pollTimer
+let trayKey = ""
 // macOS can't pass --hidden to a login item, but says when it opened us at login.
 const startHidden =
   process.argv.includes("--hidden") || (IS_MAC && app.getLoginItemSettings().wasOpenedAtLogin)
 
 const baseUrl = () => `http://127.0.0.1:${port}`
+/** @param {number} ms */
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
 // ---- Single instance: opening Nightscreen again shows the window -----------
 
 if (!app.requestSingleInstanceLock()) {
   app.quit()
 } else {
-  app.on("second-instance", () => showWindow())
+  app.on("second-instance", () => {
+    if (booted) showWindow()
+  })
   app.whenReady().then(boot).catch((err) => {
+    // Quitting while the server was still starting isn't a failure.
+    if (quitting) return
+    // The one dialog for a failed start (the server's exit handler stays quiet until it is up).
     dialog.showErrorBox(APP_NAME, `Nightscreen couldn't start.\n\n${err instanceof Error ? err.message : err}`)
+    stopServer()
     app.exit(1)
   })
 }
 
-// ---- Server -----------------------------------------------------------------
+// ---- Talking to the server --------------------------------------------------
 
-/** The token that lets this app's own window and menu skip the PIN. */
+let token = ""
+let tokenReadAt = 0
+
+/**
+ * The token that lets this app's own window and menu skip the PIN. The
+ * server writes it when it first needs it, so until then look again at most
+ * every 30 s rather than read the disk on every request.
+ */
 function internalToken() {
+  if (token || Date.now() - tokenReadAt < 30_000) return token
+  tokenReadAt = Date.now()
   try {
-    return fs.readFileSync(path.join(DATA_DIR, ".internal-token"), "utf8").trim()
+    token = fs.readFileSync(path.join(DATA_DIR, ".internal-token"), "utf8").trim()
   } catch {
-    return ""
+    token = ""
   }
+  return token
+}
+
+/** After a 401 the file may have changed: read it again next time. */
+function forgetToken() {
+  token = ""
+  tokenReadAt = 0
 }
 
 /**
  * @param {string} pathname
  * @param {RequestInit} [init]
+ * @param {number} [p] the port, when it isn't (yet) the app's
  */
-async function api(pathname, init = {}) {
-  const token = internalToken()
+async function api(pathname, init = {}, p = port) {
   const headers = new Headers(init.headers)
-  if (token) headers.set("X-Nightscreen-Token", token)
+  const t = internalToken()
+  if (t) headers.set("X-Nightscreen-Token", t)
   if (init.body) headers.set("Content-Type", "application/json")
-  return fetch(`${baseUrl()}${pathname}`, { ...init, headers, signal: AbortSignal.timeout(20_000) })
+  const res = await fetch(`http://127.0.0.1:${p}${pathname}`, {
+    ...init,
+    headers,
+    signal: init.signal ?? AbortSignal.timeout(20_000),
+  })
+  if (res.status === 401) forgetToken()
+  return res
 }
 
 /**
- * True when a Nightscreen server already answers on `p` (for example the
- * `anime` service).
+ * True when a Nightscreen server answers on `p`. A 401 counts: a PIN is set
+ * and the token file isn't there yet, but it is still Nightscreen.
  * @param {number} p
  */
 async function isNightscreenOn(p) {
   try {
-    const res = await fetch(`http://127.0.0.1:${p}/api/status`, { signal: AbortSignal.timeout(1500) })
-    if (res.status === 401) return true // A PIN is set: still Nightscreen.
+    const res = await api("/api/status", { signal: AbortSignal.timeout(1500) }, p)
+    if (res.status === 401) return true
     if (!res.ok) return false
     const body = await res.json()
     return typeof body?.runtime === "object"
@@ -106,31 +178,106 @@ async function isNightscreenOn(p) {
   }
 }
 
+// ---- Which server, where ----------------------------------------------------
+
 /**
- * The packaged server comes as resources/server.tar. Unpack it once per app
- * version into the user folder and clear out older copies.
+ * Names this build of the server: the app version and the archive's sha256
+ * (written by prepare.mjs), so a rebuilt server is unpacked again even when
+ * the version number didn't change.
  */
-function unpackServer() {
-  const tarFile = path.join(RESOURCES, "server.tar")
-  const stamp = `${app.getVersion()}-${fs.statSync(tarFile).size}`
-  const runtimeDir = path.join(app.getPath("userData"), "runtime")
-  const target = path.join(runtimeDir, stamp)
-  const serverDir = path.join(target, "server")
-  if (fs.existsSync(path.join(target, ".ready"))) return serverDir
+function serverStamp() {
+  if (!app.isPackaged) return `dev-${app.getVersion()}`
+  try {
+    const sha = fs.readFileSync(path.join(RESOURCES, "server.sha256"), "utf8").trim()
+    if (/^[a-f0-9]{64}$/.test(sha)) return `${app.getVersion()}-${sha.slice(0, 16)}`
+  } catch {
+    // Older packages had no checksum; fall back to the size.
+  }
+  return `${app.getVersion()}-${fs.statSync(path.join(RESOURCES, "server.tar.gz")).size}`
+}
+
+/** @returns {{ pid: number, port: number, stamp: string } | null} */
+function readServerInfo() {
+  try {
+    const info = JSON.parse(fs.readFileSync(SERVER_INFO, "utf8"))
+    if (Number.isInteger(info?.pid) && Number.isInteger(info?.port) && typeof info?.stamp === "string") {
+      return info
+    }
+  } catch {
+    // None yet, or unreadable: start fresh.
+  }
+  return null
+}
+
+/** @param {number} pid */
+function writeServerInfo(pid) {
+  try {
+    fs.mkdirSync(RUNTIME_DIR, { recursive: true })
+    fs.writeFileSync(SERVER_INFO, JSON.stringify({ pid, port, stamp: serverStamp() }))
+  } catch {
+    // Only used to recognise our own server next time.
+  }
+}
+
+/** @param {number} pid */
+function processAlive(pid) {
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch {
+    // ESRCH: gone. EPERM: another user's process, so not our server either.
+    return false
+  }
+}
+
+/**
+ * Our server dies with the app, so one that is still up belongs to another
+ * program (the `anime` service, an older Nightscreen left running). Use it
+ * only if server.json says this very build started it on that port, its
+ * process is alive, and it answers with our token; anything else may be
+ * another version, so start our own next to it.
+ * @param {{ pid: number, port: number, stamp: string } | null} info
+ */
+async function canReuse(info) {
+  if (!info || info.stamp !== serverStamp() || !processAlive(info.pid)) return false
+  try {
+    const res = await api("/api/status", { signal: AbortSignal.timeout(1500) }, info.port)
+    if (!res.ok) return false
+    return typeof (await res.json())?.runtime === "object"
+  } catch {
+    return false
+  }
+}
+
+/**
+ * The packaged server comes as resources/server.tar.gz. Unpack it once per
+ * build into the user folder and clear out older copies.
+ * @param {string} stamp
+ */
+function unpackServer(stamp) {
+  const tarFile = path.join(RESOURCES, "server.tar.gz")
+  const target = path.join(RUNTIME_DIR, stamp)
+  const dir = path.join(target, "server")
+  if (fs.existsSync(path.join(target, ".ready"))) return dir
 
   fs.rmSync(target, { recursive: true, force: true })
   fs.mkdirSync(target, { recursive: true })
-  // tar comes with macOS, Linux and Windows 10 and later.
+  // tar comes with macOS, Linux and Windows 10 and later; all of them read gzip.
   const tar =
     process.platform === "win32"
       ? path.join(process.env.SystemRoot || "C:\\Windows", "System32", "tar.exe")
       : "tar"
-  execFileSync(tar, ["-xf", tarFile, "-C", target], { windowsHide: true })
+  execFileSync(tar, ["-xzf", tarFile, "-C", target], { windowsHide: true })
   fs.writeFileSync(path.join(target, ".ready"), stamp)
-  for (const name of fs.readdirSync(runtimeDir)) {
-    if (name !== stamp) fs.rmSync(path.join(runtimeDir, name), { recursive: true, force: true })
+  for (const name of fs.readdirSync(RUNTIME_DIR)) {
+    if (name === stamp || name === path.basename(SERVER_INFO)) continue
+    try {
+      fs.rmSync(path.join(RUNTIME_DIR, name), { recursive: true, force: true })
+    } catch {
+      // Windows won't delete files an old server still has open; try next time.
+    }
   }
-  return serverDir
+  return dir
 }
 
 /** @param {number} p */
@@ -143,35 +290,58 @@ function portIsFree(p) {
   })
 }
 
-async function pickPort() {
-  for (let p = DEFAULT_PORT; p < DEFAULT_PORT + 20; p++) {
+/** @param {number} preferred */
+async function pickPort(preferred) {
+  const candidates = [preferred]
+  for (let p = DEFAULT_PORT; p < DEFAULT_PORT + 20; p++) if (p !== preferred) candidates.push(p)
+  for (const p of candidates) {
     if (await portIsFree(p)) return p
   }
   throw new Error(`No free port between ${DEFAULT_PORT} and ${DEFAULT_PORT + 19}`)
 }
 
+// ---- Running the server -----------------------------------------------------
+
 async function startServer() {
-  if (await isNightscreenOn(DEFAULT_PORT)) {
-    // Use the one that's already running rather than start a second copy.
-    port = DEFAULT_PORT
+  const previous = readServerInfo()
+  if (previous && (await canReuse(previous))) {
+    port = previous.port
+    adoptedPid = previous.pid
     return
   }
-  const serverDir = app.isPackaged ? unpackServer() : DEV_SERVER_DIR
-  const serverJs = path.join(serverDir, "server.js")
-  if (!fs.existsSync(serverJs)) {
-    throw new Error(`The server isn't built yet (${serverJs} is missing). Run: npm run desktop:prepare`)
+  serverDir = app.isPackaged ? unpackServer(serverStamp()) : DEV_SERVER_DIR
+  if (!fs.existsSync(path.join(serverDir, "server.js"))) {
+    throw new Error(
+      `The server isn't built yet (${path.join(serverDir, "server.js")} is missing). Run: npm run desktop:prepare`,
+    )
   }
-  port = await pickPort()
   fs.mkdirSync(DATA_DIR, { recursive: true })
-  const logFile = fs.openSync(path.join(DATA_DIR, "server.log"), "a")
-  server = spawn(process.execPath, [serverJs], {
+  serverLog = fs.createWriteStream(path.join(DATA_DIR, "server.log"), { flags: "a" })
+  await launchServer(DEFAULT_PORT)
+  const expected = previous?.port ?? DEFAULT_PORT
+  if (port !== expected) notifyPortChanged(expected)
+}
+
+/** @param {string} line */
+function logLine(line) {
+  serverLog?.write(`[desktop ${new Date().toISOString()}] ${line}\n`)
+}
+
+/**
+ * Runs server.js in an Electron utility process. Unlike a spawned child, it
+ * can't outlive the app: if the app is killed, the server goes with it.
+ * @param {number} preferredPort
+ */
+async function launchServer(preferredPort) {
+  port = await pickPort(preferredPort)
+  serverReady = false
+  const child = utilityProcess.fork(path.join(serverDir, "server.js"), [], {
     cwd: serverDir,
-    windowsHide: true,
+    stdio: "pipe",
+    serviceName: `${APP_NAME} server`,
     env: {
       ...process.env,
       PATH: serverPath(),
-      // Run Electron's bundled Node, not another copy of the app.
-      ELECTRON_RUN_AS_NODE: "1",
       NODE_ENV: "production",
       PORT: String(port),
       HOSTNAME: "0.0.0.0",
@@ -179,23 +349,100 @@ async function startServer() {
       NIGHTSCREEN_DATA_DIR: DATA_DIR,
       NIGHTSCREEN_APP_ROOT: APP_ROOT,
     },
-    stdio: ["ignore", logFile, logFile],
   })
-  server.on("exit", (code) => {
-    server = null
-    if (!quitting) {
-      dialog.showErrorBox(
-        APP_NAME,
-        `The Nightscreen server stopped (code ${code}). Details are in ${path.join(DATA_DIR, "server.log")}.`,
-      )
-      app.quit()
-    }
+  server = child
+  child.stdout?.on("data", (chunk) => serverLog?.write(chunk))
+  child.stderr?.on("data", (chunk) => serverLog?.write(chunk))
+  child.on("error", (type, location) => logLine(`server error: ${type} at ${location}`))
+  /** @type {number | null} */
+  let exitCode = null
+  child.once("exit", (code) => {
+    exitCode = code
+    onServerExit(child, code)
   })
+
   for (let i = 0; i < 100; i++) {
-    if (await isNightscreenOn(port)) return
-    await new Promise((r) => setTimeout(r, 200))
+    if (exitCode !== null) {
+      throw new Error(`The server stopped while starting (code ${exitCode}). See ${path.join(DATA_DIR, "server.log")}.`)
+    }
+    if (await isNightscreenOn(port)) {
+      serverReady = true
+      writeServerInfo(child.pid ?? 0)
+      return
+    }
+    await sleep(200)
   }
+  child.kill()
   throw new Error(`The server didn't answer on port ${port}. See ${path.join(DATA_DIR, "server.log")}.`)
+}
+
+/**
+ * @param {Electron.UtilityProcess} child
+ * @param {number} code
+ */
+function onServerExit(child, code) {
+  if (server !== child) return // An earlier one, already replaced.
+  server = null
+  const wasReady = serverReady
+  serverReady = false
+  // Quitting stops it on purpose; a failed start is reported by whoever started it.
+  if (quitting || !wasReady) return
+  logLine(`server stopped (code ${code})`)
+  void recoverServer(code)
+}
+
+/**
+ * Start a crashed server again, waiting 1, 2, then 4 s. Give up (and say so)
+ * after RESTART_LIMIT crashes in RESTART_WINDOW_MS.
+ * @param {number} code
+ */
+async function recoverServer(code) {
+  const now = Date.now()
+  restarts = restarts.filter((t) => now - t < RESTART_WINDOW_MS)
+  if (restarts.length >= RESTART_LIMIT) {
+    dialog.showErrorBox(
+      APP_NAME,
+      `The Nightscreen server keeps stopping (last code ${code}). Details are in ${path.join(DATA_DIR, "server.log")}.`,
+    )
+    app.quit()
+    return
+  }
+  restarts.push(now)
+  await sleep(1000 * 2 ** (restarts.length - 1))
+  if (quitting) return
+  const before = port
+  try {
+    await launchServer(before)
+  } catch (err) {
+    logLine(`restart failed: ${err instanceof Error ? err.message : err}`)
+    if (!quitting) void recoverServer(code)
+    return
+  }
+  logLine(`server restarted on port ${port}`)
+  if (port !== before) {
+    trustOwnWindow()
+    if (win && !win.isDestroyed()) void win.loadURL(baseUrl())
+    notifyPortChanged(before)
+  }
+  void pollStatus()
+}
+
+/** Stop the server, ours or the one we adopted. Safe to call more than once. */
+function stopServer() {
+  if (server) {
+    server.kill()
+    server = null
+  }
+  if (adoptedPid) {
+    try {
+      process.kill(adoptedPid)
+    } catch {
+      // Already gone.
+    }
+    adoptedPid = 0
+  }
+  // server.json stays: its port is what the next start compares against, and
+  // its pid no longer runs, so it can't be mistaken for a live server.
 }
 
 /**
@@ -209,10 +456,69 @@ function serverPath() {
   return [current, ...extra].filter(Boolean).join(":")
 }
 
+function remoteUrls() {
+  return lanAddresses().map((ip) => `http://${ip}:${port}/remote`)
+}
+
+/**
+ * The phone remote is bookmarked by address, so say when the port moved.
+ * @param {number} previousPort
+ */
+function notifyPortChanged(previousPort) {
+  logLine(`port ${previousPort} was taken, using ${port}`)
+  if (!Notification.isSupported()) return
+  const [remote] = remoteUrls()
+  new Notification({
+    title: `${APP_NAME} moved to port ${port}`,
+    body:
+      `Port ${previousPort} is in use by another program, so the phone remote address changed` +
+      (remote ? ` to ${remote}.` : "."),
+    icon: appIcon(),
+  }).show()
+}
+
 // ---- Window -----------------------------------------------------------------
 
 function appIcon() {
   return nativeImage.createFromPath(path.join(ICONS, "512x512.png"))
+}
+
+/**
+ * Where the window was last time, if that's still on a screen.
+ * @returns {{ x?: number, y?: number, width: number, height: number, maximized: boolean }}
+ */
+function loadWindowState() {
+  const fallback = { width: 1280, height: 860, maximized: false }
+  try {
+    const s = JSON.parse(fs.readFileSync(WINDOW_STATE, "utf8"))
+    if (!(s.width >= 380 && s.height >= 560)) return fallback
+    const state = { width: s.width, height: s.height, maximized: !!s.maximized }
+    const onScreen = screen.getAllDisplays().some(({ workArea: a }) => {
+      return s.x < a.x + a.width && s.x + s.width > a.x && s.y < a.y + a.height && s.y + s.height > a.y
+    })
+    return onScreen ? { ...state, x: s.x, y: s.y } : state
+  } catch {
+    return fallback
+  }
+}
+
+/** @param {BrowserWindow} w */
+function saveWindowState(w) {
+  try {
+    const bounds = w.getNormalBounds()
+    fs.writeFileSync(WINDOW_STATE, JSON.stringify({ ...bounds, maximized: w.isMaximized() }))
+  } catch {
+    // Not worth failing a close over.
+  }
+}
+
+/** True for pages of our own server (not, say, http://127.0.0.1:3847@evil.example). @param {string} url */
+function isOwnPage(url) {
+  try {
+    return new URL(url).origin === new URL(baseUrl()).origin
+  } catch {
+    return false
+  }
 }
 
 function showWindow() {
@@ -224,9 +530,12 @@ function showWindow() {
     win.focus()
     return
   }
-  win = new BrowserWindow({
-    width: 1280,
-    height: 860,
+  const state = loadWindowState()
+  const w = new BrowserWindow({
+    x: state.x,
+    y: state.y,
+    width: state.width,
+    height: state.height,
     minWidth: 380,
     minHeight: 560,
     title: APP_NAME,
@@ -236,38 +545,43 @@ function showWindow() {
     show: false,
     webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false },
   })
-  win.removeMenu()
-  win.once("ready-to-show", () => win?.show())
+  win = w
+  w.removeMenu()
+  w.once("ready-to-show", () => {
+    // maximize() would show the window before its page is ready.
+    if (state.maximized) w.maximize()
+    w.show()
+  })
   // Links that leave Nightscreen (IMDb, AniList) open in the normal browser.
-  win.webContents.setWindowOpenHandler(({ url }) => {
+  w.webContents.setWindowOpenHandler(({ url }) => {
     if (/^https?:/.test(url)) void shell.openExternal(url)
     return { action: "deny" }
   })
-  win.webContents.on("will-navigate", (event, url) => {
-    if (!url.startsWith(baseUrl())) {
+  w.webContents.on("will-navigate", (event, url) => {
+    if (!isOwnPage(url)) {
       event.preventDefault()
       if (/^https?:/.test(url)) void shell.openExternal(url)
     }
   })
-  // Keep running in the tray when the window is closed.
-  win.on("close", (event) => {
-    if (!quitting && tray) {
-      event.preventDefault()
-      win?.hide()
-      if (IS_MAC) app.dock?.hide()
-    }
+  // Closing really closes the window, which frees its renderer (100-200 MB);
+  // with a tray Nightscreen keeps running and showWindow makes a new one.
+  w.on("close", () => saveWindowState(w))
+  w.on("closed", () => {
+    if (win === w) win = null
+    if (IS_MAC && tray && !quitting) app.dock?.hide()
+    if (!quitting) schedulePoll()
   })
-  void win.loadURL(baseUrl())
+  void w.loadURL(baseUrl())
+  schedulePoll()
 }
 
-/** The app's own window never needs the PIN. */
+/** The app's own window never needs the PIN. Call again when the port changes. */
 function trustOwnWindow() {
-  const { session } = require("electron")
   session.defaultSession.webRequest.onBeforeSendHeaders(
     { urls: [`http://127.0.0.1:${port}/*`] },
     (details, callback) => {
-      const token = internalToken()
-      if (token) details.requestHeaders["X-Nightscreen-Token"] = token
+      const t = internalToken()
+      if (t) details.requestHeaders["X-Nightscreen-Token"] = t
       callback({ requestHeaders: details.requestHeaders })
     },
   )
@@ -287,8 +601,11 @@ function launchCommand() {
   return [JSON.stringify(exe), ...args, "--hidden"].join(" ")
 }
 
+/** Windows matches the login item by its arguments too, so ask with the same ones it was set with. */
+const LOGIN_ITEM = { args: ["--hidden"] }
+
 function startsAtLogin() {
-  if (process.platform !== "linux") return app.getLoginItemSettings().openAtLogin
+  if (process.platform !== "linux") return app.getLoginItemSettings(LOGIN_ITEM).openAtLogin
   return fs.existsSync(autostartFile())
 }
 
@@ -296,7 +613,7 @@ function startsAtLogin() {
 function setStartAtLogin(on) {
   if (process.platform !== "linux") {
     // Windows passes --hidden; macOS reports wasOpenedAtLogin instead (see startHidden).
-    app.setLoginItemSettings({ openAtLogin: on, args: ["--hidden"] })
+    app.setLoginItemSettings({ openAtLogin: on, ...LOGIN_ITEM })
     return
   }
   const file = autostartFile()
@@ -346,6 +663,18 @@ async function pollStatus() {
   refreshTray()
 }
 
+/** Poll again after a pause that depends on whether the window is open. */
+function schedulePoll() {
+  if (!booted) return
+  clearTimeout(pollTimer)
+  const windowOpen = !!win && !win.isDestroyed() && win.isVisible()
+  pollTimer = setTimeout(() => {
+    void pollStatus().finally(() => {
+      if (!quitting) schedulePoll()
+    })
+  }, windowOpen ? POLL_MS_WINDOW_OPEN : POLL_MS)
+}
+
 function lanAddresses() {
   const out = []
   for (const list of Object.values(os.networkInterfaces())) {
@@ -363,13 +692,22 @@ function nowPlayingLabel() {
   return `${np.showName} · S${np.season}E${np.episode}`
 }
 
+/**
+ * Rebuild the menu only when something on it changed: a new menu closes one
+ * that is open on Linux, and rebuilding every few seconds is wasted work.
+ */
 function refreshTray() {
   if (!tray) return
   const running = !!lastStatus?.runtime?.running
-  const remotes = lanAddresses().map((ip) => `http://${ip}:${port}/remote`)
+  const label = nowPlayingLabel()
+  const remotes = remoteUrls()
+  const atLogin = startsAtLogin()
+  const key = JSON.stringify([label, running, remotes, atLogin])
+  if (key === trayKey) return
+  trayKey = key
   /** @type {Electron.MenuItemConstructorOptions[]} */
   const template = [
-    { label: nowPlayingLabel(), enabled: false },
+    { label, enabled: false },
     { type: "separator" },
     running
       ? { label: "Stop TV", click: () => void tv("stop") }
@@ -387,14 +725,18 @@ function refreshTray() {
     {
       label: "Start at login",
       type: "checkbox",
-      checked: startsAtLogin(),
-      click: (item) => setStartAtLogin(item.checked),
+      checked: atLogin,
+      click: (item) => {
+        setStartAtLogin(item.checked)
+        refreshTray()
+      },
     },
     { type: "separator" },
-    { label: "Quit Nightscreen", click: () => void quit() },
+    // before-quit stops TV mode and the server.
+    { label: "Quit Nightscreen", click: () => app.quit() },
   ]
   tray.setContextMenu(Menu.buildFromTemplate(template))
-  tray.setToolTip(`${APP_NAME}: ${nowPlayingLabel()}`)
+  tray.setToolTip(`${APP_NAME}: ${label}`)
 }
 
 function trayImage() {
@@ -408,11 +750,38 @@ function trayImage() {
   return nativeImage.createFromPath(path.join(ICONS, "tray.png")).resize({ width: size, height: size })
 }
 
-function createTray() {
+/**
+ * Electron's Linux tray is a StatusNotifierItem. Without a host for it (GNOME
+ * without the AppIndicator extension) the icon silently goes nowhere, so ask
+ * D-Bus whether a watcher is running. Any error counts as "no tray".
+ * @returns {Promise<boolean>}
+ */
+function hasTrayHost() {
+  if (process.platform !== "linux") return Promise.resolve(true)
+  return new Promise((resolve) => {
+    execFile(
+      "dbus-send",
+      [
+        "--session",
+        "--print-reply",
+        "--reply-timeout=1500",
+        "--dest=org.freedesktop.DBus",
+        "/org/freedesktop/DBus",
+        "org.freedesktop.DBus.NameHasOwner",
+        "string:org.kde.StatusNotifierWatcher",
+      ],
+      { timeout: 2500 },
+      (err, stdout) => resolve(!err && /boolean true/.test(String(stdout))),
+    )
+  })
+}
+
+async function createTray() {
+  if (!(await hasTrayHost())) return // No tray here: closing the window quits instead.
   try {
     tray = new Tray(trayImage())
   } catch {
-    tray = null // No tray on this desktop: closing the window quits instead.
+    tray = null
     return
   }
   // macOS opens the menu on click; Windows and Linux open the window.
@@ -425,33 +794,77 @@ function createTray() {
 async function boot() {
   await startServer()
   trustOwnWindow()
-  createTray()
+  await createTray()
+  booted = true
+  // --hidden only makes sense with a tray to come back from.
   if (!startHidden || !tray) showWindow()
   else if (IS_MAC) app.dock?.hide()
   await pollStatus()
-  setInterval(() => void pollStatus(), STATUS_POLL_MS)
+  schedulePoll()
 }
 
-async function quit() {
-  quitting = true
-  if (lastStatus?.runtime?.running) {
-    await api("/api/tv", { method: "POST", body: JSON.stringify({ action: "stop" }) }).catch(() => undefined)
+/**
+ * Stop TV mode if it is on, so mpv doesn't keep playing after Nightscreen is
+ * gone. Asks for the current state first: TV may have been started from the
+ * phone since the last poll, and "stop" when nothing runs would close an mpv
+ * you opened yourself.
+ */
+async function stopTvBeforeQuit() {
+  if (!serverReady && !adoptedPid) return
+  let running = !!lastStatus?.runtime?.running
+  try {
+    const res = await api("/api/status", { signal: AbortSignal.timeout(1000) })
+    if (res.ok) running = !!(await res.json())?.runtime?.running
+  } catch {
+    // Go by the last known state.
   }
-  app.quit()
+  if (!running) return
+  await api("/api/tv", {
+    method: "POST",
+    body: JSON.stringify({ action: "stop" }),
+    signal: AbortSignal.timeout(STOP_TIMEOUT_MS),
+  }).catch(() => undefined)
 }
 
-app.on("before-quit", () => {
+// Every way of quitting (tray, Cmd+Q, Dock, logout, a signal) comes through
+// here: hold the quit once, stop TV mode and the server, then quit for real.
+app.on("before-quit", (event) => {
   quitting = true
+  if (shutdownDone) return
+  event.preventDefault()
+  if (shutdownStarted) return
+  shutdownStarted = true
+  clearTimeout(pollTimer)
+  void stopTvBeforeQuit()
+    .catch(() => undefined)
+    .finally(() => {
+      stopServer()
+      shutdownDone = true
+      app.quit()
+    })
 })
 
-app.on("will-quit", () => {
-  if (server && !server.killed) server.kill("SIGTERM")
-})
+app.on("will-quit", () => stopServer())
+
+// `kill`, Ctrl+C in a terminal, a session manager: quit the same way. A second
+// signal while that is under way means "now".
+for (const signal of /** @type {const} */ (["SIGTERM", "SIGINT"])) {
+  process.on(signal, () => {
+    if (!shutdownStarted) {
+      app.quit()
+      return
+    }
+    stopServer()
+    app.exit(0)
+  })
+}
 
 // Clicking the Dock icon on a Mac brings the window back.
-app.on("activate", () => showWindow())
+app.on("activate", () => {
+  if (booted) showWindow()
+})
 
 // With a tray, closing every window keeps Nightscreen going.
 app.on("window-all-closed", () => {
-  if (!tray) void quit()
+  if (!tray) app.quit()
 })
