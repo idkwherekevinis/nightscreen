@@ -14,7 +14,27 @@ You keep a shelf of shows. Nightscreen picks what to play next, finds a stream t
 
 Only add stream addons and sources you're allowed to use.
 
-## Quick start
+## Desktop app
+
+Nightscreen also comes as a Linux desktop app: it runs the server for you, opens the panel in its own window and sits in the tray with **Start TV**, **Next episode**, **New show**, **Stop TV**, the phone remote address and **Start at login**. Closing the window keeps it playing in the background; **Quit Nightscreen** in the tray stops everything.
+
+Build it from a checkout:
+
+```bash
+npm install
+npm run desktop:dist      # makes dist-desktop/release/Nightscreen-<version>-x86_64.AppImage and a .deb
+```
+
+- **AppImage**: make it executable (`chmod +x Nightscreen-*.AppImage`) and open it. Nothing to install.
+- **.deb** (Debian, Ubuntu, Mint): `sudo apt install ./dist-desktop/release/nightscreen_*.deb` also installs mpv and curl.
+
+You still need mpv and Stremio (for its streaming server); the Setup card tells you what's missing. The app keeps your shelf and settings in `~/.config/Nightscreen/data`, starting from `data/default-shelf.json`. If the `anime` service is already running on port 3847, the app uses it instead of starting a second server.
+
+On GNOME the tray icon needs the AppIndicator extension (Ubuntu has it already). Without a tray, closing the window quits the app, and opening Nightscreen again brings the window back.
+
+To try the app from a checkout without packaging: `npm run desktop:prepare && npm run desktop`. There's also a **Desktop build** workflow you can run by hand in GitHub Actions; it keeps the AppImage and .deb as build files and publishes nothing.
+
+## Quick start (from source)
 
 ```bash
 git clone <your-repo-url> ~/code/stremio-anime-tv
@@ -76,6 +96,7 @@ Copy `.env.example` to `.env.local` and adjust:
 | `NIGHTSCREEN_PORT` | `3847` | Port the `anime` command and the mpv wrapper talk to |
 | `NIGHTSCREEN_MPV_SOCKET` | `$XDG_RUNTIME_DIR/nightscreen-mpv.sock` | mpv IPC socket used by the remote |
 | `NIGHTSCREEN_PIN` | — | When set, phones and browsers have to enter this PIN before they can use the panel or the remote |
+| `NIGHTSCREEN_DATA_DIR` | `./data` | Where the shelf, settings and log are kept (the desktop app uses `~/.config/Nightscreen/data`) |
 | `NIGHTSCREEN_PROD` | `0` | `1` makes the systemd service run the production build (`npm run build` first) |
 
 ## Development

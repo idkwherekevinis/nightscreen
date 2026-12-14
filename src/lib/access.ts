@@ -1,13 +1,14 @@
 import { createHmac, randomBytes, timingSafeEqual } from "crypto"
 import fs from "fs"
 import path from "path"
+import { dataPath } from "@/lib/paths"
 
 /** Cookie set after the PIN is entered. */
 export const ACCESS_COOKIE = "ns_access"
 /** Header the mpv wrapper sends so auto-advance works with a PIN set. */
 export const TOKEN_HEADER = "x-nightscreen-token"
 
-const TOKEN_PATH = path.join(process.cwd(), "data", ".internal-token")
+const TOKEN_PATH = dataPath(".internal-token")
 
 /** The PIN from NIGHTSCREEN_PIN, or null when access is open (the default). */
 export function accessPin(): string | null {

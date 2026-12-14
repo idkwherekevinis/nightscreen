@@ -1,7 +1,8 @@
 import fs from "fs"
 import path from "path"
+import { dataPath } from "@/lib/paths"
 
-const LOG_PATH = path.join(process.cwd(), "data", "nightscreen.log")
+const LOG_PATH = dataPath("nightscreen.log")
 /** Nightscreen runs for weeks; keep the log to about this size plus one old copy. */
 const MAX_LOG_BYTES = 5 * 1024 * 1024
 const CHECK_EVERY = 200

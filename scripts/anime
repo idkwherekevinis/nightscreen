@@ -24,7 +24,7 @@ UNIT_DST="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/${SERVICE}"
 # Talk to the local server. With NIGHTSCREEN_PIN set, the server keeps a token
 # in data/.internal-token that lets this script through without the PIN.
 ns_curl() {
-  local token_file="${ROOT}/data/.internal-token"
+  local token_file="${NIGHTSCREEN_DATA_DIR:-${ROOT}/data}/.internal-token"
   if [[ -r "$token_file" ]]; then
     curl -H "X-Nightscreen-Token: $(tr -d '[:space:]' <"$token_file")" "$@"
   else

@@ -1,0 +1,31 @@
+name: Desktop build
+
+# Builds the Linux AppImage and .deb on demand and keeps them as workflow
+# artifacts. Nothing is published or released.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run desktop:dist
+        env:
+          NEXT_TELEMETRY_DISABLED: "1"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nightscreen-linux
+          path: |
+            dist-desktop/release/*.AppImage
+            dist-desktop/release/*.deb
+          retention-days: 14

@@ -10,7 +10,10 @@
     "test": "vitest run",
     "anime": "./scripts/anime",
     "anime:setup": "./scripts/anime --setup",
-    "anime:stop": "./scripts/anime --stop"
+    "anime:stop": "./scripts/anime --stop",
+    "desktop": "electron desktop",
+    "desktop:prepare": "node desktop/prepare.mjs",
+    "desktop:dist": "node desktop/prepare.mjs && electron-builder --linux AppImage deb"
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",
@@ -28,10 +31,79 @@
     "@types/node": "^20",
     "@types/react": "^19",
     "@types/react-dom": "^19",
+    "electron": "^45.7.0",
+    "electron-builder": "^26.18.0",
     "eslint": "^9",
     "eslint-config-next": "^16.5.1",
     "tailwindcss": "^4",
     "typescript": "^5",
     "vitest": "^3.2.7"
-  }
+  },
+  "build": {
+    "appId": "io.github.idkwherekevinis.nightscreen",
+    "productName": "Nightscreen",
+    "copyright": "Nightscreen contributors",
+    "directories": {
+      "app": "desktop",
+      "output": "dist-desktop/release",
+      "buildResources": "desktop/build"
+    },
+    "files": [
+      "main.cjs",
+      "icons/**",
+      "package.json",
+      "!**/node_modules/**"
+    ],
+    "extraResources": [
+      {
+        "from": "dist-desktop/server.tar",
+        "to": "server.tar"
+      },
+      {
+        "from": "dist-desktop/app-root",
+        "to": "app-root",
+        "filter": [
+          "**/*"
+        ]
+      }
+    ],
+    "linux": {
+      "target": [
+        "AppImage",
+        "deb"
+      ],
+      "category": "AudioVideo",
+      "icon": "desktop/icons",
+      "executableName": "nightscreen",
+      "synopsis": "Anime TV from your shelf, playing in the background",
+      "description": "Nightscreen picks episodes from your shelf and plays them in mpv, one after another, with a phone remote, sleep timer and resume.",
+      "desktop": {
+        "entry": {
+          "StartupWMClass": "Nightscreen",
+          "Keywords": "anime;tv;mpv;stremio;"
+        }
+      },
+      "maintainer": "Nightscreen <noreply@example.invalid>"
+    },
+    "deb": {
+      "depends": [
+        "libgtk-3-0",
+        "libnotify4",
+        "libnss3",
+        "libxss1",
+        "libxtst6",
+        "xdg-utils",
+        "libatspi2.0-0",
+        "libuuid1",
+        "libsecret-1-0",
+        "mpv",
+        "curl"
+      ]
+    },
+    "appImage": {
+      "artifactName": "Nightscreen-${version}-${arch}.AppImage"
+    },
+    "publish": null
+  },
+  "desktopName": "nightscreen.desktop"
 }

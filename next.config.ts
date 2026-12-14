@@ -1,6 +1,10 @@
 import type { NextConfig } from "next"
 
+const desktop = process.env.NIGHTSCREEN_STANDALONE === "1"
+
 const nextConfig: NextConfig = {
+  // The desktop app ships a self-contained server (npm run desktop:prepare).
+  ...(desktop ? { output: "standalone" as const } : {}),
   experimental: {
     agentUpgrade: "security",
   },
@@ -10,6 +14,9 @@ const nextConfig: NextConfig = {
   // client interactivity (toggles, fetches) can look dead.
   allowedDevOrigins: ["127.0.0.1", "localhost"],
   images: {
+    // The desktop app loads posters straight from their sites; resizing them
+    // locally would mean shipping sharp (about 45 MB) for no real gain.
+    unoptimized: desktop,
     remotePatterns: [
       { protocol: "https", hostname: "images.metahub.space" },
       { protocol: "https", hostname: "episodes.metahub.space" },

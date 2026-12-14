@@ -23,6 +23,6 @@ export function proxy(request: NextRequest) {
 
 export const config = {
   matcher: [
-    "/((?!unlock|api/unlock|_next/static|_next/image|favicon\\.ico|manifest\\.webmanifest).*)",
+    "/((?!unlock|api/unlock|_next/static|_next/image|favicon\\.ico|icon-[0-9]+\\.png|manifest\\.webmanifest).*)",
   ],
 }

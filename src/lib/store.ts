@@ -1,5 +1,6 @@
 import { promises as fs } from "fs"
 import path from "path"
+import { dataDir, defaultShelfPath } from "@/lib/paths"
 import {
   DEFAULT_POLICY,
   DEFAULT_STORE,
@@ -7,9 +8,9 @@ import {
   type PlaybackPolicy,
 } from "@/lib/types"
 
-const DATA_DIR = path.join(process.cwd(), "data")
+const DATA_DIR = dataDir()
 const STORE_PATH = path.join(DATA_DIR, "store.json")
-const DEFAULT_SHELF_PATH = path.join(DATA_DIR, "default-shelf.json")
+const DEFAULT_SHELF_PATH = defaultShelfPath()
 
 /**
  * One queue for every write and read-modify-write, so two API calls or a timer

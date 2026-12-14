@@ -3,9 +3,9 @@ import { promisify } from "util"
 import { execFile as execFileCb } from "child_process"
 import fs from "fs"
 import os from "os"
-import path from "path"
 import { accessPin, internalToken } from "@/lib/access"
 import { logEvent } from "@/lib/log"
+import { dataDir, scriptPath } from "@/lib/paths"
 import { mpvSocketPath } from "@/lib/mpv-ipc"
 import {
   DEFAULT_PREFS,
@@ -21,15 +21,11 @@ import {
 } from "@/lib/streams"
 import type { MediaKind } from "@/lib/types"
 
-const DIALOGUE_SUB_SCRIPT = path.join(
-  process.cwd(),
-  "scripts",
-  "mpv-prefer-dialogue-subs.lua",
-)
+const DIALOGUE_SUB_SCRIPT = scriptPath("mpv-prefer-dialogue-subs.lua")
 
-const MPV_WRAPPER = path.join(process.cwd(), "scripts", "mpv-play.sh")
+const MPV_WRAPPER = scriptPath("mpv-play.sh")
 /** Makes closing the player stop TV mode instead of starting the next episode. */
-const CLOSE_SCRIPT = path.join(process.cwd(), "scripts", "mpv-nightscreen-close.lua")
+const CLOSE_SCRIPT = scriptPath("mpv-nightscreen-close.lua")
 
 const execFile = promisify(execFileCb)
 
@@ -102,7 +98,12 @@ function appPort(): string {
 }
 
 function runUser(command: string, args: string[]): void {
-  const env: NodeJS.ProcessEnv = { ...sessionEnv(), NIGHTSCREEN_PORT: appPort() }
+  const env: NodeJS.ProcessEnv = {
+    ...sessionEnv(),
+    NIGHTSCREEN_PORT: appPort(),
+    // The mpv wrapper finds the internal token here (see access.ts).
+    NIGHTSCREEN_DATA_DIR: dataDir(),
+  }
   let useSystemd = false
   try {
     fs.accessSync(`${env.XDG_RUNTIME_DIR}/systemd/private`)
@@ -127,6 +128,7 @@ function runUser(command: string, args: string[]): void {
           : []),
         // systemd-run starts a clean environment, so pass the callback port explicitly.
         `--setenv=NIGHTSCREEN_PORT=${env.NIGHTSCREEN_PORT}`,
+        `--setenv=NIGHTSCREEN_DATA_DIR=${env.NIGHTSCREEN_DATA_DIR}`,
         command,
         ...args,
       ],

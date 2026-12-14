@@ -6,7 +6,7 @@ set -uo pipefail
 PORT="${NIGHTSCREEN_PORT:-3847}"
 URL="http://127.0.0.1:${PORT}/api/tv"
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-TOKEN_FILE="${ROOT}/data/.internal-token"
+TOKEN_FILE="${NIGHTSCREEN_DATA_DIR:-${ROOT}/data}/.internal-token"
 
 # mpv-nightscreen-close.lua writes "<position> <duration>" here when closed by hand.
 NIGHTSCREEN_CLOSE_FILE="$(mktemp "${XDG_RUNTIME_DIR:-/tmp}/nightscreen-close.XXXXXX" 2>/dev/null || true)"
