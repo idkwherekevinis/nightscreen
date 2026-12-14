@@ -35,7 +35,7 @@ import {
   trustedAddonUrls,
 } from "@/lib/sources"
 import { readStore } from "@/lib/store"
-import { noteEngine } from "@/lib/stream-engines"
+import { isDead, noteEngine } from "@/lib/stream-engines"
 import type { AllowlistedShow, AppStore, MediaKind } from "@/lib/types"
 
 /** Stremio's local streaming server, which turns torrents into HTTP streams. */
@@ -269,7 +269,12 @@ export async function resolveFirstPlayable(
   streams: AddonStream[],
   maxAttempts = 5,
 ): Promise<{ stream: AddonStream; playUrl: string } | null> {
-  for (const stream of streams.slice(0, maxAttempts)) {
+  // A torrent that stalled before (often a pack holding every episode) stays out.
+  const live = streams.filter((s) => !isDead(s.infoHash))
+  if (live.length < streams.length) {
+    logEvent("stream", "passed over torrents that stalled before", { count: streams.length - live.length })
+  }
+  for (const stream of live.slice(0, maxAttempts)) {
     try {
       const playUrl = await resolvePlayableUrl(stream)
       logEvent("stream", "playable", { label: streamLabel(stream), playUrl: redactAddonUrl(playUrl) })

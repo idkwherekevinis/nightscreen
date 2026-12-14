@@ -23,7 +23,7 @@ import {
   streamServerUp,
   type PreparedStream,
 } from "@/lib/player"
-import { releaseEngines } from "@/lib/stream-engines"
+import { markDead, playingEngine, releaseEngines } from "@/lib/stream-engines"
 import { STREAM_SERVER } from "@/lib/streams"
 import {
   effectiveBinge,
@@ -91,6 +91,10 @@ type GlobalOrchestrator = {
   lastSeen?: { launchId: string; position: number; duration: number | null } | null
   /** Pick-ups after the streaming server died, per episode, so a server that keeps dying can't loop. */
   rescues?: { episodeId: string; count: number } | null
+  /** When the watch began on a launch. */
+  watchFor?: { launchId: string; at: number } | null
+  /** Streams that stalled for an episode, so a stuck episode is left after a couple of tries. */
+  stalls?: { episodeId: string; count: number } | null
 }
 
 const globalForOrch = globalThis as typeof globalThis & {
@@ -473,17 +477,61 @@ function scheduleWatch(store: AppStore, gen: number) {
   const state = orchState()
   if (state.watchTimer) clearTimeout(state.watchTimer)
   const launchId = np.launchId
+  if (state.watchFor?.launchId !== launchId) state.watchFor = { launchId, at: Date.now() }
   const look = async () => {
     state.watchTimer = null
     if (!isCurrentGeneration(gen)) return
     const playback = await getPlaybackState().catch(() => null)
     if (!isCurrentGeneration(gen)) return
+    const watch = state.watchFor
     if (playback?.position != null && playback.position > 0) {
       state.lastSeen = { launchId, position: playback.position, duration: playback.duration ?? null }
+    }
+    // mpv is open but has never shown a position for this launch: no picture
+    // has come, so the stream is stuck (a torrent with no peers, say).
+    if (
+      playback &&
+      watch?.launchId === launchId &&
+      state.lastSeen?.launchId !== launchId &&
+      Date.now() - watch.at >= STALL_AFTER_MS
+    ) {
+      await handleStall(gen, launchId)
+      return
     }
     state.watchTimer = setTimeout(() => void look().catch(logFailure("watch failed")), WATCH_EVERY_MS)
   }
   state.watchTimer = setTimeout(() => void look().catch(logFailure("watch failed")), WATCH_EVERY_MS)
+}
+
+/** No picture this long after mpv opened the stream: it's stuck (a torrent with no peers, say). */
+const STALL_AFTER_MS = 90_000
+/** Other streams tried for one episode after stalls, before moving on to another episode. */
+const STALL_RETRIES = 2
+
+/**
+ * The stream never started. Keep its torrent out of future picks (a pack
+ * holding the whole series would otherwise come back on Next), then try the
+ * episode's next stream, or move on after STALL_RETRIES.
+ */
+async function handleStall(gen: number, launchId: string) {
+  const store = await readStore()
+  const np = store.runtime.nowPlaying
+  if (!store.runtime.running || !np || np.launchId !== launchId || !isCurrentGeneration(gen)) return
+  const state = orchState()
+  const hash = playingEngine()
+  if (hash) markDead(hash)
+  const tries = state.stalls?.episodeId === np.episodeId ? state.stalls.count : 0
+  state.stalls = { episodeId: np.episodeId, count: tries + 1 }
+  const what = `${np.showName} S${np.season}E${np.episode}`
+  logEvent("play", "stream stalled", { episode: what, torrent: !!hash, attempt: tries + 1 })
+  if (hash && tries < STALL_RETRIES) {
+    await replayCurrent({ notice: `The stream for ${what} never started, so I'm trying another one` })
+    return
+  }
+  await updateStore((s) => {
+    s.runtime.notice = `No working stream for ${what}, so I moved on`
+  })
+  await advance("next", { requireRunning: true })
 }
 
 /**
@@ -1436,6 +1484,8 @@ export async function stopTv(opts?: {
   await stopPlayer()
   orchState().lastSeen = null
   orchState().rescues = null
+  orchState().watchFor = null
+  orchState().stalls = null
   // Free the torrents Nightscreen opened on the streaming server.
   void releaseEngines(STREAM_SERVER)
   return updateStore((store) => {

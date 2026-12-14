@@ -2,7 +2,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
   KEEP_ENGINES,
   engineOf,
+  DEAD_FOR_MS,
   forgetEngines,
+  isDead,
+  markDead,
   noteEngine,
   pinPlaying,
   releaseEngines,
@@ -68,5 +71,15 @@ describe("torrents on the streaming server", () => {
     expect(engineOf(SERVER, `${SERVER}/${hash(7)}/3`)).toBe(hash(7))
     expect(engineOf(SERVER, "https://example.com/video.mkv")).toBeNull()
     expect(engineOf(SERVER, "/home/me/Anime/ep1.mkv")).toBeNull()
+  })
+})
+
+describe("torrents that stalled", () => {
+  it("stay out for a while, then get another chance", () => {
+    markDead(hash(9).toUpperCase(), 1000)
+    expect(isDead(hash(9), 1000 + 60_000)).toBe(true)
+    expect(isDead(hash(9), 1000 + DEAD_FOR_MS + 1)).toBe(false)
+    expect(isDead(hash(9), 1000 + 60_000)).toBe(false)
+    expect(isDead(undefined)).toBe(false)
   })
 })

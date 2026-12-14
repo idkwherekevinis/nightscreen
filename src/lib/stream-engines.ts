@@ -16,6 +16,41 @@ const globalForEngines = globalThis as typeof globalThis & {
   __nightscreenEngines?: string[]
   /** The torrent mpv is playing now: never removed while it plays. */
   __nightscreenPlayingEngine?: string | null
+  /** Torrents that stalled (no picture), with when; not picked again for a while. */
+  __nightscreenDeadEngines?: Map<string, number>
+}
+
+/** How long a torrent that stalled stays out of the running. */
+export const DEAD_FOR_MS = 6 * 60 * 60_000
+
+function dead(): Map<string, number> {
+  if (!globalForEngines.__nightscreenDeadEngines) globalForEngines.__nightscreenDeadEngines = new Map()
+  return globalForEngines.__nightscreenDeadEngines
+}
+
+/**
+ * Don't pick this torrent again for DEAD_FOR_MS. One torrent can hold a whole
+ * season or series (a pack), so this keeps the other episodes off it too.
+ */
+export function markDead(infoHash: string, now = Date.now()): void {
+  dead().set(infoHash.toLowerCase(), now)
+}
+
+export function isDead(infoHash: string | undefined | null, now = Date.now()): boolean {
+  if (!infoHash) return false
+  const hash = infoHash.toLowerCase()
+  const at = dead().get(hash)
+  if (at === undefined) return false
+  if (now - at > DEAD_FOR_MS) {
+    dead().delete(hash)
+    return false
+  }
+  return true
+}
+
+/** The torrent mpv was told to play last, if it was one. */
+export function playingEngine(): string | null {
+  return globalForEngines.__nightscreenPlayingEngine ?? null
 }
 
 /** The infoHash in a streaming-server URL (`<server>/<infoHash>/<fileIdx>`), if any. */

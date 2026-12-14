@@ -1777,3 +1777,35 @@ describe("The streaming server dying mid-episode", () => {
     expect(pending[3]!.key).not.toBe(pending[0]!.key)
   })
 })
+
+describe("A stream that never starts", () => {
+  const loading = { paused: false, position: null, duration: null, volume: 100 }
+
+  it("tries another stream for the episode and keeps that torrent out of later picks", async () => {
+    const { pinPlaying, isDead, forgetEngines } = await import("@/lib/stream-engines")
+    const hash = "a".repeat(40)
+    await startAndPlay()
+    pinPlaying("http://127.0.0.1:11470", `http://127.0.0.1:11470/${hash}/4`)
+    playbackState = loading
+    await vi.advanceTimersByTimeAsync(100_000)
+    await waitForPending(2)
+    expect(pending[1]!.key).toBe(pending[0]!.key)
+    expect(isDead(hash)).toBe(true)
+    forgetEngines()
+  })
+
+  it("moves on to another episode when it isn't a torrent", async () => {
+    await startAndPlay()
+    playbackState = loading
+    await vi.advanceTimersByTimeAsync(100_000)
+    await waitForPending(2)
+    expect(pending[1]!.key).not.toBe(pending[0]!.key)
+  })
+
+  it("leaves a stream alone once it shows a position", async () => {
+    await startAndPlay()
+    playbackState = { paused: false, position: 3, duration: 1440, volume: 100 }
+    await vi.advanceTimersByTimeAsync(5 * 60_000)
+    expect(pending).toHaveLength(1)
+  })
+})

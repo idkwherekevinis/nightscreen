@@ -101,3 +101,27 @@ describe("fetchSeriesStreams", () => {
     expect(streams).toHaveLength(1)
   })
 })
+
+describe("torrents that stalled before", () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  it("are passed over for the next stream", async () => {
+    const { resolveFirstPlayable } = await import("@/lib/streams")
+    const { markDead, forgetEngines } = await import("@/lib/stream-engines")
+    const pack = "b".repeat(40)
+    const single = "c".repeat(40)
+    const opened: string[] = []
+    vi.stubGlobal("fetch", async (url: string) => {
+      opened.push(url)
+      return new Response("{}")
+    })
+    markDead(pack)
+    const result = await resolveFirstPlayable([
+      { infoHash: pack, fileIdx: 14, title: "Complete series pack" },
+      { infoHash: single, fileIdx: 0, title: "Single episode" },
+    ])
+    expect(result?.stream.infoHash).toBe(single)
+    expect(opened.some((u) => u.includes(pack))).toBe(false)
+    forgetEngines()
+  })
+})

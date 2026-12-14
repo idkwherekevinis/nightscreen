@@ -31,7 +31,7 @@ import {
   streamLabel,
 } from "@/lib/streams"
 import type { MediaKind, SkipIntroMode, SkipRange } from "@/lib/types"
-import { forgetEngines, pinPlaying } from "@/lib/stream-engines"
+import { engineOf, forgetEngines, isDead, pinPlaying } from "@/lib/stream-engines"
 
 const DIALOGUE_SUB_SCRIPT = scriptPath("mpv-prefer-dialogue-subs.lua")
 
@@ -738,6 +738,10 @@ export async function playTopStream(
   let prepared = opts?.prepared && opts.prepared.key === key ? opts.prepared : null
   // Fresh enough (45 min) — Stremio create URLs stay valid while the swarm is warm.
   if (prepared && Date.now() - prepared.preparedAt > 45 * 60_000) {
+    prepared = null
+  }
+  // Prepared from a torrent that has stalled since: find another.
+  if (prepared && isDead(engineOf(STREAM_SERVER, prepared.playUrl))) {
     prepared = null
   }
 
