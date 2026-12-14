@@ -1,0 +1,85 @@
+import { promises as fs } from "fs"
+import net from "net"
+import os from "os"
+import path from "path"
+import { afterEach, beforeEach, describe, expect, it } from "vitest"
+import { changeVolume, getPlaybackState, mpvCommand, seekBy, togglePause } from "@/lib/mpv-ipc"
+
+let dir: string
+let server: net.Server | null = null
+const received: unknown[][] = []
+const props: Record<string, unknown> = { pause: false, "time-pos": 61.5, duration: 1420, volume: 80 }
+
+async function startFakeMpv() {
+  server = net.createServer((sock) => {
+    sock.setEncoding("utf8")
+    // mpv sends events unprompted; the client must ignore them.
+    sock.write(`${JSON.stringify({ event: "playback-restart" })}\n`)
+    let buf = ""
+    sock.on("data", (chunk: string) => {
+      buf += chunk
+      let i = buf.indexOf("\n")
+      while (i >= 0) {
+        const msg = JSON.parse(buf.slice(0, i)) as { command: unknown[]; request_id: number }
+        buf = buf.slice(i + 1)
+        i = buf.indexOf("\n")
+        received.push(msg.command)
+        const [name, arg] = msg.command as [string, string]
+        const reply =
+          name === "get_property"
+            ? arg in props
+              ? { data: props[arg], error: "success" }
+              : { error: "property unavailable" }
+            : { error: "success" }
+        sock.write(`${JSON.stringify({ ...reply, request_id: msg.request_id })}\n`)
+      }
+    })
+  })
+  await new Promise<void>((resolve) => server!.listen(process.env.NIGHTSCREEN_MPV_SOCKET, resolve))
+}
+
+beforeEach(async () => {
+  dir = await fs.mkdtemp(path.join(os.tmpdir(), "ns-mpv-"))
+  process.env.NIGHTSCREEN_MPV_SOCKET = path.join(dir, "mpv.sock")
+  received.length = 0
+})
+
+afterEach(async () => {
+  await new Promise<void>((resolve) => (server ? server.close(() => resolve()) : resolve()))
+  server = null
+  delete process.env.NIGHTSCREEN_MPV_SOCKET
+  await fs.rm(dir, { recursive: true, force: true })
+})
+
+describe("mpv IPC", () => {
+  it("reads playback state", async () => {
+    await startFakeMpv()
+    expect(await getPlaybackState()).toEqual({
+      paused: false,
+      position: 61.5,
+      duration: 1420,
+      volume: 80,
+    })
+  })
+
+  it("returns null when mpv isn't running", async () => {
+    expect(await getPlaybackState()).toBeNull()
+  })
+
+  it("sends pause, seek and volume commands with clamped values", async () => {
+    await startFakeMpv()
+    await togglePause()
+    await seekBy(5000)
+    await changeVolume(-7.4)
+    expect(received).toEqual([
+      ["cycle", "pause"],
+      ["seek", 600, "relative"],
+      ["add", "volume", -7],
+    ])
+  })
+
+  it("surfaces mpv errors", async () => {
+    await startFakeMpv()
+    await expect(mpvCommand(["get_property", "nope"])).rejects.toThrow("property unavailable")
+  })
+})

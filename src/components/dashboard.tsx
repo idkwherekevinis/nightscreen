@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useTransition } from "react"
 import Image from "next/image"
+import Link from "next/link"
 import {
   LoaderCircle,
   Radio,
@@ -11,6 +12,7 @@ import {
   Trash2,
   Shuffle,
   RotateCcw,
+  Smartphone,
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -49,7 +51,13 @@ async function fetchStatus(): Promise<AppStore> {
   return res.json()
 }
 
-export function Dashboard({ initial }: { initial: AppStore }) {
+export function Dashboard({
+  initial,
+  remoteUrls = [],
+}: {
+  initial: AppStore
+  remoteUrls?: string[]
+}) {
   const [store, setStore] = useState(initial)
   const [query, setQuery] = useState("")
   const [results, setResults] = useState<SearchHit[]>([])
@@ -285,8 +293,8 @@ export function Dashboard({ initial }: { initial: AppStore }) {
                   Nothing queued yet
                 </h2>
                 <p className="max-w-sm text-[var(--ns-muted)]">
-                  Add anime to your shelf, then hit Start. Nightscreen opens
-                  Stremio to a random pick and advances on its own.
+                  Add anime to your shelf, then hit Start. Nightscreen plays a
+                  pick fullscreen in mpv and moves on by itself.
                 </p>
               </div>
             )}
@@ -347,6 +355,19 @@ export function Dashboard({ initial }: { initial: AppStore }) {
                 {actionError || store.runtime.lastError}
               </p>
             )}
+
+            <div className="mt-6 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-[var(--ns-muted)]">
+              <Smartphone className="size-4" />
+              <Link href="/remote" className="text-[var(--ns-ink)] underline-offset-4 hover:underline">
+                Phone remote
+              </Link>
+              {remoteUrls.length > 0 && (
+                <span>
+                  On your phone, open{" "}
+                  <span className="font-mono text-[var(--ns-ink)]">{remoteUrls[0]}</span>
+                </span>
+              )}
+            </div>
           </div>
 
           <div className="ns-panel space-y-5 p-5 md:p-6">

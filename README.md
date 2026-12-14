@@ -48,6 +48,7 @@ The first run installs a systemd user service (`nightscreen.service`) pointed at
 - **Playing** — streams come from the configured Stremio addons, are ranked (1080p, subbed releases first, cams last), prepared on Stremio's streaming server and opened in mpv. The next show hop is warmed up in the background so switching is quick.
 - **Next episode** — when mpv reaches the end of the file it tells Nightscreen to move on. A backup timer based on the episode runtime covers the case where that signal never arrives; it waits while mpv is still open, so pausing doesn't skip the episode.
 - **Controls** — Next, New show, Replay and Stop in the panel. Stop also cancels a stream that is still loading.
+- **Phone remote** — open `http://<laptop-ip>:3847/remote` on your phone (the panel shows the address) for big buttons: pause/play, skip back 10 s or ahead 30 s, volume, next episode, new show, start and stop. It talks to mpv over its IPC socket. You can add it to your home screen.
 - **Stay awake** — `systemd-inhibit` keeps the laptop from sleeping while TV mode is on.
 
 ## Your shelf and settings
@@ -65,6 +66,7 @@ Copy `.env.example` to `.env.local` and adjust:
 | `NIGHTSCREEN_TORRENTIO_URL` | built-in | Replaces the first built-in addon URL |
 | `NIGHTSCREEN_STREAM_SERVER` | `http://127.0.0.1:11470` | Stremio streaming server |
 | `NIGHTSCREEN_PORT` | `3847` | Port the `anime` command and the mpv wrapper talk to |
+| `NIGHTSCREEN_MPV_SOCKET` | `$XDG_RUNTIME_DIR/nightscreen-mpv.sock` | mpv IPC socket used by the remote |
 | `NIGHTSCREEN_PROD` | `0` | `1` makes the systemd service run the production build (`npm run build` first) |
 
 ## Development

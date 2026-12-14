@@ -5,6 +5,7 @@ import fs from "fs"
 import os from "os"
 import path from "path"
 import { logEvent } from "@/lib/log"
+import { mpvSocketPath } from "@/lib/mpv-ipc"
 import {
   fetchSeriesStreams,
   resolveFirstPlayable,
@@ -218,6 +219,8 @@ function launchMpv(playUrl: string, label: string, opts?: { notifyOnExit?: boole
     "--subs-with-matching-audio=yes",
     "--sub-forced-events-only=no",
     `--title=Nightscreen — ${label.slice(0, 80)}`,
+    // Lets the panel and phone remote pause, seek and change volume.
+    `--input-ipc-server=${mpvSocketPath()}`,
   ]
   if (fs.existsSync(DIALOGUE_SUB_SCRIPT)) {
     mpvArgs.push(`--script=${DIALOGUE_SUB_SCRIPT}`)
