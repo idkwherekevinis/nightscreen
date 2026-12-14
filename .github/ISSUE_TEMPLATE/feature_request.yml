@@ -1,0 +1,23 @@
+name: Feature request
+description: Suggest something Nightscreen should do.
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Check [ROADMAP.md](https://github.com/idkwherekevinis/stremio-anime-tv/blob/main/ROADMAP.md) first; it may already be planned, or listed under "Not doing".
+  - type: textarea
+    id: problem
+    attributes:
+      label: What you want to do
+      description: The situation and what gets in the way today.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: How it could work
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: What you do now instead

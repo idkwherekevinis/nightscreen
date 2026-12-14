@@ -41,19 +41,20 @@ If a Nightscreen server is already running on port 3847 (for example the `anime`
 
 On GNOME the tray icon needs the AppIndicator extension (Ubuntu has it already). Without a tray, closing the window quits the app, and opening Nightscreen again brings the window back.
 
-To try the app from a checkout without packaging: `npm run desktop:prepare && npm run desktop`. The **Desktop build** workflow in GitHub Actions (run it by hand, or push a branch named `desktop-build/<anything>`) builds all three and keeps them as build files for two weeks; it publishes nothing and signs nothing with a developer account.
+To try the app from a checkout without packaging: `npm run desktop:prepare && npm run desktop`. The **Desktop build** workflow in GitHub Actions (run it by hand, or push a branch named `desktop-build/<anything>`) builds all three, starts the Linux build once to check that it runs, and keeps them as build files with a `SHA256SUMS` list for two weeks; it publishes nothing and signs nothing with a developer account.
 
 ### How playback differs by system
 
-- **Linux** starts mpv through `scripts/mpv-play.sh` (with `systemd-run` when there is a user session), keeps the laptop awake with `systemd-inhibit`, and talks to mpv over a socket in `$XDG_RUNTIME_DIR`.
+- **Linux** starts mpv through `scripts/mpv-play.sh`, as the user unit `nightscreen-mpv` when there is a user session (`systemctl --user status nightscreen-mpv`), keeps the computer awake with `systemd-inhibit`, and talks to mpv over a socket in `$XDG_RUNTIME_DIR`. The wrapper needs curl 7.55 or newer.
 - **macOS** and **Windows** start mpv straight from the server and watch it close; macOS keeps awake with `caffeinate`, Windows with the system's own keep-awake setting. On Windows the remote talks to mpv over the pipe `\\.\pipe\nightscreen-mpv`.
-- Everywhere, closing mpv yourself (q or the window's close button) stops TV mode and remembers where you were, and an episode that ends moves on to the next.
+- Everywhere, closing mpv yourself (q or the window's close button) stops TV mode and remembers where you were, and an episode that ends moves on to the next. If mpv can't open a stream, Nightscreen moves on to another episode within seconds.
+- Nightscreen only checks and stops its own mpv, never another mpv window you have open.
 - The `anime` command and the systemd service are Linux only. On macOS and Windows, use the desktop app (or `npm run dev` / `npm start`).
 
 ## Quick start (from source)
 
 ```bash
-git clone <your-repo-url> ~/code/stremio-anime-tv
+git clone https://github.com/idkwherekevinis/stremio-anime-tv.git ~/code/stremio-anime-tv
 cd ~/code/stremio-anime-tv
 npm install
 npm run dev
@@ -92,12 +93,12 @@ The first run installs a systemd user service (`nightscreen.service`) pointed at
 - **Resume** — Stop (or the sleep timer, or closing the player) remembers where the episode was, and the next Start picks it up a few seconds earlier. Points in the first minute or last two minutes are skipped, and anything older than three days starts fresh.
 - **Sleep timer** — stop after this episode, or after 30 minutes, 1 hour or 2 hours. It's on the panel and the phone remote, and survives a restart of the app.
 - **Phone remote** — open `http://<laptop-ip>:3847/remote` on your phone (the panel shows the address) for big buttons: pause/play, skip back 10 s or ahead 30 s, volume, next episode, new show, start and stop. It talks to mpv over its IPC socket. You can add it to your home screen.
-- **PIN lock** — the panel listens on your home network, so anyone on the same Wi-Fi can open it. Set `NIGHTSCREEN_PIN` (in `.env.local`) and every page and API asks for that PIN once per device. The `anime` command and the mpv wrapper get through with a private token the server keeps in `data/.internal-token`. Five wrong tries in a minute pause further tries.
-- **Stay awake** — `systemd-inhibit` keeps the laptop from sleeping while TV mode is on.
+- **PIN lock** — the panel listens on your home network, so anyone on the same Wi-Fi can open it. Set `NIGHTSCREEN_PIN` (in `.env.local`) and every page and API asks for that PIN once per device. The `anime` command and the mpv wrapper get through with a private token the server keeps in `data/.internal-token`. After five wrong tries, each further try waits longer (1 minute, doubling up to an hour), counted for all devices together. The desktop app and the `anime` command are never locked out.
+- **Stay awake** — the laptop doesn't sleep while TV mode is on (see *How playback differs by system*).
 
 ## Your shelf and settings
 
-State lives in `data/store.json` (not committed). On a fresh checkout it's created from `data/default-shelf.json`, which holds the shelf and playback settings this repo ships with. To make your own default, edit that file and delete `data/store.json`.
+State lives in `data/store.json` (not committed). On a fresh checkout it's created from `data/default-shelf.json`, which holds the shelf and playback settings this repo ships with. To make your own default, edit that file and delete `data/store.json`. If `store.json` ever gets damaged, Nightscreen keeps it as `store.json.corrupt-<time>` and starts again from the default.
 
 ## Configuration
 
@@ -114,8 +115,10 @@ Copy `.env.example` to `.env.local` and adjust:
 | `NIGHTSCREEN_MPV` | found on PATH | Full path to the mpv program, when it isn't found by itself |
 | `NIGHTSCREEN_STREMIO` | found on PATH | Full path to the Stremio program, when it isn't found by itself |
 | `NIGHTSCREEN_PIN` | — | When set, phones and browsers have to enter this PIN before they can use the panel or the remote |
+| `NIGHTSCREEN_ALLOWED_HOSTS` | — | Comma-separated extra host names the server answers to, such as a Tailscale name or a reverse proxy (`*.example.net` wildcards work). `localhost`, the computer's LAN addresses and its name (also with `.local`, `.lan`, `.home` or `.home.arpa`) always work |
+| `NIGHTSCREEN_ALLOW_LOCAL_ADDONS` | `0` | `1` lets you add addons on `http://` and on private-network addresses (an addon you run yourself). Addons set in `NIGHTSCREEN_STREAM_ADDONS` or `NIGHTSCREEN_TORRENTIO_URL` may always be local |
 | `NIGHTSCREEN_DATA_DIR` | `./data` | Where the shelf, settings and log are kept (the desktop app uses your user folder, see above) |
-| `NIGHTSCREEN_PROD` | `0` | `1` makes the systemd service run the production build (`npm run build` first) |
+| `NIGHTSCREEN_DEV` | `0` | `1` makes the systemd service run `next dev` (hot reload) instead of the production build |
 
 ## Development
 
@@ -126,9 +129,44 @@ Copy `.env.example` to `.env.local` and adjust:
 | `npm start` | Production server on `0.0.0.0:3847` |
 | `npm test` | Unit tests (vitest) |
 | `npm run lint` | ESLint |
+| `npm run typecheck` | Generates Next's route types, then runs `tsc` |
 
 Run with `NIGHTSCREEN_MOCK=1 npm run dev` (or turn on **Mock launches** in the panel) to work on the UI without mpv or Stremio.
 
 The app is a long-running local Node process (`next dev` / `next start`), not a serverless deployment: it keeps timers, spawns mpv and writes to `data/`.
 
-Activity is logged to `data/nightscreen.log`.
+Activity is logged to `data/nightscreen.log`. The desktop app writes `nightscreen.log` and `server.log` in its data folder (see *Desktop app*).
+
+## Troubleshooting
+
+The panel's Setup card (and `GET /api/health`) checks most of this for you and says what to fix.
+
+| Problem | What to do |
+| --- | --- |
+| mpv not found | Linux: install it with your package manager (`sudo apt install mpv`). macOS: `brew install mpv`. Windows: `scoop install mpv` or a build from [mpv.io](https://mpv.io/installation/). If it's installed somewhere unusual, set `NIGHTSCREEN_MPV` to the program's full path. The macOS app also looks in `/opt/homebrew/bin` and `/usr/local/bin`. |
+| Stremio streaming server doesn't answer | Nightscreen needs Stremio's server on `http://127.0.0.1:11470`. Open the Stremio desktop app once and leave it running, then check that the address opens in a browser. If your server runs elsewhere, set `NIGHTSCREEN_STREAM_SERVER`. |
+| No tray icon on GNOME | Install and turn on the AppIndicator extension (Ubuntu has it already). Without a tray, closing the window quits Nightscreen. |
+| The AppImage won't open on Ubuntu 24.04 | It needs FUSE 2: `sudo apt install libfuse2t64`. Or install the `.deb` instead. |
+| Windows or macOS won't open the app the first time | The builds aren't signed. See the SmartScreen and Gatekeeper steps under [Desktop app](#desktop-app). |
+| The phone can't reach the remote | Put the phone on the same Wi-Fi as the computer (not a guest network). On Windows, allow Nightscreen on private networks when the firewall asks; on macOS, allow incoming connections. Use the address the panel shows. To reach it by a Tailscale name or through a reverse proxy, add that name to `NIGHTSCREEN_ALLOWED_HOSTS`. |
+| Something else | Look in the log (above) and [open an issue](https://github.com/idkwherekevinis/stremio-anime-tv/issues/new/choose). |
+
+## FAQ
+
+**Where do the streams come from?** From the Stremio addons you add under Stream sources. Nightscreen hosts nothing, and only asks those addons and Stremio's streaming server on your computer. Only use addons and sources you're allowed to stream.
+
+**Is it safe on public Wi-Fi?** It's made for a home network. Anyone on the same network can open the panel unless you set `NIGHTSCREEN_PIN`. On public or shared Wi-Fi, set a PIN, or better, don't run it there. Don't put it on the internet; use a VPN such as Tailscale to reach it from elsewhere.
+
+**Does it work without Stremio?** Not yet. It needs Stremio's streaming server to turn addon results into something mpv can play.
+
+## Security
+
+The server listens on your local network (port 3847) so the phone remote can reach it. Anyone on the same Wi-Fi can use the panel and the remote, start and stop playback and change your shelf, unless `NIGHTSCREEN_PIN` is set. To report a security problem, see [SECURITY.md](SECURITY.md).
+
+## Contributing
+
+Bug reports and pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) for setup, tests and style.
+
+## Roadmap
+
+What's planned, and what isn't, is in [ROADMAP.md](ROADMAP.md).

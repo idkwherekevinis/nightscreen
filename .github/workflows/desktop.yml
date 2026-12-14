@@ -2,8 +2,9 @@ name: Desktop build
 
 # Builds the desktop app for Linux (AppImage, .deb), Windows (installer) and
 # macOS (disk image, zip) on demand, and keeps them as workflow artifacts for
-# two weeks. Nothing is published or released, and nothing is signed with a
-# developer account: the Mac build is only ad-hoc signed so it opens at all.
+# two weeks, each with a SHA256SUMS file. Nothing is published or released,
+# and nothing is signed with a developer account: the Mac build is only
+# ad-hoc signed so it opens at all.
 # Run it by hand from the Actions tab once this file is on the default branch,
 # or push any branch named desktop-build/<something> to build that commit.
 on:
@@ -14,44 +15,116 @@ on:
 permissions:
   contents: read
 
+# A new push to the same branch cancels the build that is still going.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'push' }}
+
 jobs:
   build:
+    name: Build (${{ matrix.name }})
     strategy:
       fail-fast: false
       matrix:
         include:
           - os: ubuntu-latest
             name: linux
+            patterns: "*.AppImage *.deb"
             files: |
               dist-desktop/release/*.AppImage
               dist-desktop/release/*.deb
           - os: windows-latest
             name: windows
+            patterns: "Nightscreen-Setup-*.exe"
             files: |
-              dist-desktop/release/*.exe
+              dist-desktop/release/Nightscreen-Setup-*.exe
           - os: macos-latest
             name: mac
+            patterns: "*.dmg *.zip"
             files: |
               dist-desktop/release/*.dmg
               dist-desktop/release/*.zip
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - name: Check out
+        uses: actions/checkout@v4
+      - name: Set up Node 22
+        uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
-      - run: npm ci
-      - run: npm test
-      - run: npm run desktop:dist -- --publish never
+      - name: Install dependencies
+        run: npm ci
+      - name: Run tests
+        run: npm test
+      - name: Build the desktop app
+        run: npm run desktop:dist -- --publish never
         env:
           NEXT_TELEMETRY_DISABLED: "1"
           # Never pick up a signing certificate, even if one is configured later.
           CSC_IDENTITY_AUTO_DISCOVERY: "false"
-      - uses: actions/upload-artifact@v4
+
+      # Start the unpacked Linux app on a virtual display with mock launches
+      # and a throwaway data folder, and check that its server answers.
+      - name: Smoke test (Linux)
+        if: matrix.name == 'linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          command -v xvfb-run >/dev/null || { sudo apt-get update && sudo apt-get install -y xvfb; }
+          export XDG_CONFIG_HOME="$RUNNER_TEMP/nightscreen-config"
+          export NIGHTSCREEN_DATA_DIR="$RUNNER_TEMP/nightscreen-data"
+          export NIGHTSCREEN_MOCK=1
+          mkdir -p "$XDG_CONFIG_HOME" "$NIGHTSCREEN_DATA_DIR"
+          xvfb-run -a dist-desktop/release/linux-unpacked/nightscreen --no-sandbox --hidden \
+            >"$RUNNER_TEMP/electron.log" 2>&1 &
+          ok=0
+          for _ in $(seq 1 60); do
+            # No PIN in CI, so no token should be needed; send it if there is one.
+            token_file="$(find "$XDG_CONFIG_HOME" "$NIGHTSCREEN_DATA_DIR" -name .internal-token 2>/dev/null | head -n 1 || true)"
+            token="$( [ -n "$token_file" ] && cat "$token_file" || true)"
+            if curl -fsS ${token:+-H "X-Nightscreen-Token: $token"} \
+              http://127.0.0.1:3847/api/status >"$RUNNER_TEMP/status.json" 2>/dev/null \
+              && grep -q '"runtime"' "$RUNNER_TEMP/status.json"; then
+              ok=1
+              break
+            fi
+            sleep 1
+          done
+          pkill -f 'linux-unpacked/nightscreen' || true
+          if [ "$ok" != 1 ]; then
+            echo "::error::The desktop app's server didn't answer on port 3847 within 60 seconds"
+            echo "--- electron output"; cat "$RUNNER_TEMP/electron.log" || true
+            find "$XDG_CONFIG_HOME" "$NIGHTSCREEN_DATA_DIR" -name server.log -exec sh -c 'echo "--- $1"; cat "$1"' _ {} \; || true
+            exit 1
+          fi
+          echo "The server answered:"
+          head -c 400 "$RUNNER_TEMP/status.json"; echo
+
+      - name: Write SHA256SUMS
+        shell: bash
+        working-directory: dist-desktop/release
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          files=(${{ matrix.patterns }})
+          if [ ${#files[@]} -eq 0 ]; then
+            echo "::error::No build files to checksum"
+            exit 1
+          fi
+          if command -v sha256sum >/dev/null; then
+            sha256sum "${files[@]}" >SHA256SUMS
+          else
+            shasum -a 256 "${files[@]}" >SHA256SUMS
+          fi
+          cat SHA256SUMS
+      - name: Upload the build
+        uses: actions/upload-artifact@v4
         with:
           name: nightscreen-${{ matrix.name }}
-          path: ${{ matrix.files }}
+          path: |
+            ${{ matrix.files }}
+            dist-desktop/release/SHA256SUMS
           if-no-files-found: error
           retention-days: 14
