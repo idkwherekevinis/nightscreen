@@ -222,7 +222,7 @@ export async function prepareTopStream(
 function launchMpv(
   playUrl: string,
   label: string,
-  opts?: { notifyOnExit?: boolean; prefs?: PlaybackPrefs },
+  opts?: { notifyOnExit?: boolean; prefs?: PlaybackPrefs; startAtSec?: number },
 ): void {
   const mpvArgs = [
     "--fullscreen",
@@ -230,6 +230,9 @@ function launchMpv(
     "--keep-open=no",
     "--idle=no",
     ...mpvLanguageArgs(opts?.prefs ?? DEFAULT_PREFS),
+    ...(opts?.startAtSec && opts.startAtSec > 0
+      ? [`--start=${Math.floor(opts.startAtSec)}`]
+      : []),
     `--title=Nightscreen — ${label.slice(0, 80)}`,
     // Lets the panel and phone remote pause, seek and change volume.
     `--input-ipc-server=${mpvSocketPath()}`,
@@ -259,7 +262,7 @@ export function isSafePlayUrl(url: string): boolean {
 
 export async function launchPreparedStream(
   prepared: PreparedStream,
-  opts?: { notifyOnExit?: boolean; shouldLaunch?: LaunchGuard },
+  opts?: { notifyOnExit?: boolean; shouldLaunch?: LaunchGuard; startAtSec?: number },
 ): Promise<PlayResult> {
   if (!isSafePlayUrl(prepared.playUrl)) {
     logEvent("play", "unsafe url rejected", { label: prepared.label })
@@ -292,6 +295,7 @@ export async function launchPreparedStream(
   launchMpv(prepared.playUrl, prepared.label, {
     notifyOnExit: opts?.notifyOnExit ?? true,
     prefs: await currentPrefs(),
+    startAtSec: opts?.startAtSec,
   })
   return {
     ok: true,
@@ -312,6 +316,8 @@ export async function playTopStream(
     notifyOnExit?: boolean
     kind?: MediaKind
     shouldLaunch?: LaunchGuard
+    /** Start this many seconds in (resume). */
+    startAtSec?: number
   },
 ): Promise<PlayResult> {
   const mock = opts?.mock ?? process.env.NIGHTSCREEN_MOCK === "1"
@@ -350,5 +356,6 @@ export async function playTopStream(
   return launchPreparedStream(prepared, {
     notifyOnExit: opts?.notifyOnExit,
     shouldLaunch: opts?.shouldLaunch,
+    startAtSec: opts?.startAtSec,
   })
 }

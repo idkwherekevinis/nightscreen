@@ -2,6 +2,7 @@ import { execFile as execFileCb } from "child_process"
 import { promisify } from "util"
 import { episodesFromMeta, getSeriesMeta } from "@/lib/cinemeta"
 import { logEvent } from "@/lib/log"
+import { getPlaybackState } from "@/lib/mpv-ipc"
 import {
   isPlayerRunning,
   playTopStream,
@@ -17,6 +18,7 @@ import type {
   Episode,
   LaunchLogEntry,
   NowPlaying,
+  ResumePoint,
   TvRuntime,
 } from "@/lib/types"
 
@@ -359,6 +361,7 @@ function playInBackground(
   mock: boolean,
   prepared: PreparedStream | null,
   gen: number,
+  startAtSec = 0,
 ) {
   void (async () => {
     const episodeLabel = `S${episode.season}E${episode.episode} · ${episode.name}`
@@ -387,6 +390,7 @@ function playInBackground(
         notifyOnExit: true,
         kind: show.kind ?? "series",
         shouldLaunch: () => isCurrentGeneration(gen),
+        startAtSec,
       })
       if (launch.cancelled) {
         logEvent("play", "launch cancelled", { show: show.name, episodeLabel })
@@ -412,7 +416,7 @@ function playInBackground(
         const np = store.runtime.nowPlaying
         if (launch.ok && !launch.mock && np?.episodeId === episode.id) {
           np.advanceAt = advanceAtFrom(
-            Date.now(),
+            Date.now() - startAtSec * 1000,
             episode.runtimeMinutes ?? show.runtimeMinutes ?? 22,
             store.policy.advanceBufferMinutes,
           )
@@ -467,6 +471,7 @@ async function playEpisode(
   bingeRemaining: number,
   prepared: PreparedStream | null,
   gen: number,
+  startAtSec = 0,
 ): Promise<Played> {
   const deepLink =
     show.kind === "movie"
@@ -475,7 +480,7 @@ async function playEpisode(
   const runtimeMinutes =
     episode.runtimeMinutes ?? show.runtimeMinutes ?? 22
   const advanceAt = advanceAtFrom(
-    Date.now(),
+    Date.now() - startAtSec * 1000,
     runtimeMinutes,
     store.policy.advanceBufferMinutes,
   )
@@ -492,6 +497,7 @@ async function playEpisode(
     startedAt: new Date().toISOString(),
     advanceAt,
     poster: show.poster,
+    ...(startAtSec > 0 ? { resumedFromSec: Math.floor(startAtSec) } : {}),
   }
 
   store.runtime.nowPlaying = nowPlaying
@@ -523,7 +529,7 @@ async function playEpisode(
   return {
     store,
     gen,
-    start: () => playInBackground(show, episode, deepLink, mock, prepared, gen),
+    start: () => playInBackground(show, episode, deepLink, mock, prepared, gen, startAtSec),
   }
 }
 
@@ -543,6 +549,8 @@ async function persistPlayback(played: Played): Promise<AppStore> {
     s.runtime.nowPlaying = snap.runtime.nowPlaying
     s.runtime.bingeRemaining = snap.runtime.bingeRemaining
     s.runtime.lastError = snap.runtime.lastError
+    // Something new is playing, so an older resume point no longer applies.
+    delete s.runtime.resume
     s.progress = { ...s.progress, ...snap.progress }
     const seen = new Set<string>()
     s.runtime.recentLaunches = [...snap.runtime.recentLaunches, ...s.runtime.recentLaunches]
@@ -559,11 +567,33 @@ async function persistPlayback(played: Played): Promise<AppStore> {
 
 async function chooseAndPlay(
   store: AppStore,
-  opts?: { forceNewShow?: boolean },
+  opts?: { forceNewShow?: boolean; resume?: ResumePoint },
 ): Promise<Played> {
   const state = orchState()
   // Captured before any network wait, so a Stop during episode loading wins.
   const gen = ++state.generation
+
+  const resume = opts?.resume
+  const resumeShow = resume && store.shows.find((s) => s.id === resume.showId && s.enabled)
+  if (resume && resumeShow) {
+    const episodes = await loadEpisodes(resumeShow, store.policy.skipSpecials).catch(() => [])
+    const episode =
+      episodes.find((e) => e.id === resume.episodeId) ?? {
+        id: resume.episodeId,
+        season: resume.season,
+        episode: resume.episode,
+        name: resume.episodeName,
+      }
+    return playEpisode(
+      store,
+      resumeShow,
+      episode,
+      Math.max(0, store.policy.bingeCount - 1),
+      null,
+      gen,
+      resume.positionSec,
+    )
+  }
 
   // Prefer a warm show-hop prefetch when we're actually hopping shows.
   if (opts?.forceNewShow || store.runtime.bingeRemaining <= 0) {
@@ -601,6 +631,53 @@ async function chooseAndPlay(
     slot?.prepared ?? null,
     gen,
   )
+}
+
+/** Resume points older than this are dropped; by then you'd rather start fresh. */
+const RESUME_MAX_AGE_MS = 3 * 24 * 60 * 60_000
+/** Skip resuming the first and last bits of an episode. */
+const RESUME_MIN_SEC = 60
+const RESUME_TAIL_SEC = 120
+/** Start a little earlier than where it stopped, to catch the thread again. */
+const RESUME_REWIND_SEC = 5
+
+function usableResume(resume: ResumePoint | undefined, now = Date.now()): ResumePoint | undefined {
+  if (!resume) return undefined
+  if (now - Date.parse(resume.savedAt) > RESUME_MAX_AGE_MS) return undefined
+  return resume
+}
+
+/** Ask mpv where it is in the episode that's playing, before it's stopped. */
+async function captureResumePoint(): Promise<ResumePoint | undefined> {
+  const store = await readStore()
+  const np = store.runtime.nowPlaying
+  if (!store.runtime.running || !np || store.policy.mockLaunch) return undefined
+  const playback = await getPlaybackState().catch(() => null)
+  const position = playback?.position
+  const duration = playback?.duration
+  if (position == null || position < RESUME_MIN_SEC) return undefined
+  if (duration != null && duration - position < RESUME_TAIL_SEC) return undefined
+  return {
+    showId: np.showId,
+    episodeId: np.episodeId,
+    season: np.season,
+    episode: np.episode,
+    episodeName: np.episodeName,
+    positionSec: Math.max(0, Math.floor(position) - RESUME_REWIND_SEC),
+    savedAt: new Date().toISOString(),
+  }
+}
+
+function formatClock(totalSec: number): string {
+  const h = Math.floor(totalSec / 3600)
+  const m = Math.floor((totalSec % 3600) / 60)
+  const sec = totalSec % 60
+  const mm = h > 0 ? String(m).padStart(2, "0") : String(m)
+  return `${h > 0 ? `${h}:` : ""}${mm}:${String(sec).padStart(2, "0")}`
+}
+
+function describeResume(resume: ResumePoint): string {
+  return `Start picks up S${resume.season}E${resume.episode} at ${formatClock(resume.positionSec)}`
 }
 
 export async function getStatus(): Promise<AppStore> {
@@ -675,7 +752,9 @@ export async function startTv(): Promise<AppStore> {
   orchState().failStreak = 0
   orchState().generation += 1
 
+  let resume: ResumePoint | undefined
   let store = await updateStore((s) => {
+    resume = usableResume(s.runtime.resume)
     s.runtime.running = true
     s.runtime.startedAt = new Date().toISOString()
     s.runtime.lastError = undefined
@@ -702,7 +781,7 @@ export async function startTv(): Promise<AppStore> {
   )
 
   try {
-    const played = await chooseAndPlay(store)
+    const played = await chooseAndPlay(store, { resume })
     // Stop (or another action) may have landed while episodes were loading.
     if (!isCurrentGeneration(played.gen)) return readStore()
     store = await persistPlayback(played)
@@ -724,13 +803,18 @@ export async function stopTv(opts?: { notice?: string }): Promise<AppStore> {
   clearTimers()
   clearSleepTimer()
   orchState().prefetch = null
+  // Bump first, so a stream that resolves while mpv is asked for its position can't launch.
   orchState().generation += 1
   void setStayAwake(false)
+  const resume = await captureResumePoint()
   await stopPlayer()
   return updateStore((store) => {
+    const wasRunning = store.runtime.running
     store.runtime.running = false
     delete store.runtime.sleep
-    store.runtime.notice = opts?.notice
+    if (wasRunning && resume) store.runtime.resume = resume
+    const resumeNote = wasRunning && resume ? describeResume(resume) : undefined
+    store.runtime.notice = [opts?.notice, resumeNote].filter(Boolean).join(". ") || undefined
     // A stream that was still resolving is now dropped, so don't leave the
     // panel saying it is starting.
     if (store.runtime.lastError?.startsWith("Starting stream")) {

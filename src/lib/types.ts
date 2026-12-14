@@ -59,6 +59,8 @@ export type NowPlaying = {
   startedAt: string
   advanceAt: string
   poster?: string
+  /** Seconds into the episode where playback started, when resuming. */
+  resumedFromSec?: number
 }
 
 export type LaunchLogEntry = {
@@ -81,7 +83,20 @@ export type TvRuntime = {
   notice?: string
   /** Sleep timer: stop at a time, or when the current episode ends. */
   sleep?: SleepTimer
+  /** Where playback was stopped, so the next Start can pick up there. */
+  resume?: ResumePoint
   recentLaunches: LaunchLogEntry[]
+}
+
+export type ResumePoint = {
+  showId: string
+  episodeId: string
+  season: number
+  episode: number
+  episodeName: string
+  /** Seconds into the episode. */
+  positionSec: number
+  savedAt: string
 }
 
 export type SleepTimer = {

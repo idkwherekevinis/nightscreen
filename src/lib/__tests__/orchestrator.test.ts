@@ -17,6 +17,9 @@ vi.mock("@/lib/store", () => ({
 }))
 
 vi.mock("@/lib/log", () => ({ logEvent: () => undefined }))
+// What mpv reports when asked for its position (null: no mpv).
+let playbackState: { paused: boolean; position: number | null; duration: number | null; volume: number | null } | null = null
+vi.mock("@/lib/mpv-ipc", () => ({ getPlaybackState: async () => playbackState }))
 // Never touch real processes (pkill mpv) from tests.
 vi.mock("child_process", () => ({
   execFile: (_cmd: string, _args: string[], cb: (err: Error | null, out: string) => void) =>
@@ -44,6 +47,7 @@ type Pending = {
 }
 const pending: Pending[] = []
 const launched: string[] = []
+const startOffsets: number[] = []
 let playerRunning = false
 
 vi.mock("@/lib/player", () => ({
@@ -54,9 +58,14 @@ vi.mock("@/lib/player", () => ({
     imdbId: string,
     season: number,
     episode: number,
-    opts?: { mock?: boolean; shouldLaunch?: () => boolean | Promise<boolean> },
+    opts?: {
+      mock?: boolean
+      shouldLaunch?: () => boolean | Promise<boolean>
+      startAtSec?: number
+    },
   ) => {
     const key = `${imdbId}:${season}:${episode}`
+    startOffsets.push(opts?.startAtSec ?? 0)
     const ok = await new Promise<boolean>((resolve) => {
       pending.push({ key, release: (value = true) => resolve(value) })
     })
@@ -91,6 +100,8 @@ beforeEach(() => {
   orch.clearEpisodeCache()
   pending.length = 0
   launched.length = 0
+  startOffsets.length = 0
+  playbackState = null
   memStore = structuredClone({
     ...DEFAULT_STORE,
     policy: { ...DEFAULT_POLICY, stayAwake: false, mode: "continue-then-hop" },
@@ -359,5 +370,77 @@ describe("Sleep timer", () => {
     await orch.startTv()
     expect(memStore.runtime.notice).toBeUndefined()
     expect(memStore.runtime.sleep).toBeUndefined()
+  })
+})
+
+describe("Resume", () => {
+  async function startPlaying() {
+    const before = pending.length
+    await orch.startTv()
+    await waitForPending(before + 1)
+    pending.at(-1)!.release(true)
+    await flush()
+  }
+
+  it("picks up the same episode where Stop left it", async () => {
+    await startPlaying()
+    const first = memStore.runtime.nowPlaying!
+    playbackState = { paused: false, position: 600, duration: 1440, volume: 100 }
+    await orch.stopTv()
+
+    expect(memStore.runtime.resume).toMatchObject({ episodeId: first.episodeId, positionSec: 595 })
+    expect(memStore.runtime.notice).toMatch(/S1E\d at 9:55/)
+
+    playbackState = null
+    await startPlaying()
+    expect(memStore.runtime.nowPlaying?.episodeId).toBe(first.episodeId)
+    expect(memStore.runtime.nowPlaying?.resumedFromSec).toBe(595)
+    expect(startOffsets.at(-1)).toBe(595)
+    expect(memStore.runtime.resume).toBeUndefined()
+    // Only the rest of the episode is waited for: 24 min minus 595 s.
+    const left = Date.parse(memStore.runtime.nowPlaying!.advanceAt) - Date.now()
+    expect(Math.round(left / 1000)).toBe(24 * 60 - 595)
+  })
+
+  it("doesn't save a point in the first minute or the last two", async () => {
+    await startPlaying()
+    playbackState = { paused: false, position: 30, duration: 1440, volume: 100 }
+    await orch.stopTv()
+    expect(memStore.runtime.resume).toBeUndefined()
+
+    await startPlaying()
+    playbackState = { paused: false, position: 1400, duration: 1440, volume: 100 }
+    await orch.stopTv()
+    expect(memStore.runtime.resume).toBeUndefined()
+  })
+
+  it("drops a resume point that is days old", async () => {
+    memStore.runtime.resume = {
+      showId: "a",
+      episodeId: "tt1:1:3",
+      season: 1,
+      episode: 3,
+      episodeName: "Ep 3",
+      positionSec: 500,
+      savedAt: new Date(Date.now() - 4 * 24 * 60 * 60_000).toISOString(),
+    }
+    await startPlaying()
+    expect(memStore.runtime.nowPlaying?.resumedFromSec).toBeUndefined()
+    expect(startOffsets.at(-1)).toBe(0)
+  })
+
+  it("ignores a resume point for a show that was turned off", async () => {
+    memStore.shows.push({ ...memStore.shows[0]!, id: "b", imdbId: "tt2", name: "Show B", enabled: false })
+    memStore.runtime.resume = {
+      showId: "b",
+      episodeId: "tt2:1:2",
+      season: 1,
+      episode: 2,
+      episodeName: "Ep 2",
+      positionSec: 500,
+      savedAt: new Date().toISOString(),
+    }
+    await startPlaying()
+    expect(memStore.runtime.nowPlaying?.showId).toBe("a")
   })
 })
