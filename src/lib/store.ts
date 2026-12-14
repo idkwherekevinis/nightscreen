@@ -42,6 +42,7 @@ function withDefaults(raw: Partial<AppStore> | null | undefined): AppStore {
   }
   return {
     shows: raw?.shows ?? [],
+    ...(Array.isArray(raw?.sources) ? { sources: raw.sources } : {}),
     policy,
     runtime: {
       ...DEFAULT_STORE.runtime,
@@ -78,6 +79,7 @@ async function readStoreUnlocked(): Promise<AppStore> {
       const store = withDefaults({
         ...DEFAULT_STORE,
         shows: seeded.shows ?? [],
+        sources: seeded.sources,
         policy: seeded.policy,
       })
       await writeFileAtomic(store)

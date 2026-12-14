@@ -13,29 +13,12 @@ export type AddonStream = {
 }
 
 import { logEvent } from "@/lib/log"
+import { activeSourceUrls } from "@/lib/sources"
 import type { MediaKind } from "@/lib/types"
 
 const SERVER =
   process.env.NIGHTSCREEN_STREAM_SERVER?.replace(/\/$/, "") ||
   "http://127.0.0.1:11470"
-
-/** Public Stremio stream addon bases (Torrentio + anime-leaning provider sets). */
-function streamAddonBases(): string[] {
-  const fromEnv = (process.env.NIGHTSCREEN_STREAM_ADDONS || "")
-    .split(",")
-    .map((s) => s.trim().replace(/\/$/, ""))
-    .filter(Boolean)
-
-  const defaults = [
-    process.env.NIGHTSCREEN_TORRENTIO_URL?.replace(/\/$/, "") ||
-      "https://torrentio.strem.fun",
-    // Anime trackers first — better for Tokyo Ghoul / dual-audio packs
-    "https://torrentio.strem.fun/providers=nyaasi,tokyotosho,anidex,nyaapantsu,magnetdl,1337x,thepiratebay,torrentgalaxy,eztv",
-    "https://torrentio.strem.fun/providers=yts,eztv,rarbg,1337x,thepiratebay,kickasstorrents,torrentgalaxy,magnetdl,horriblesubs,nyaasi,tokyotosho,anidex",
-  ]
-
-  return [...new Set([...fromEnv, ...defaults])]
-}
 
 function isPlayableStream(stream: AddonStream): boolean {
   if (!stream.infoHash && !stream.url) return false
@@ -118,8 +101,13 @@ export async function fetchSeriesStreams(
   season: number,
   episode: number,
   kind: MediaKind = "series",
+  bases?: string[],
 ): Promise<AddonStream[]> {
-  const bases = streamAddonBases()
+  bases ??= await activeSourceUrls()
+  if (bases.length === 0) {
+    logEvent("stream", "no sources enabled", { imdbId })
+    return []
+  }
   const batches = await Promise.all(
     bases.map((base) => fetchFromAddon(base, kind, imdbId, season, episode)),
   )

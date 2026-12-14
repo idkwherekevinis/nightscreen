@@ -74,8 +74,22 @@ export type TvRuntime = {
   recentLaunches: LaunchLogEntry[]
 }
 
+/** A Stremio addon that answers /stream requests. */
+export type StreamSource = {
+  /** Addon base URL, without /manifest.json. */
+  url: string
+  /** Name from the addon's manifest, when known. */
+  name?: string
+  enabled: boolean
+}
+
 export type AppStore = {
   shows: AllowlistedShow[]
+  /**
+   * Stream addons chosen in the panel. Missing means "use the built-in list",
+   * so existing installs keep working exactly as before.
+   */
+  sources?: StreamSource[]
   policy: PlaybackPolicy
   runtime: TvRuntime
   /** Last episode id played per show, for continue mode. */
