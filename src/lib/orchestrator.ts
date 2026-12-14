@@ -23,7 +23,7 @@ import {
   streamServerUp,
   type PreparedStream,
 } from "@/lib/player"
-import { engineOf, markDead, playingEngine, releaseEngines } from "@/lib/stream-engines"
+import { engineOf, markDead, playingEngine, releaseEngines, resetServerBusy } from "@/lib/stream-engines"
 import { STREAM_SERVER } from "@/lib/streams"
 import {
   effectiveBinge,
@@ -91,12 +91,14 @@ type GlobalOrchestrator = {
   lastSeen?: { launchId: string; position: number; duration: number | null } | null
   /** Pick-ups after the streaming server died, per episode, so a server that keeps dying can't loop. */
   rescues?: { episodeId: string; count: number } | null
-  /** When the watch began on a launch. */
-  watchFor?: { launchId: string; at: number } | null
+  /** When the watch began on a launch, and the first position it saw there. */
+  watchFor?: { launchId: string; at: number; firstPosition?: number } | null
   /** Streams that stalled for an episode, so a stuck episode is left after a couple of tries. */
   stalls?: { episodeId: string; count: number } | null
   /** mpv started waiting for data (paused-for-cache) at this position, for this launch. */
   cacheWait?: { launchId: string; since: number; position: number } | null
+  /** Waits so far for a streaming server that keeps timing out (reset once something plays). */
+  busyWaits?: number
 }
 
 const globalForOrch = globalThis as typeof globalThis & {
@@ -490,6 +492,14 @@ function scheduleWatch(store: AppStore, gen: number) {
     const watch = state.watchFor
     if (playback?.position != null && playback.position > 0) {
       state.lastSeen = { launchId, position: playback.position, duration: playback.duration ?? null }
+      if (watch?.launchId === launchId) {
+        watch.firstPosition ??= playback.position
+        // A minute of real playback: the run of failed episodes is over, so
+        // a later bad patch starts counting from zero again.
+        if (playback.position - watch.firstPosition >= PLAYED_RESETS_SKIPS_SEC && state.failStreak > 0) {
+          state.failStreak = 0
+        }
+      }
     }
     // mpv is open but has never shown a position for this launch: no picture
     // has come, so the stream is stuck (a torrent with no peers, say).
@@ -521,6 +531,9 @@ function scheduleWatch(store: AppStore, gen: number) {
   }
   state.watchTimer = setTimeout(() => void look().catch(logFailure("watch failed")), WATCH_EVERY_MS)
 }
+
+/** This much of an episode played resets the count of skips in a row. */
+const PLAYED_RESETS_SKIPS_SEC = 60
 
 /** No picture this long after mpv opened the stream: it's stuck (a torrent with no peers, say). */
 const STALL_AFTER_MS = 90_000
@@ -891,6 +904,43 @@ function scheduleSkipAfterFailure(detail: string, gen: number) {
   }, 400)
 }
 
+/** Waits before trying the same episode again while the streaming server keeps timing out. */
+const SERVER_BUSY_WAITS_MS = [60_000, 3 * 60_000, 5 * 60_000, 10 * 60_000]
+
+/**
+ * Every torrent tried for this episode timed out at the streaming server.
+ * After hours of TV mode the server can be slow for a while (it holds
+ * gigabytes), and skipping on would only fail the same way for every show
+ * on the shelf. So free what Nightscreen has open there, wait, and try the
+ * same episode again; stop TV mode only if it is still stuck after the waits.
+ */
+function waitForBusyServer(detail: string, gen: number) {
+  if (!isCurrentGeneration(gen)) return
+  const state = orchState()
+  const tries = state.busyWaits ?? 0
+  const wait = SERVER_BUSY_WAITS_MS[tries]
+  if (wait === undefined) {
+    const total = SERVER_BUSY_WAITS_MS.reduce((sum, ms) => sum + ms, 0)
+    giveUp(`${detail}. I stopped TV mode after waiting ${formatWait(total)}; restarting Stremio usually helps`)
+    return
+  }
+  state.busyWaits = tries + 1
+  logEvent("play", "streaming server busy; waiting before trying again", { waitMs: wait, attempt: tries + 1 })
+  // Give the server room: everything Nightscreen opened there can go.
+  void releaseEngines(STREAM_SERVER)
+  void updateStore((store) => {
+    store.runtime.lastError = undefined
+    store.runtime.notice = `${detail}, so I'll try this episode again in ${formatWait(wait)}`
+  }).catch(logFailure("saving the wait failed"))
+  if (state.timer) clearTimeout(state.timer)
+  state.timer = setTimeout(() => {
+    state.timer = null
+    if (!isCurrentGeneration(gen)) return
+    resetServerBusy()
+    void replayCurrent({ notice: STARTING_NOTICE }).catch(logFailure("trying the episode again failed"))
+  }, wait)
+}
+
 function formatWait(ms: number): string {
   return ms < 60_000 ? `${Math.round(ms / 1000)} s` : `${Math.round(ms / 60_000)} min`
 }
@@ -995,6 +1045,7 @@ function playInBackground(
         if (launch.ok && np?.episodeId === episode.id && (!launchId || np.launchId === launchId)) {
           // From here on, mpv's position is this episode's (see captureResumePoint).
           np.playerStarted = true
+          orchState().busyWaits = 0
           // What the remote's Skip key can skip (only when mpv got the ranges).
           if (launch.skips?.length) np.skips = launch.skips
           else delete np.skips
@@ -1030,10 +1081,11 @@ function playInBackground(
         }
       }
       // A launch that worked doesn't reset failStreak: mpv may still fail to
-      // open the stream (see playerFailed). An episode that plays to its end does.
+      // open the stream (see playerFailed). A minute of playback does (see scheduleWatch).
       if (!launch.ok) {
         if (current) clearPresence()
-        scheduleSkipAfterFailure(launch.detail || "No playable stream", gen)
+        if (launch.serverBusy) waitForBusyServer(launch.detail, gen)
+        else scheduleSkipAfterFailure(launch.detail || "No playable stream", gen)
       }
     } catch (err) {
       const message = err instanceof Error ? err.message : "Failed to start stream"
@@ -1453,6 +1505,7 @@ export async function startTv(): Promise<AppStore> {
   clearPlannedPicks()
   state.failStreak = 0
   state.pickFailStreak = 0
+  state.busyWaits = 0
   state.restored = true
   state.generation += 1
 

@@ -111,6 +111,8 @@ let launchSkips: { kind: "op" | "ed" | "recap"; start: number; end: number }[] |
 
 // Whether Stremio's streaming server answers.
 let serverUp = true
+// A failed launch reports the streaming server as too busy (every create timed out).
+let launchBusy = false
 vi.mock("@/lib/player", () => ({
   streamServerUp: async () => serverUp,
   streamKey: (id: string, s: number, e: number) => `${id}:${s}:${e}`,
@@ -136,6 +138,7 @@ vi.mock("@/lib/player", () => ({
       pending.push({ key, release: (value = true) => resolve(value) })
     })
     const mock = !!opts?.mock
+    if (!ok && launchBusy) return { ok: false, mock, serverBusy: true, detail: "Stremio's streaming server is taking too long to open torrents" }
     if (!ok) return { ok: false, mock, detail: "No playable streams" }
     if (opts?.shouldLaunch && !(await opts.shouldLaunch())) {
       return { ok: false, mock, cancelled: true, detail: "Cancelled" }
@@ -181,6 +184,7 @@ beforeEach(() => {
   playbackState = null
   streamHealth = null
   serverUp = true
+  launchBusy = false
   memStore = structuredClone({
     ...DEFAULT_STORE,
     policy: { ...DEFAULT_POLICY, stayAwake: false, mode: "continue-then-hop" },
@@ -1872,5 +1876,65 @@ describe("A stream that stops sending data mid-episode", () => {
     streamHealth = starved
     await vi.advanceTimersByTimeAsync(10 * 60_000)
     expect(pending).toHaveLength(1)
+  })
+})
+
+describe("A streaming server that keeps timing out", () => {
+  it("waits and tries the same episode again instead of skipping the shelf", async () => {
+    await orch.startTv()
+    await waitForPending(1)
+    launchBusy = true
+    pending[0]!.release(false)
+    await flush()
+    expect(memStore.runtime.running).toBe(true)
+    expect(memStore.runtime.notice).toMatch(/try this episode again in 1 min/)
+    expect(pending).toHaveLength(1)
+    await vi.advanceTimersByTimeAsync(61_000)
+    await waitForPending(2)
+    expect(pending[1]!.key).toBe(pending[0]!.key)
+    launchBusy = false
+    pending[1]!.release(true)
+    await flush()
+    expect(launched).toEqual([pending[0]!.key])
+  })
+
+  it("stops TV mode only after waiting about 20 minutes", async () => {
+    await orch.startTv()
+    launchBusy = true
+    for (let i = 0; i < 5; i++) {
+      await waitForPending(i + 1)
+      pending[i]!.release(false)
+      await flush()
+      await vi.advanceTimersByTimeAsync(10 * 60_000 + 1_000)
+    }
+    expect(new Set(pending.map((p) => p.key)).size).toBe(1)
+    expect(memStore.runtime.running).toBe(false)
+    expect(memStore.runtime.lastError).toMatch(/after waiting 19 min/)
+  })
+})
+
+describe("Skips in a row", () => {
+  it("start counting again once an episode plays for a minute", async () => {
+    await orch.startTv()
+    for (let i = 0; i < 6; i++) {
+      await waitForPending(i + 1)
+      pending[i]!.release(false)
+      await flush()
+    }
+    await waitForPending(7)
+    pending[6]!.release(true)
+    await flush()
+    playbackState = { paused: false, position: 5, duration: 1440, volume: 100 }
+    await vi.advanceTimersByTimeAsync(21_000)
+    playbackState = { ...playbackState, position: 80 }
+    await vi.advanceTimersByTimeAsync(21_000)
+    await orch.playerFailed(launchIds[6])
+    for (let i = 7; i < 13; i++) {
+      await waitForPending(i + 1)
+      pending[i]!.release(false)
+      await flush()
+    }
+    // Six more failures after a good run don't add up to the nine-skip limit.
+    expect(memStore.runtime.running).toBe(true)
   })
 })
