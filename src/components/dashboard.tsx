@@ -624,6 +624,54 @@ export function Dashboard({
               </select>
             </div>
 
+            <div className="space-y-2">
+              <Label htmlFor="audio">Audio</Label>
+              <select
+                id="audio"
+                className="ns-select"
+                value={store.policy.audioPreference}
+                onChange={(e) => {
+                  void savePolicy({
+                    audioPreference: e.target.value as PlaybackPolicy["audioPreference"],
+                  }).catch((err: Error) => setActionError(err.message))
+                }}
+              >
+                <option value="original">Japanese, with subtitles</option>
+                <option value="dub">English dub when there is one</option>
+              </select>
+            </div>
+
+            <ToggleRow
+              id="subtitles"
+              label="Show subtitles"
+              checked={store.policy.subtitles}
+              onChange={(subtitles) => {
+                void savePolicy({ subtitles }).catch((err: Error) =>
+                  setActionError(err.message),
+                )
+              }}
+            />
+
+            <div className="space-y-2">
+              <Label htmlFor="sub-langs">Subtitle languages, in order</Label>
+              <Input
+                id="sub-langs"
+                key={store.policy.subtitleLanguages}
+                defaultValue={store.policy.subtitleLanguages}
+                placeholder="eng,en"
+                onBlur={(e) => {
+                  const subtitleLanguages = e.target.value
+                  if (subtitleLanguages === store.policy.subtitleLanguages) return
+                  void savePolicy({ subtitleLanguages }).catch((err: Error) =>
+                    setActionError(err.message),
+                  )
+                }}
+              />
+              <p className="text-xs text-[var(--ns-muted)]">
+                Language codes such as eng, spa, por, fre or ger. Applies from the next episode.
+              </p>
+            </div>
+
             <ToggleRow
               id="skip-specials"
               label="Skip specials (season 0)"

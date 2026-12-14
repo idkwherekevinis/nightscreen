@@ -46,4 +46,18 @@ describe("PUT /api/policy", () => {
   it("rejects a body that isn't an object", async () => {
     expect((await put([1, 2])).status).toBe(400)
   })
+
+  it("takes audio and subtitle settings and cleans the language list", async () => {
+    await put({ audioPreference: "dub", subtitles: false, subtitleLanguages: " spa, por ;rm -rf, spa " })
+    expect(memStore.policy).toMatchObject({
+      audioPreference: "dub",
+      subtitles: false,
+      subtitleLanguages: "spa,por",
+    })
+  })
+
+  it("ignores an unknown audio choice", async () => {
+    await put({ audioPreference: "klingon" })
+    expect(memStore.policy.audioPreference).toBe("original")
+  })
 })

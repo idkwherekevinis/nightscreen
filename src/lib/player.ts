@@ -7,6 +7,12 @@ import path from "path"
 import { logEvent } from "@/lib/log"
 import { mpvSocketPath } from "@/lib/mpv-ipc"
 import {
+  DEFAULT_PREFS,
+  currentPrefs,
+  mpvLanguageArgs,
+  type PlaybackPrefs,
+} from "@/lib/playback-prefs"
+import {
   STREAM_SERVER,
   fetchSeriesStreams,
   resolveFirstPlayable,
@@ -213,19 +219,17 @@ export async function prepareTopStream(
   }
 }
 
-function launchMpv(playUrl: string, label: string, opts?: { notifyOnExit?: boolean }): void {
+function launchMpv(
+  playUrl: string,
+  label: string,
+  opts?: { notifyOnExit?: boolean; prefs?: PlaybackPrefs },
+): void {
   const mpvArgs = [
     "--fullscreen",
     "--force-window=yes",
     "--keep-open=no",
     "--idle=no",
-    "--sid=auto",
-    "--sub-visibility=yes",
-    "--sub-auto=fuzzy",
-    "--alang=jpn,ja,japanese,eng,en,enm,english",
-    "--slang=eng,en,enm,enUS,en-US,english",
-    "--subs-with-matching-audio=yes",
-    "--sub-forced-events-only=no",
+    ...mpvLanguageArgs(opts?.prefs ?? DEFAULT_PREFS),
     `--title=Nightscreen — ${label.slice(0, 80)}`,
     // Lets the panel and phone remote pause, seek and change volume.
     `--input-ipc-server=${mpvSocketPath()}`,
@@ -285,7 +289,10 @@ export async function launchPreparedStream(
   if (opts?.shouldLaunch && !(await opts.shouldLaunch())) {
     return { ok: false, mock: false, cancelled: true, detail: CANCELLED_DETAIL }
   }
-  launchMpv(prepared.playUrl, prepared.label, { notifyOnExit: opts?.notifyOnExit ?? true })
+  launchMpv(prepared.playUrl, prepared.label, {
+    notifyOnExit: opts?.notifyOnExit ?? true,
+    prefs: await currentPrefs(),
+  })
   return {
     ok: true,
     mock: false,

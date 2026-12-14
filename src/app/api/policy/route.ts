@@ -1,4 +1,5 @@
 import { clearEpisodeCache } from "@/lib/orchestrator"
+import { cleanLanguageList } from "@/lib/playback-prefs"
 import { rejectCrossSite } from "@/lib/request-guard"
 import { readStore, updateStore } from "@/lib/store"
 import type { PlaybackPolicy } from "@/lib/types"
@@ -43,6 +44,7 @@ const BOOLEAN_KEYS = [
   "stayAwake",
   "autoConfirmStream",
   "mockLaunch",
+  "subtitles",
 ] as const satisfies readonly (keyof PlaybackPolicy)[]
 
 /** Keep only known settings with the right types, so a bad request can't corrupt the store. */
@@ -52,6 +54,12 @@ function pickPolicy(raw: Record<string, unknown>): Partial<PlaybackPolicy> {
     if (typeof raw[key] === "boolean") out[key] = raw[key]
   }
   if (raw.mode === "random-episode" || raw.mode === "continue-then-hop") out.mode = raw.mode
+  if (raw.audioPreference === "original" || raw.audioPreference === "dub") {
+    out.audioPreference = raw.audioPreference
+  }
+  if (typeof raw.subtitleLanguages === "string") {
+    out.subtitleLanguages = cleanLanguageList(raw.subtitleLanguages)
+  }
   if (typeof raw.bingeCount === "number") out.bingeCount = raw.bingeCount
   if (typeof raw.advanceBufferMinutes === "number") {
     out.advanceBufferMinutes = raw.advanceBufferMinutes

@@ -13,6 +13,7 @@ export type AddonStream = {
 }
 
 import { logEvent } from "@/lib/log"
+import { currentPrefs } from "@/lib/playback-prefs"
 import { activeSourceUrls } from "@/lib/sources"
 import type { MediaKind } from "@/lib/types"
 
@@ -70,8 +71,14 @@ async function fetchFromAddon(
   }
 }
 
-/** Prefer a clean 1080p subbed release over cams, dubs-only, and giant packs. */
-export function scoreStream(stream: AddonStream): number {
+/**
+ * Prefer a clean 1080p release over cams and giant packs. With the original
+ * audio, favor subbed releases; with dub, favor English and dual audio.
+ */
+export function scoreStream(
+  stream: AddonStream,
+  audio: "original" | "dub" = "original",
+): number {
   const blob = `${stream.name ?? ""} ${stream.title ?? ""} ${stream.behaviorHints?.filename ?? ""}`
   const text = blob.toLowerCase()
   let score = 0
@@ -80,19 +87,27 @@ export function scoreStream(stream: AddonStream): number {
   else if (/720p/.test(text)) score += 55
   else if (/480p/.test(text)) score += 15
   if (/\b(cam|hdcam|telesync|hdts|\bts\b)\b/.test(text)) score -= 500
-  if (/\b(subsplease|erai-raws|horriblesubs|judas|subs|softsub|eng-?subs|english sub)\b/.test(text)) {
-    score += 45
+  const subbed = /\b(subsplease|erai-raws|horriblesubs|judas|subs|softsub|eng-?subs|english sub)\b/.test(text)
+  const dubbed = /\b(dub(bed)?|dual[ .-]?audio|multi[ .-]?audio|eng(lish)?[ .-]?dub)\b/.test(text)
+  if (audio === "dub") {
+    if (dubbed) score += 60
+    else if (subbed) score -= 20
+  } else {
+    if (subbed) score += 45
+    if (/\bdub(bed)?\b/.test(text) && !/sub/.test(text)) score -= 40
   }
-  if (/\bdub(bed)?\b/.test(text) && !/sub/.test(text)) score -= 40
   if (/complete series|001-\d{3}|seasons?\s*\d+\s*-\s*\d+/i.test(blob)) score -= 20
   const seeds = text.match(/👤\s*(\d+)/)
   if (seeds) score += Math.min(36, Math.round(Math.log10(Number(seeds[1]) + 1) * 16))
   return score
 }
 
-export function rankStreams(streams: AddonStream[]): AddonStream[] {
+export function rankStreams(
+  streams: AddonStream[],
+  audio: "original" | "dub" = "original",
+): AddonStream[] {
   return streams
-    .map((stream, index) => ({ stream, index, score: scoreStream(stream) }))
+    .map((stream, index) => ({ stream, index, score: scoreStream(stream, audio) }))
     .sort((a, b) => b.score - a.score || a.index - b.index)
     .map((row) => row.stream)
 }
@@ -104,7 +119,9 @@ export async function fetchSeriesStreams(
   episode: number,
   kind: MediaKind = "series",
   bases?: string[],
+  audio?: "original" | "dub",
 ): Promise<AddonStream[]> {
+  audio ??= (await currentPrefs()).audioPreference
   bases ??= await activeSourceUrls()
   if (bases.length === 0) {
     logEvent("stream", "no sources enabled", { imdbId })
@@ -124,7 +141,7 @@ export async function fetchSeriesStreams(
       merged.push(stream)
     }
   }
-  const ranked = rankStreams(merged)
+  const ranked = rankStreams(merged, audio)
   logEvent("stream", "ranked", {
     imdbId,
     kind,
@@ -132,7 +149,7 @@ export async function fetchSeriesStreams(
     episode,
     count: ranked.length,
     top: ranked.slice(0, 5).map((stream) => ({
-      score: scoreStream(stream),
+      score: scoreStream(stream, audio),
       label: streamLabel(stream),
     })),
   })

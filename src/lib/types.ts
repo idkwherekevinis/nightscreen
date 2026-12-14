@@ -39,6 +39,12 @@ export type PlaybackPolicy = {
   autoConfirmStream: boolean
   /** Log launches instead of opening Stremio (useful in cloud / headless). */
   mockLaunch: boolean
+  /** "original" prefers the Japanese track with subtitles; "dub" prefers English audio. */
+  audioPreference: "original" | "dub"
+  /** Show subtitles at all. */
+  subtitles: boolean
+  /** Subtitle languages in order, as mpv language codes (comma-separated). */
+  subtitleLanguages: string
 }
 
 export type NowPlaying = {
@@ -115,6 +121,9 @@ export const DEFAULT_POLICY: PlaybackPolicy = {
   stayAwake: true,
   autoConfirmStream: true,
   mockLaunch: false,
+  audioPreference: "original",
+  subtitles: true,
+  subtitleLanguages: "eng,en,enm,enUS,en-US,english",
 }
 
 export const DEFAULT_STORE: AppStore = {
