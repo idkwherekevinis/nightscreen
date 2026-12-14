@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button"
 import type { HealthCheck, HealthReport } from "@/lib/health"
 
 const ICONS = {
-  ok: <CircleCheck className="size-4 shrink-0 text-[var(--ns-mint)]" aria-label="ready" />,
+  ok: <CircleCheck className="size-4 shrink-0 text-[var(--ns-hot)]" aria-label="ready" />,
   warn: <CircleAlert className="size-4 shrink-0 text-[var(--ns-amber)]" aria-label="warning" />,
   fail: <CircleX className="size-4 shrink-0 text-[var(--ns-warn)]" aria-label="problem" />,
 } satisfies Record<HealthCheck["status"], React.ReactNode>
@@ -50,7 +50,7 @@ export function SystemCheck() {
     <div className="ns-panel space-y-3 p-5 md:p-6">
       <div className="flex items-start justify-between gap-3">
         <div>
-          <h3 className="font-display text-2xl text-[var(--ns-ink)]">Setup</h3>
+          <h3 className="font-display text-3xl uppercase leading-none text-[var(--ns-ink)]">Setup</h3>
           <p className="text-sm text-[var(--ns-muted)]">{summary}</p>
         </div>
         <Button

@@ -109,9 +109,9 @@ export function PlayerBar({
   return (
     <div className="space-y-3" aria-label="Player">
       <div className="space-y-1">
-        <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--ns-line)]">
+        <div className="h-1.5 w-full overflow-hidden bg-[var(--ns-line)]">
           <div
-            className="h-full rounded-full bg-[var(--ns-mint)] transition-[width] duration-700"
+            className="h-full bg-[var(--ns-hot)] transition-[width] duration-700"
             style={{ width: `${progress}%` }}
           />
         </div>
@@ -165,10 +165,8 @@ function IconButton(props: {
       disabled={props.disabled}
       onClick={props.onClick}
       className={[
-        "flex size-10 items-center justify-center rounded-full border transition active:scale-95 disabled:opacity-35 [&_svg]:size-4",
-        props.primary
-          ? "border-transparent bg-[var(--ns-mint)] text-[#062016]"
-          : "border-[var(--ns-line)] bg-[var(--ns-panel)] text-[var(--ns-ink)] hover:border-[var(--ns-mint)]/40",
+        "ns-key size-10 [&_svg]:size-4",
+        props.primary ? "ns-key-hot" : "",
       ].join(" ")}
     >
       {props.children}

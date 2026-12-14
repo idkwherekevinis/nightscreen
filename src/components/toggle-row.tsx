@@ -18,12 +18,12 @@ export function ToggleRow(props: {
       <span className="text-sm font-medium text-[var(--ns-ink)]">{props.label}</span>
       <span
         aria-hidden
-        className={`relative inline-flex h-[18px] w-8 shrink-0 items-center rounded-full transition-colors ${
-          props.checked ? "bg-[var(--ns-mint)]" : "bg-white/20"
+        className={`relative inline-flex h-[18px] w-8 shrink-0 items-center transition-colors ${
+          props.checked ? "bg-[var(--ns-hot)]" : "bg-white/20"
         }`}
       >
         <span
-          className={`block size-3.5 rounded-full bg-[#062016] transition-transform ${
+          className={`block size-3.5 bg-[var(--ns-on-hot)] transition-transform ${
             props.checked ? "translate-x-[16px]" : "translate-x-[2px]"
           }`}
         />

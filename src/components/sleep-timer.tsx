@@ -95,9 +95,9 @@ export function SleepTimer({
               aria-pressed={selected}
               disabled={pending || (!running && choice.value !== null)}
               onClick={() => choose(choice.value)}
-              className={`rounded-full border px-3 py-1 text-xs transition-colors disabled:opacity-40 ${
+              className={`border px-3 py-1 text-xs transition-colors disabled:opacity-40 ${
                 selected
-                  ? "border-[var(--ns-mint)] bg-[var(--ns-mint)] text-[#062016]"
+                  ? "border-[var(--ns-hot)] bg-[var(--ns-hot)] text-[var(--ns-on-hot)]"
                   : "border-[var(--ns-line)] text-[var(--ns-ink)] hover:bg-white/5"
               }`}
             >

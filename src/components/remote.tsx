@@ -99,25 +99,26 @@ export function Remote({ initial }: { initial: AppStore }) {
   return (
     <div className="relative min-h-dvh overflow-hidden">
       <div className="pointer-events-none absolute inset-0 ns-atmosphere" aria-hidden />
+      <div className="pointer-events-none absolute inset-0 ns-grain" aria-hidden />
       <main className="relative z-10 mx-auto flex min-h-dvh w-full max-w-md flex-col gap-6 px-5 pb-8 pt-6">
         <header className="flex items-center justify-between">
-          <span className="font-display text-xl text-[var(--ns-ink)]">Nightscreen</span>
+          <span className="ns-wordmark text-3xl">Nightscreen</span>
           <span className={`ns-signal ${onAir ? "ns-signal-live" : ""}`}>
             {onAir ? "On air" : "Standby"}
           </span>
         </header>
 
         <section className="ns-panel flex gap-4 p-4">
-          <div className="relative aspect-[2/3] w-24 shrink-0 overflow-hidden rounded-sm bg-[var(--ns-panel-2)]">
+          <div className="ns-poster relative aspect-[2/3] w-24 shrink-0 overflow-hidden">
             {np?.poster ? (
               <Image src={np.poster} alt="" fill sizes="96px" className="object-cover" unoptimized />
             ) : null}
           </div>
           <div className="min-w-0 flex-1 space-y-1">
-            <p className="text-xs uppercase tracking-[0.2em] text-[var(--ns-mint)]">
+            <p className="ns-kicker">
               {np ? (playback?.paused ? "Paused" : "Now playing") : "Nothing playing"}
             </p>
-            <h1 className="truncate font-display text-2xl text-[var(--ns-ink)]">
+            <h1 className="truncate font-display text-3xl leading-none text-[var(--ns-ink)]">
               {np?.showName ?? "Ready when you are"}
             </h1>
             {np && (
@@ -129,9 +130,9 @@ export function Remote({ initial }: { initial: AppStore }) {
         </section>
 
         <section aria-label="Progress" className="space-y-1">
-          <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--ns-line)]">
+          <div className="h-1.5 w-full overflow-hidden bg-[var(--ns-line)]">
             <div
-              className="h-full rounded-full bg-[var(--ns-mint)] transition-[width] duration-700"
+              className="h-full bg-[var(--ns-hot)] transition-[width] duration-700"
               style={{ width: `${progress}%` }}
             />
           </div>
@@ -239,11 +240,9 @@ function RemoteButton(props: {
       disabled={props.disabled}
       onClick={props.onClick}
       className={[
-        "flex items-center justify-center gap-2 rounded-xl border text-base font-medium transition active:scale-95 disabled:opacity-40",
+        "ns-key gap-2 text-sm",
         props.wide ? "h-14 px-4" : "aspect-square",
-        props.primary
-          ? "border-transparent bg-[var(--ns-mint)] text-[#062016]"
-          : "border-[var(--ns-line)] bg-[var(--ns-panel)] text-[var(--ns-ink)]",
+        props.primary ? "ns-key-hot" : "",
       ].join(" ")}
     >
       {props.children}

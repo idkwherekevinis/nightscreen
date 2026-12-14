@@ -96,7 +96,7 @@ export function StreamSources() {
   return (
     <div className="ns-panel space-y-4 p-5 md:p-6">
       <div>
-        <h3 className="font-display text-2xl text-[var(--ns-ink)]">Stream sources</h3>
+        <h3 className="font-display text-3xl uppercase leading-none text-[var(--ns-ink)]">Stream sources</h3>
         <p className="text-sm text-[var(--ns-muted)]">
           Stremio addons asked for streams, in this order. Paste an addon&apos;s
           install or manifest link to add one.

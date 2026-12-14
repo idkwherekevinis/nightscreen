@@ -231,7 +231,7 @@ function showWindow() {
     minHeight: 560,
     title: APP_NAME,
     icon: appIcon(),
-    backgroundColor: "#0a1412",
+    backgroundColor: "#09080b",
     autoHideMenuBar: true,
     show: false,
     webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false },

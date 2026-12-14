@@ -232,9 +232,7 @@ export function Dashboard({
       <header className="relative z-10 mx-auto flex w-full max-w-6xl items-end justify-between gap-6 px-6 pb-2 pt-10 md:px-10 md:pt-14">
         <div className="space-y-3">
           <p className="ns-kicker animate-in fade-in duration-700">Anime TV · in the background</p>
-          <h1 className="font-display text-5xl leading-none tracking-tight text-[var(--ns-ink)] md:text-7xl">
-            Nightscreen
-          </h1>
+          <h1 className="ns-wordmark text-6xl md:text-8xl">Nightscreen</h1>
           <p className="max-w-md text-sm text-[var(--ns-muted)] md:text-base">
             Pick your shows once. Nightscreen plays them one after another in
             mpv, hops between them, and keeps going while you get on with your day.
@@ -254,7 +252,7 @@ export function Dashboard({
           <div className="ns-stage animate-in fade-in slide-in-from-bottom-2 duration-700">
             {np ? (
               <div className="flex flex-col gap-5 sm:flex-row sm:items-stretch">
-                <div className="relative aspect-[2/3] w-full max-w-[160px] overflow-hidden rounded-sm bg-[var(--ns-panel)] shadow-[0_20px_60px_rgba(0,0,0,0.35)]">
+                <div className="ns-poster relative aspect-[2/3] w-full max-w-[160px] shrink-0 overflow-hidden">
                   {np.poster ? (
                     <Image
                       src={np.poster}
@@ -273,13 +271,11 @@ export function Dashboard({
                 </div>
                 <div className="flex min-w-0 flex-1 flex-col justify-between gap-4">
                   <div>
-                    <p className="text-xs uppercase tracking-[0.22em] text-[var(--ns-mint)]">
-                      Now playing
-                    </p>
-                    <h2 className="mt-2 font-display text-3xl leading-tight text-[var(--ns-ink)] md:text-4xl">
-                      {np.showName}
+                    <p className="ns-kicker">Now playing</p>
+                    <h2 className="mt-3 font-display text-4xl leading-[0.95] text-[var(--ns-ink)] md:text-5xl">
+                      <span className="ns-mark">{np.showName}</span>
                     </h2>
-                    <p className="mt-2 text-[var(--ns-muted)]">
+                    <p className="mt-3 text-sm text-[var(--ns-muted)]">
                       S{np.season}E{np.episode} · {np.episodeName}
                     </p>
                   </div>
@@ -298,11 +294,9 @@ export function Dashboard({
               </div>
             ) : (
               <div className="space-y-3 py-6">
-                <p className="text-xs uppercase tracking-[0.22em] text-[var(--ns-mint)]">
-                  Waiting
-                </p>
-                <h2 className="font-display text-3xl text-[var(--ns-ink)] md:text-4xl">
-                  Nothing queued yet
+                <p className="ns-kicker">Waiting</p>
+                <h2 className="font-display text-4xl leading-none text-[var(--ns-ink)] md:text-5xl">
+                  Nothing <span className="ns-mark">queued</span> yet
                 </h2>
                 <p className="max-w-sm text-[var(--ns-muted)]">
                   Add anime to your shelf, then hit Start. Nightscreen plays a
@@ -315,7 +309,6 @@ export function Dashboard({
               {!onAir ? (
                 <Button
                   size="lg"
-                  className="ns-cta"
                   disabled={pending || store.shows.filter((s) => s.enabled).length === 0}
                   onClick={() => runAction("start")}
                 >
@@ -397,7 +390,7 @@ export function Dashboard({
           <div className="ns-panel space-y-5 p-5 md:p-6">
             <div className="flex items-baseline justify-between gap-4">
               <div>
-                <h3 className="font-display text-2xl text-[var(--ns-ink)]">Shelf</h3>
+                <h3 className="font-display text-3xl uppercase leading-none text-[var(--ns-ink)]">Shelf</h3>
                 <p className="text-sm text-[var(--ns-muted)]">
                   Only enabled titles enter the shuffle.
                 </p>
@@ -446,7 +439,7 @@ export function Dashboard({
                               </span>
                             ) : null}
                           </span>
-                          <span className="text-xs text-[var(--ns-mint)]">
+                          <span className="text-xs text-[var(--ns-hot)]">
                             {already ? "Added" : "Add"}
                           </span>
                         </button>
@@ -502,7 +495,7 @@ export function Dashboard({
                               {hit.score != null ? ` · ${hit.score}` : ""}
                             </span>
                           </span>
-                          <span className="text-xs text-[var(--ns-mint)]">
+                          <span className="text-xs text-[var(--ns-hot)]">
                             {already ? "Added" : "Add"}
                           </span>
                         </button>
@@ -603,7 +596,7 @@ export function Dashboard({
 
           <div className="ns-panel space-y-5 p-5 md:p-6">
             <div>
-              <h3 className="font-display text-2xl text-[var(--ns-ink)]">Behavior</h3>
+              <h3 className="font-display text-3xl uppercase leading-none text-[var(--ns-ink)]">Behavior</h3>
               <p className="text-sm text-[var(--ns-muted)]">
                 How Nightscreen picks episodes and moves between shows.
               </p>
@@ -746,7 +739,7 @@ export function Dashboard({
           <StreamSources />
 
           <div className="ns-panel space-y-4 p-5 md:p-6">
-            <h3 className="font-display text-2xl text-[var(--ns-ink)]">Recent</h3>
+            <h3 className="font-display text-3xl uppercase leading-none text-[var(--ns-ink)]">Recent</h3>
             {store.runtime.recentLaunches.length === 0 ? (
               <p className="text-sm text-[var(--ns-muted)]">No launches yet.</p>
             ) : (

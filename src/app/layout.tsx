@@ -1,14 +1,17 @@
 import type { Metadata } from "next"
-import { Figtree, Syne } from "next/font/google"
+import { JetBrains_Mono, Jersey_25 } from "next/font/google"
 import "./globals.css"
 
-const fig = Figtree({
-  variable: "--font-figtree",
+/** Monospace for everything you read and press. */
+const mono = JetBrains_Mono({
+  variable: "--font-jetbrains",
   subsets: ["latin"],
 })
 
-const syne = Syne({
-  variable: "--font-syne",
+/** Chunky pixel type for names and the wordmark. */
+const pixel = Jersey_25({
+  variable: "--font-jersey",
+  weight: "400",
   subsets: ["latin"],
 })
 
@@ -20,10 +23,7 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html
-      lang="en"
-      className={`${fig.variable} ${syne.variable} h-full antialiased`}
-    >
+    <html lang="en" className={`${mono.variable} ${pixel.variable} h-full antialiased`}>
       <body className="min-h-full flex flex-col font-sans">{children}</body>
     </html>
   )
