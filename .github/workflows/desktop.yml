@@ -4,8 +4,12 @@ name: Desktop build
 # macOS (disk image, zip) on demand, and keeps them as workflow artifacts for
 # two weeks. Nothing is published or released, and nothing is signed with a
 # developer account: the Mac build is only ad-hoc signed so it opens at all.
+# Run it by hand from the Actions tab once this file is on the default branch,
+# or push any branch named desktop-build/<something> to build that commit.
 on:
   workflow_dispatch:
+  push:
+    branches: ["desktop-build/**"]
 
 permissions:
   contents: read

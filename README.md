@@ -41,7 +41,7 @@ If a Nightscreen server is already running on port 3847 (for example the `anime`
 
 On GNOME the tray icon needs the AppIndicator extension (Ubuntu has it already). Without a tray, closing the window quits the app, and opening Nightscreen again brings the window back.
 
-To try the app from a checkout without packaging: `npm run desktop:prepare && npm run desktop`. The **Desktop build** workflow in GitHub Actions (run it by hand) builds all three and keeps them as build files for two weeks; it publishes nothing and signs nothing with a developer account.
+To try the app from a checkout without packaging: `npm run desktop:prepare && npm run desktop`. The **Desktop build** workflow in GitHub Actions (run it by hand, or push a branch named `desktop-build/<anything>`) builds all three and keeps them as build files for two weeks; it publishes nothing and signs nothing with a developer account.
 
 ### How playback differs by system
 
