@@ -52,6 +52,7 @@ const DEV_SERVER_DIR = path.join(RESOURCES, "dist-desktop", "server")
 const APP_ROOT = app.isPackaged ? path.join(RESOURCES, "app-root") : RESOURCES
 const ICONS = path.join(__dirname, "icons")
 const { lanEnabled, bindHost } = require(path.join(APP_ROOT, "scripts", "bind-host.cjs"))
+const { createSupervisor } = require("./supervise.cjs")
 /**
  * Your shelf, settings and log: ~/.config/Nightscreen/data on Linux,
  * ~/Library/Application Support/Nightscreen/data on macOS and
@@ -79,8 +80,6 @@ let adoptedPid = 0
 let serverDir = ""
 /** @type {fs.WriteStream | null} */
 let serverLog = null
-/** @type {number[]} */
-let restarts = []
 let port = DEFAULT_PORT
 /** True when the running server listens on the Wi-Fi, not just on this computer. */
 let boundLan = false
@@ -401,35 +400,20 @@ function onServerExit(child, code) {
   // Quitting stops it on purpose; a failed start is reported by whoever started it.
   if (quitting || !wasReady) return
   logLine(`server stopped (code ${code})`)
-  void recoverServer(code)
+  void supervisor.recover(code)
 }
 
 /**
- * Start a crashed server again, waiting 1, 2, then 4 s. Give up (and say so)
- * after RESTART_LIMIT crashes in RESTART_WINDOW_MS.
- * @param {number} code
+ * Start the server again on its port. True when it is up; false when it
+ * didn't start, which the supervisor treats as a crash.
  */
-async function recoverServer(code) {
-  const now = Date.now()
-  restarts = restarts.filter((t) => now - t < RESTART_WINDOW_MS)
-  if (restarts.length >= RESTART_LIMIT) {
-    dialog.showErrorBox(
-      APP_NAME,
-      `The Nightscreen server keeps stopping (last code ${code}). Details are in ${path.join(DATA_DIR, "server.log")}.`,
-    )
-    app.quit()
-    return
-  }
-  restarts.push(now)
-  await sleep(1000 * 2 ** (restarts.length - 1))
-  if (quitting) return
+async function relaunchServer() {
   const before = port
   try {
     await launchServer(before)
   } catch (err) {
     logLine(`restart failed: ${err instanceof Error ? err.message : err}`)
-    if (!quitting) void recoverServer(code)
-    return
+    return false
   }
   logLine(`server restarted on port ${port}`)
   if (port !== before) {
@@ -438,7 +422,24 @@ async function recoverServer(code) {
     notifyPortChanged(before)
   }
   void pollStatus()
+  return true
 }
+
+/** Restarts a crashed server, with a limit; a deliberate Wi-Fi rebind is not a crash (supervise.cjs). */
+const supervisor = createSupervisor({
+  relaunch: relaunchServer,
+  giveUp: (code) => {
+    dialog.showErrorBox(
+      APP_NAME,
+      `The Nightscreen server keeps stopping (last code ${code}). Details are in ${path.join(DATA_DIR, "server.log")}.`,
+    )
+    app.quit()
+  },
+  quitting: () => quitting,
+  sleep,
+  limit: RESTART_LIMIT,
+  windowMs: RESTART_WINDOW_MS,
+})
 
 /** Stop the server, ours or the one we adopted. Safe to call more than once. */
 function stopServer() {
@@ -469,7 +470,7 @@ async function rebindServer() {
   stopServer()
   if (old) await new Promise((resolve) => old.once("exit", resolve))
   else for (let i = 0; i < 50 && processAlive(pid); i++) await sleep(100)
-  await recoverServer(0)
+  await supervisor.rebind()
 }
 
 /**
