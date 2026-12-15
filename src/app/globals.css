@@ -1,17 +1,16 @@
 @import "tailwindcss";
-@import "tw-animate-css";
 /* Local copy — Turbopack CSS resolver can't resolve shadcn/tailwind.css package export. */
 @import "../styles/shadcn-tailwind.css";
 
-@custom-variant dark (&:is(.dark *));
+@custom-variant dark (&:is([data-theme="dark"] *));
 
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
-  --font-sans: var(--font-jetbrains), ui-monospace, SFMono-Regular, Menlo, monospace;
-  --font-display: var(--font-jersey), var(--font-jetbrains), ui-monospace, monospace;
-  --font-heading: var(--font-jersey), var(--font-jetbrains), ui-monospace, monospace;
-  --font-mono: var(--font-jetbrains), ui-monospace, SFMono-Regular, Menlo, monospace;
+  --font-sans: "Avenir Next", Avenir, Futura, "Trebuchet MS", system-ui, sans-serif;
+  --font-display: "Avenir Next", Avenir, Futura, "Trebuchet MS", system-ui, sans-serif;
+  --font-heading: "Avenir Next", Avenir, Futura, "Trebuchet MS", system-ui, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   --color-sidebar-ring: var(--sidebar-ring);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
@@ -51,56 +50,92 @@
 }
 
 /*
- * Nightscreen look: near-black, grainy, square, one loud pink.
- * Big pixel type (Jersey 25) for names, monospace (JetBrains Mono) for
- * everything else, thick borders and hard offset shadows instead of blur.
+ * Showroom: paper and ink, one highlighter yellow, a calm rounded sans.
+ * Every colour below is a token; the theme only swaps these values.
+ * Light is warm paper. Dark is a deep blue-violet ink, never black.
  */
-:root {
-  --ns-ink: #efe9df;
-  --ns-muted: #8f8899;
-  --ns-hot: #ff4f9a;
-  --ns-on-hot: #0b0a0d;
-  --ns-amber: #ffb020;
-  --ns-warn: #ff7a59;
-  --ns-panel: #131117;
-  --ns-panel-2: #0d0c10;
-  --ns-line: #2c2833;
-  --ns-line-strong: #4a4454;
-  --ns-shadow: #000000;
+:root,
+[data-theme="light"] {
+  color-scheme: light;
+  --ns-bg: #f3ead6;
+  --ns-panel-2: #e9dcbf;
+  --ns-panel: #fffaf0;
+  --ns-ink: #1d1a16;
+  --ns-muted: #5a5145;
+  --ns-line: #cdbe98;
+  --ns-line-strong: #8a7d62;
+  --ns-hl: #ffcf3f;
+  --ns-on-hl: #1d1a16;
+  --ns-moss: #3f9e6a;
+  --ns-moss-text: #256b46;
+  --ns-blue: #2f5fd0;
+  --ns-blue-text: #2a55bd;
+  --ns-pink: #ff9bb8;
+  --ns-link: #256b46;
+  --ns-warn: #b3361c;
+  --ns-star: #d99a00;
+  --ns-hover: rgba(29, 26, 22, 0.06);
+  --ns-soft: 0 10px 26px rgba(29, 26, 22, 0.18);
+  --ns-focus: #1d1a16;
+  --ns-tex: url("/grain-light.png");
+}
 
-  --background: #09080b;
-  --foreground: #efe9df;
-  --card: #131117;
-  --card-foreground: #efe9df;
-  --popover: #131117;
-  --popover-foreground: #efe9df;
-  --primary: #ff4f9a;
-  --primary-foreground: #0b0a0d;
-  --secondary: #efe9df;
-  --secondary-foreground: #0b0a0d;
-  --muted: #1b1820;
-  --muted-foreground: #8f8899;
-  --accent: rgba(255, 79, 154, 0.14);
-  --accent-foreground: #efe9df;
-  --destructive: #ff7a59;
-  --border: #2c2833;
+[data-theme="dark"] {
+  color-scheme: dark;
+  --ns-bg: #15161f;
+  --ns-panel-2: #1c1d2b;
+  --ns-panel: #252842;
+  --ns-ink: #f2eee6;
+  --ns-muted: #b9b8cd;
+  --ns-line: #3b3e5c;
+  --ns-line-strong: #6a6e96;
+  --ns-moss-text: #5cc58b;
+  --ns-blue-text: #9bb2ff;
+  --ns-link: #5cc58b;
+  --ns-warn: #ff8a6b;
+  --ns-star: #ffcf3f;
+  --ns-hover: rgba(242, 238, 230, 0.08);
+  --ns-soft: 0 10px 28px rgba(0, 0, 0, 0.6);
+  --ns-focus: #ffcf3f;
+  --ns-tex: url("/grain-dark.png");
+}
+
+:root {
+  --ns-ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+
+  --background: var(--ns-bg);
+  --foreground: var(--ns-ink);
+  --card: var(--ns-panel);
+  --card-foreground: var(--ns-ink);
+  --popover: var(--ns-panel);
+  --popover-foreground: var(--ns-ink);
+  --primary: var(--ns-hl);
+  --primary-foreground: var(--ns-on-hl);
+  --secondary: var(--ns-ink);
+  --secondary-foreground: var(--ns-bg);
+  --muted: var(--ns-panel-2);
+  --muted-foreground: var(--ns-muted);
+  --accent: var(--ns-hover);
+  --accent-foreground: var(--ns-ink);
+  --destructive: var(--ns-warn);
+  --border: var(--ns-line);
   /* Field and switch borders: 3:1 against the panels. */
-  --input: #6b6477;
-  --ring: #ff4f9a;
-  --chart-1: #ff4f9a;
-  --chart-2: #ffb020;
-  --chart-3: #8f8899;
-  --chart-4: #7aa2ff;
-  --chart-5: #efe9df;
-  --radius: 0rem;
-  --sidebar: #131117;
-  --sidebar-foreground: #efe9df;
-  --sidebar-primary: #ff4f9a;
-  --sidebar-primary-foreground: #0b0a0d;
-  --sidebar-accent: #1b1820;
-  --sidebar-accent-foreground: #efe9df;
-  --sidebar-border: #2c2833;
-  --sidebar-ring: #ff4f9a;
+  --input: var(--ns-line-strong);
+  --ring: var(--ns-focus);
+  --chart-1: var(--ns-hl);
+  --chart-2: var(--ns-moss);
+  --chart-3: var(--ns-muted);
+  --chart-4: var(--ns-blue);
+  --chart-5: var(--ns-ink);
+  --radius: 0.875rem;
+  --sidebar: var(--ns-panel-2);
+  --sidebar-foreground: var(--ns-ink);
+  --sidebar-primary: var(--ns-hl);
+  --sidebar-primary-foreground: var(--ns-on-hl);
+  --sidebar-accent: var(--ns-hover);
+  --sidebar-accent-foreground: var(--ns-ink);
+  --sidebar-border: var(--ns-line);
+  --sidebar-ring: var(--ns-focus);
 }
 
 @layer base {
@@ -109,167 +144,190 @@
   }
   body {
     @apply bg-background text-foreground;
+    font-weight: 400;
   }
-  html {
-    @apply font-sans;
-    color-scheme: dark;
+  /* One clear focus ring everywhere. */
+  :focus-visible {
+    outline: 3px solid var(--ns-focus);
+    outline-offset: 2px;
   }
   ::selection {
-    background: var(--ns-hot);
-    color: var(--ns-on-hot);
+    background: var(--ns-hl);
+    color: var(--ns-on-hl);
   }
 }
 
-.font-display {
-  font-family: var(--font-display);
-  font-weight: 400;
-  letter-spacing: 0.01em;
-}
 
-/* ---- Backdrop: dark vignette, one pink smudge, scanlines and grain ------- */
-
-.ns-atmosphere {
-  background:
-    repeating-linear-gradient(0deg, rgba(255, 255, 255, 0.022) 0 1px, transparent 1px 3px),
-    radial-gradient(700px 380px at 8% -6%, rgba(255, 79, 154, 0.16), transparent 60%),
-    radial-gradient(120% 90% at 50% 0%, transparent 40%, rgba(0, 0, 0, 0.65) 100%),
-    #09080b;
-}
-
-/*
- * Film grain. Static on purpose: an animated, blended full-page layer cost a
- * whole CPU core under software rendering. Plain low opacity over the dark
- * backdrop reads the same.
+@layer components {
+/* ---- Paper grain ---------------------------------------------------------
+ * A small pre-rendered tile (public/grain-*.png, see scripts/make-grain.mjs)
+ * laid over the paper surfaces. Posters and the yellow, moss and blue fills
+ * stay flat so artwork is never dirtied.
  */
-.ns-grain {
-  opacity: 0.09;
-  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.7'/%3E%3C/svg%3E");
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .ns-signal-live::before {
-    animation: none;
-  }
-}
-
-/* One clear focus ring everywhere: ink, offset, never a faint pink haze. */
-:focus-visible {
-  outline: 2px solid var(--ns-ink);
-  outline-offset: 2px;
+body,
+.ns-side,
+.ns-panel,
+.ns-card,
+.ns-nc,
+.ns-key,
+.ns-chip,
+.ns-select,
+.ns-theme-toggle {
+  background-image: var(--ns-tex);
 }
 
 /* ---- Type --------------------------------------------------------------- */
 
+.font-display {
+  font-weight: 500;
+  letter-spacing: -0.01em;
+}
+
+/* Small uppercase labels with wide tracking. */
 .ns-kicker {
-  font-family: var(--font-mono);
-  font-size: 0.72rem;
-  font-weight: 700;
+  font-size: 0.75rem;
+  font-weight: 500;
+  line-height: 1;
   letter-spacing: 0.24em;
   text-transform: uppercase;
-  color: var(--ns-hot);
+  color: var(--ns-muted);
 }
 
-/* The big wordmark: pixel type with a misregistered pink print behind it. */
-.ns-wordmark {
-  font-family: var(--font-display);
-  line-height: 0.82;
-  letter-spacing: 0.01em;
-  text-transform: uppercase;
+.ns-title {
+  font-size: 1.25rem;
+  font-weight: 500;
+  line-height: 1.2;
+  letter-spacing: -0.005em;
   color: var(--ns-ink);
-  text-shadow:
-    3px 3px 0 var(--ns-hot),
-    6px 6px 0 rgba(0, 0, 0, 0.9);
 }
 
-/* A highlighter stripe behind a word, like a marker on paper. */
+.ns-wordmark {
+  font-weight: 500;
+  line-height: 1;
+  letter-spacing: 0.01em;
+  color: var(--ns-ink);
+}
+
+.ns-wordmark i {
+  font-style: normal;
+  font-weight: 300;
+  color: var(--ns-moss-text);
+}
+
+/* A highlighter stripe behind a word. */
 .ns-mark {
-  background: var(--ns-hot);
-  color: var(--ns-on-hot);
+  background: var(--ns-hl);
+  color: var(--ns-on-hl);
   padding: 0 0.18em;
+  border-radius: 0.3em;
   box-decoration-break: clone;
   -webkit-box-decoration-break: clone;
 }
 
-/* ---- Status stamp ------------------------------------------------------- */
+/* ---- Surfaces ----------------------------------------------------------- */
+
+.ns-panel,
+.ns-card {
+  position: relative;
+  background-color: var(--ns-panel);
+  border: 1px solid var(--ns-line);
+  border-radius: 1.25rem;
+  box-shadow: var(--ns-soft);
+}
+
+.ns-side {
+  background-color: var(--ns-panel-2);
+  border-bottom: 1px solid var(--ns-line);
+}
+
+@media (min-width: 1024px) {
+  .ns-side {
+    border-bottom: 0;
+    border-right: 1px solid var(--ns-line);
+  }
+}
+
+.ns-poster {
+  position: relative;
+  overflow: hidden;
+  background: var(--ns-panel-2);
+  border: 1px solid rgba(128, 128, 128, 0.35);
+  box-shadow: var(--ns-soft);
+}
+
+/* ---- Status ------------------------------------------------------------- */
 
 .ns-signal {
   display: inline-flex;
   align-items: center;
   gap: 0.5rem;
-  border: 2px solid var(--ns-line-strong);
-  padding: 0.4rem 0.7rem;
-  font-family: var(--font-mono);
-  font-size: 0.72rem;
-  font-weight: 700;
+  border: 1px solid var(--ns-line);
+  border-radius: 999px;
+  padding: 0.4rem 0.85rem;
+  font-size: 0.75rem;
+  font-weight: 500;
   letter-spacing: 0.2em;
   text-transform: uppercase;
   color: var(--ns-muted);
-  background: var(--ns-panel-2);
-  transform: rotate(-2deg);
+  background-color: var(--ns-panel);
 }
 
 .ns-signal-live {
-  color: var(--ns-on-hot);
-  background: var(--ns-hot);
-  border-color: var(--ns-hot);
-  box-shadow: 3px 3px 0 var(--ns-shadow);
+  color: var(--ns-on-hl);
+  background-color: var(--ns-hl);
+  border-color: var(--ns-hl);
 }
 
-.ns-signal-live::before {
-  content: "";
-  width: 0.5rem;
-  height: 0.5rem;
-  background: var(--ns-on-hot);
-  animation: ns-blink 1.1s steps(2) infinite;
+/* ---- Theme toggle ------------------------------------------------------- */
+
+.ns-theme-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.7rem;
+  align-self: flex-start;
+  padding: 0.5rem 1.1rem;
+  border: 1.5px solid var(--ns-ink);
+  border-radius: 999px;
+  background-color: var(--ns-panel);
+  color: var(--ns-ink);
+  font-size: 0.9rem;
+  font-weight: 500;
+  cursor: pointer;
 }
 
-@keyframes ns-blink {
-  50% {
-    opacity: 0;
-  }
+.ns-theme-toggle i {
+  width: 0.85rem;
+  height: 0.85rem;
+  border-radius: 50%;
+  border: 1.5px solid var(--ns-ink);
+  background: var(--ns-hl);
 }
 
-/* ---- Surfaces ----------------------------------------------------------- */
-
-.ns-stage {
-  position: relative;
-  border: 2px solid var(--ns-line-strong);
-  background: var(--ns-panel);
-  box-shadow: 8px 8px 0 var(--ns-shadow);
-  padding: 1.5rem;
+[data-theme="dark"] .ns-theme-toggle i {
+  background: var(--ns-blue);
+  box-shadow: inset -4px -2px 0 var(--ns-panel-2);
 }
 
-.ns-panel {
-  position: relative;
-  background: var(--ns-panel);
-  border: 2px solid var(--ns-line);
-  box-shadow: 6px 6px 0 var(--ns-shadow);
+.ns-theme-dark,
+[data-theme="dark"] .ns-theme-light {
+  display: none;
 }
 
-.ns-poster {
-  border: 2px solid var(--ns-ink);
-  box-shadow: 5px 5px 0 var(--ns-hot);
-  background: var(--ns-panel-2);
+[data-theme="dark"] .ns-theme-dark {
+  display: inline;
 }
 
-/* ---- Buttons on the remote and the player bar --------------------------- */
+/* ---- Keys on the remote and the player bar ------------------------------ */
 
 .ns-key {
   display: flex;
   align-items: center;
   justify-content: center;
-  border: 2px solid var(--ns-line-strong);
-  background: var(--ns-panel);
+  border: 1.5px solid var(--ns-line);
+  border-radius: 999px;
+  background-color: var(--ns-panel);
   color: var(--ns-ink);
-  font-family: var(--font-mono);
-  font-weight: 700;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  box-shadow: 3px 3px 0 var(--ns-shadow);
-  transition:
-    transform 80ms ease,
-    box-shadow 80ms ease,
-    border-color 120ms ease;
+  font-weight: 500;
 }
 
 .ns-key:hover:not(:disabled) {
@@ -277,50 +335,41 @@
 }
 
 .ns-key:active:not(:disabled) {
-  transform: translate(3px, 3px);
-  box-shadow: 0 0 0 var(--ns-shadow);
+  transform: scale(0.97);
 }
 
-/* Disabled keys sit flat and dashed, so they never look pressed. */
 .ns-key:disabled {
   cursor: not-allowed;
-  background: var(--ns-panel-2);
+  background-image: none;
+  background-color: var(--ns-panel-2);
   color: var(--ns-line-strong);
-  border-color: var(--ns-line-strong);
-  border-style: dashed;
-  box-shadow: none;
+  border-color: var(--ns-line);
 }
 
-.ns-key-hot:disabled {
-  background: var(--ns-panel-2);
-  color: var(--ns-line-strong);
-  border-color: var(--ns-line-strong);
+.ns-key-hl {
+  background-image: none;
+  background-color: var(--ns-hl);
+  border-color: var(--ns-hl);
+  color: var(--ns-on-hl);
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .ns-key {
-    transition: none;
-  }
-  .ns-key:active:not(:disabled) {
-    transform: none;
-  }
-}
-
-.ns-key-hot {
-  background: var(--ns-hot);
-  border-color: var(--ns-hot);
-  color: var(--ns-on-hot);
-}
-
-.ns-key-hot:hover:not(:disabled) {
+.ns-key-hl:hover:not(:disabled) {
   border-color: var(--ns-ink);
+}
+
+.ns-key-hl:disabled {
+  background-color: var(--ns-panel-2);
+  color: var(--ns-line-strong);
+  border-color: var(--ns-line);
 }
 
 /* ---- Lists and fields --------------------------------------------------- */
 
 .ns-results {
-  border: 2px solid var(--ns-line);
+  border: 1px solid var(--ns-line);
+  border-radius: 0.875rem;
   background: var(--ns-panel-2);
+  overflow: hidden;
 }
 
 .ns-result-row {
@@ -329,10 +378,9 @@
   align-items: center;
   gap: 0.75rem;
   padding: 0.65rem 0.85rem;
-  border-bottom: 1px dashed var(--ns-line);
+  border-bottom: 1px solid var(--ns-line);
   color: var(--ns-ink);
   font-size: 0.875rem;
-  transition: background 120ms ease;
 }
 
 .ns-result-row:last-child {
@@ -340,7 +388,7 @@
 }
 
 .ns-result-row:hover:not(:disabled) {
-  background: rgba(255, 79, 154, 0.1);
+  background: var(--ns-hover);
 }
 
 .ns-result-row:disabled {
@@ -348,52 +396,36 @@
   cursor: not-allowed;
 }
 
-.ns-show-row {
-  display: flex;
-  align-items: center;
-  gap: 0.85rem;
-  padding: 0.5rem 0;
-  border-bottom: 1px dashed var(--ns-line);
-}
-
-.ns-show-row:last-child {
-  border-bottom: none;
-}
-
 .ns-select {
   width: 100%;
   height: 2.5rem;
-  border: 2px solid var(--input);
-  background: var(--ns-panel-2);
+  border: 1.5px solid var(--input);
+  border-radius: 0.75rem;
+  background-color: var(--ns-panel);
   color: var(--ns-ink);
   padding: 0 0.75rem;
   font-size: 0.875rem;
 }
 
 .ns-select:focus-visible {
-  border-color: var(--ns-hot);
+  border-color: var(--ns-focus);
 }
 
-/* ---- Channels: chips to pick one, tags on shelf rows --------------------- */
+/* ---- Chips: sleep timer choices, channel actions, and channel tags ------- */
 
 .ns-chip {
   display: inline-flex;
   align-items: center;
   gap: 0.5rem;
   min-height: 2.25rem;
-  padding: 0.25rem 0.75rem;
-  border: 2px solid var(--ns-line-strong);
-  background: var(--ns-panel-2);
+  padding: 0.25rem 0.9rem;
+  border: 1.5px solid var(--ns-line);
+  border-radius: 999px;
+  background-color: var(--ns-panel);
   color: var(--ns-ink);
-  font-family: var(--font-mono);
-  font-size: 0.75rem;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  font-size: 0.8rem;
+  font-weight: 500;
   white-space: nowrap;
-  transition:
-    border-color 120ms ease,
-    background 120ms ease;
 }
 
 .ns-chip:hover:not(:disabled) {
@@ -403,42 +435,13 @@
 .ns-chip:disabled {
   cursor: not-allowed;
   color: var(--ns-line-strong);
-  border-style: dashed;
 }
 
 .ns-chip[aria-checked="true"] {
-  background: var(--ns-hot);
-  border-color: var(--ns-hot);
-  color: var(--ns-on-hot);
-  box-shadow: 3px 3px 0 var(--ns-shadow);
-}
-
-.ns-chip[aria-checked="true"]:hover:not(:disabled) {
-  border-color: var(--ns-ink);
-}
-
-/* A channel with nothing turned on: it can't be picked until one is. */
-.ns-chip[data-empty="true"]:not([aria-checked="true"]) {
-  color: var(--ns-muted);
-  border-style: dashed;
-}
-
-.ns-chip-count {
-  font-weight: 400;
-  opacity: 0.75;
-}
-
-/* Actions next to the channel chips: dashed until they are used. */
-.ns-chip-action {
-  border-style: dashed;
-  color: var(--ns-muted);
-}
-
-.ns-chip-action:hover:not(:disabled),
-.ns-chip-action[aria-expanded="true"] {
-  border-style: solid;
-  color: var(--ns-hot);
-  border-color: var(--ns-hot);
+  background-image: none;
+  background-color: var(--ns-hl);
+  border-color: var(--ns-hl);
+  color: var(--ns-on-hl);
 }
 
 .ns-tag {
@@ -447,20 +450,280 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  border: 1px solid var(--ns-line-strong);
-  padding: 0 0.35rem;
+  border: 1px solid var(--ns-line);
+  border-radius: 999px;
+  padding: 0 0.55rem;
   font-size: 0.6875rem;
   line-height: 1.25rem;
   color: var(--ns-muted);
 }
 
-.ns-tag-hot {
-  border-color: var(--ns-hot);
-  color: var(--ns-hot);
+.ns-tag-on {
+  border-color: var(--ns-moss-text);
+  color: var(--ns-moss-text);
 }
 
+/* ---- Shell: sidebar and main ------------------------------------------- */
+
+.ns-shell {
+  display: grid;
+  min-height: 100dvh;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+@media (min-width: 1024px) {
+  .ns-shell {
+    grid-template-columns: 260px minmax(0, 1fr);
+  }
+  .ns-side {
+    position: sticky;
+    z-index: 20;
+    top: 0;
+    height: 100dvh;
+    overflow-y: auto;
+  }
+}
+
+/* ---- Channels in the sidebar -------------------------------------------- */
+
+.ns-channels {
+  --ns-row: 2.75rem;
+  --ns-gap: 0.25rem;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: var(--ns-gap);
+}
+
+/* One highlighter pill that glides to the picked channel. */
+.ns-glide {
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: var(--ns-row);
+  border-radius: 0.9rem;
+  background: var(--ns-hl);
+  transform: translateY(calc(var(--i, 0) * (var(--ns-row) + var(--ns-gap))));
+  transition: transform 420ms var(--ns-ease);
+  pointer-events: none;
+}
+
+.ns-channel {
+  position: relative;
+  display: flex;
+  height: var(--ns-row);
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0 1rem;
+  border-radius: 0.9rem;
+  color: var(--ns-ink);
+  font-size: 1.05rem;
+  text-align: left;
+}
+
+.ns-channel[aria-checked="true"] {
+  color: var(--ns-on-hl);
+  font-weight: 500;
+}
+
+.ns-channel:hover:not(:disabled):not([aria-checked="true"]) {
+  background: var(--ns-hover);
+}
+
+.ns-channel:disabled {
+  cursor: wait;
+}
+
+.ns-channel[data-empty="true"]:not([aria-checked="true"]) {
+  color: var(--ns-muted);
+}
+
+.ns-channel-count {
+  font-size: 0.8rem;
+  opacity: 0.75;
+}
+
+/* Channel editor: beside the sidebar on wide screens, in the flow below. */
+.ns-flyout {
+  margin-top: 0.75rem;
+}
+
+@media (min-width: 1024px) {
+  .ns-flyout {
+    position: fixed;
+    z-index: 30;
+    top: 2rem;
+    left: 276px;
+    width: min(38rem, calc(100vw - 300px));
+    max-height: calc(100dvh - 4rem);
+    margin: 0;
+    overflow-y: auto;
+  }
+}
+
+/* ---- Hero ---------------------------------------------------------------- */
+
+.ns-tag-now {
+  display: inline-block;
+  padding: 0.5rem 1rem;
+  border-radius: 999px;
+  background: var(--ns-moss);
+  color: var(--ns-ink);
+  font-size: 0.8rem;
+  font-weight: 500;
+  line-height: 1;
+  letter-spacing: 0.24em;
+  text-transform: uppercase;
+}
+
+[data-theme="dark"] .ns-tag-now {
+  color: #0e1511;
+}
+
+.ns-hero-poster {
+  outline: 4px solid var(--ns-hl);
+  outline-offset: 6px;
+}
+
+.ns-progress {
+  height: 0.625rem;
+  overflow: hidden;
+  border: 1px solid var(--ns-line);
+  border-radius: 999px;
+  background: var(--ns-panel-2);
+}
+
+/* The fill is a full-width bar scaled from the left: transform only. */
+.ns-progress > div {
+  height: 100%;
+  width: 100%;
+  transform-origin: left;
+  background: var(--ns-hl);
+  transition: transform 700ms var(--ns-ease);
+}
+
+/* ---- Up-next chips ------------------------------------------------------- */
+
+.ns-nc {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.35rem 1.1rem 0.35rem 0.35rem;
+  border: 1px solid var(--ns-line);
+  border-radius: 999px;
+  background-color: var(--ns-panel);
+  color: var(--ns-ink);
+  font-size: 0.95rem;
+  white-space: nowrap;
+}
+
+.ns-nc b {
+  display: grid;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  border-radius: 50%;
+  background: var(--ns-hl);
+  color: var(--ns-on-hl);
+  font-size: 0.85rem;
+  font-weight: 500;
+}
+
+/* ---- Poster shelf --------------------------------------------------------- */
+
+.ns-shelf {
+  position: relative;
+  overflow-x: auto;
+  overflow-y: hidden;
+  /* Room for the raised poster and its ring. */
+  padding: 1.75rem 0.75rem 1rem;
+  margin: 0 -0.75rem;
+  scrollbar-width: thin;
+}
+
+.ns-track {
+  display: flex;
+  gap: 1.5rem;
+  width: max-content;
+}
+
+.ns-item {
+  position: relative;
+  flex: none;
+  width: 9.5rem;
+  text-align: left;
+  border-radius: 0.25rem;
+  outline: none;
+  opacity: 0.9;
+  transition:
+    transform 420ms var(--ns-ease),
+    opacity 380ms var(--ns-ease);
+}
+
+/* The yellow focus ring is its own layer around the poster, so it fades and
+   settles in (opacity and transform) instead of animating an outline. */
+.ns-frame {
+  position: relative;
+  display: block;
+  aspect-ratio: 2 / 3;
+}
+
+.ns-frame::after {
+  content: "";
+  position: absolute;
+  inset: -7px;
+  border: 4px solid var(--ns-hl);
+  border-radius: 0.5rem;
+  opacity: 0;
+  transform: scale(0.95);
+  pointer-events: none;
+  transition:
+    transform 420ms var(--ns-ease),
+    opacity 300ms var(--ns-ease);
+}
+
+.ns-item:is(:focus-visible, [aria-current="true"]) {
+  opacity: 1;
+  transform: translateY(-12px) scale(1.06);
+}
+
+.ns-item:is(:focus-visible, [aria-current="true"]) .ns-frame::after {
+  opacity: 1;
+  transform: none;
+}
+
+/* While one poster has focus the others step back. */
+.ns-track:has(.ns-item:is(:focus-visible, [aria-current="true"])) .ns-item:not(:is(:focus-visible, [aria-current="true"])) {
+  opacity: 0.62;
+}
+
+.ns-item:not([aria-current="true"]):hover {
+  opacity: 1;
+}
+
+.ns-item-name {
+  margin-top: 0.7rem;
+  font-size: 0.95rem;
+  font-weight: 500;
+  line-height: 1.2;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ns-item[data-off="true"] .ns-poster {
+  filter: grayscale(0.85);
+}
+
+}
+
+/* ---- Reduced motion: nothing moves, changes are instant ------------------ */
+
 @media (prefers-reduced-motion: reduce) {
-  .ns-chip {
-    transition: none;
+  *,
+  *::before,
+  *::after {
+    transition: none !important;
+    animation: none !important;
   }
 }

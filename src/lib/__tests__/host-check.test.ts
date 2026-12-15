@@ -110,5 +110,9 @@ describe("proxy", () => {
     expect(proxy(req("/remote", { host: "tv.local:3847" })).status).toBe(307)
     expect(proxy(req("/unlock", { host: "tv.local:3847" })).headers.get("x-middleware-next")).toBe("1")
     expect(proxy(req("/api/unlock", { host: "tv.local:3847" })).headers.get("x-middleware-next")).toBe("1")
+    // The PIN page's paper grain, in both themes.
+    for (const file of ["/grain-light.png", "/grain-dark.png"]) {
+      expect(proxy(req(file, { host: "tv.local:3847" })).headers.get("x-middleware-next")).toBe("1")
+    }
   })
 })

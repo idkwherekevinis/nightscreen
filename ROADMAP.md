@@ -162,7 +162,7 @@ Project
 ## Before publishing (owner's decisions)
 
 - Choose a license and add `LICENSE` plus third-party notices (Next.js,
-  React, lucide, and the OFL text for the Jersey 25 and JetBrains Mono fonts).
+  React, lucide). The panel uses system fonts, so no font licenses ship.
 - Remove the built-in Torrentio entries and ship with no stream sources.
 - Rename the repo away from "stremio" and add "Not affiliated with Stremio".
 - Set a real maintainer address for the deb (it is a placeholder today).

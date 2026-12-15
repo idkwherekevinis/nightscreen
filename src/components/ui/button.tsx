@@ -2,32 +2,31 @@ import { Button as ButtonPrimitive } from "@base-ui/react/button"
 import { cva, type VariantProps } from "class-variance-authority"
 import { cn } from "cn"
 
-// Square, monospace and uppercase, with a hard shadow that the button
-// presses into when clicked.
+// Rounded pills in the system sans. Yellow leads; everything else is paper.
 const buttonVariants = cva(
-  "group/button inline-flex shrink-0 items-center justify-center border-2 border-transparent bg-clip-padding font-mono text-xs font-bold tracking-[0.12em] whitespace-nowrap uppercase transition-[transform,box-shadow,background-color,color,border-color] duration-75 motion-reduce:transition-none outline-none select-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ns-ink)] active:not-aria-[haspopup]:translate-x-[3px] active:not-aria-[haspopup]:translate-y-[3px] active:not-aria-[haspopup]:shadow-none disabled:pointer-events-none disabled:opacity-40 aria-invalid:border-destructive aria-invalid:ring-3 aria-invalid:ring-destructive/20 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+  "group/button inline-flex shrink-0 items-center justify-center rounded-full border-[1.5px] border-transparent bg-clip-padding text-sm font-medium whitespace-nowrap outline-none select-none focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-[var(--ns-focus)] active:not-aria-[haspopup]:scale-[0.97] disabled:pointer-events-none disabled:opacity-40 aria-invalid:border-destructive [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
   {
     variants: {
       variant: {
         default:
-          "border-primary bg-primary text-primary-foreground shadow-[3px_3px_0_0_var(--ns-shadow)] hover:border-foreground",
+          "border-primary bg-primary text-primary-foreground hover:border-foreground",
         outline:
-          "border-[var(--ns-line-strong)] bg-[var(--ns-panel)] text-foreground shadow-[3px_3px_0_0_var(--ns-shadow)] hover:border-foreground aria-expanded:border-foreground",
+          "border-[var(--ns-line)] bg-[var(--ns-panel)] bg-[image:var(--ns-tex)] text-foreground hover:border-foreground aria-expanded:border-foreground",
         secondary:
-          "border-foreground bg-foreground text-background shadow-[3px_3px_0_0_var(--ns-shadow)] hover:border-primary hover:bg-primary hover:text-primary-foreground",
+          "border-foreground bg-foreground text-background hover:border-primary hover:bg-primary hover:text-primary-foreground",
         ghost:
           "text-[var(--ns-muted)] hover:bg-muted hover:text-foreground aria-expanded:bg-muted aria-expanded:text-foreground",
         destructive:
-          "border-destructive bg-transparent text-destructive hover:bg-destructive hover:text-background",
-        link: "normal-case tracking-normal text-primary underline-offset-4 hover:underline",
+          "border-destructive bg-transparent text-destructive hover:bg-destructive hover:text-[var(--ns-bg)]",
+        link: "text-[var(--ns-link)] underline-offset-4 hover:underline",
       },
       size: {
         default:
-          "h-9 gap-2 px-3 has-data-[icon=inline-end]:pr-2.5 has-data-[icon=inline-start]:pl-2.5",
-        xs: "h-6 gap-1 px-2 text-[0.65rem] has-data-[icon=inline-end]:pr-1.5 has-data-[icon=inline-start]:pl-1.5 [&_svg:not([class*='size-'])]:size-3",
-        sm: "h-8 gap-1.5 px-2.5 text-[0.7rem] has-data-[icon=inline-end]:pr-2 has-data-[icon=inline-start]:pl-2 [&_svg:not([class*='size-'])]:size-3.5",
-        lg: "h-11 gap-2 px-4 has-data-[icon=inline-end]:pr-3.5 has-data-[icon=inline-start]:pl-3.5",
-        icon: "size-9",
+          "h-10 gap-2 px-4 has-data-[icon=inline-end]:pr-2.5 has-data-[icon=inline-start]:pl-2.5",
+        xs: "h-6 gap-1 px-2.5 text-xs has-data-[icon=inline-end]:pr-1.5 has-data-[icon=inline-start]:pl-1.5 [&_svg:not([class*='size-'])]:size-3",
+        sm: "h-8 gap-1.5 px-3.5 text-sm has-data-[icon=inline-end]:pr-2 has-data-[icon=inline-start]:pl-2 [&_svg:not([class*='size-'])]:size-3.5",
+        lg: "h-12 gap-2 px-6 text-base has-data-[icon=inline-end]:pr-3.5 has-data-[icon=inline-start]:pl-3.5",
+        icon: "size-10",
         "icon-xs": "size-6 [&_svg:not([class*='size-'])]:size-3",
         "icon-sm": "size-8",
         "icon-lg": "size-11",
