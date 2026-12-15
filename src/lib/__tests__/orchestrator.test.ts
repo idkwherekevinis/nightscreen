@@ -444,10 +444,10 @@ describe("Sleep timer", () => {
     await expect(orch.setSleepTimer(100_000)).rejects.toThrow(/between/)
   })
 
-  it("stops on the next status check if the time passed during a restart", async () => {
+  it("stops at startup if the time passed during a restart", async () => {
     await startPlaying()
     memStore.runtime.sleep = { at: new Date(Date.now() - 1000).toISOString() }
-    await orch.getStatus()
+    await orch.initOrchestrator()
     expect(memStore.runtime.running).toBe(false)
   })
 
@@ -864,7 +864,7 @@ describe("The 90-minute cap past the expected end", () => {
 })
 
 describe("A server restart while TV mode runs", () => {
-  it("sets the advance timer and stay-awake up again on the first status check", async () => {
+  it("sets the advance timer and stay-awake up again at startup", async () => {
     memStore.policy.stayAwake = true
     await startAndPlay()
     // A new server process: no timers, fresh in-memory state.
@@ -874,7 +874,7 @@ describe("A server restart while TV mode runs", () => {
     delete g.__nightscreenOrch
     stayAwakeCalls.length = 0
 
-    await orch.getStatus()
+    await orch.initOrchestrator()
     expect(stayAwakeCalls).toEqual([true])
     await vi.advanceTimersByTimeAsync(25 * 60_000)
     await waitForPending(2)

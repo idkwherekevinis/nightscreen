@@ -75,7 +75,7 @@ type GlobalOrchestrator = {
   sleepTimer?: ReturnType<typeof setTimeout> | null
   /**
    * Set once this server process has set up its timers. A restarted server
-   * starts with none, so the first status check re-arms them (see getStatus).
+   * starts with none, so startup re-arms them (see initOrchestrator).
    */
   restored?: boolean
   /** Checks mpv's position to show "Up next" near the end of the episode. */
@@ -1409,22 +1409,29 @@ function describeResume(resume: ResumePoint): string {
   return `Start picks up S${resume.season}E${resume.episode} at ${formatClock(resume.positionSec)}`
 }
 
-export async function getStatus(): Promise<AppStore> {
+/**
+ * Runs once when the server starts (see instrumentation.ts). A status read
+ * never changes anything, so whatever a restart lost is set up here.
+ */
+export async function initOrchestrator(): Promise<void> {
   const store = await readStore()
+  if (!store.runtime.running) return
   // Catches a sleep time that passed while the app was restarting.
-  if (store.runtime.running && sleepDue(store)) return stopTv({ notice: SLEEP_NOTICE })
-  if (store.runtime.running) restoreAfterRestart(store)
-  if (store.runtime.running && store.runtime.sleep?.at && !orchState().sleepTimer) {
+  if (sleepDue(store)) {
+    await stopTv({ notice: SLEEP_NOTICE })
+    return
+  }
+  restoreAfterRestart(store)
+  if (store.runtime.sleep?.at && !orchState().sleepTimer) {
     armSleepTimer(store.runtime.sleep.at)
   }
-  return store
 }
 
 /**
  * Timers live in memory, so a server restarted while TV mode runs (an update,
  * a crash) has none: nothing would move on if mpv's "ended" report got lost,
- * and the keep-awake helper ended with the old server. The first status check
- * in a new process sets them up again from what the store remembers.
+ * and the keep-awake helper ended with the old server. Startup sets them up
+ * again from what the store remembers.
  */
 function restoreAfterRestart(store: AppStore) {
   const state = orchState()

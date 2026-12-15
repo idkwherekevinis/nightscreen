@@ -1,7 +1,7 @@
 import type { Metadata, Viewport } from "next"
 import { Remote } from "@/components/remote"
 import { clientStore } from "@/lib/client-store"
-import { getStatus } from "@/lib/orchestrator"
+import { readStore } from "@/lib/store"
 
 export const dynamic = "force-dynamic"
 
@@ -17,6 +17,6 @@ export const viewport: Viewport = {
 
 export default async function RemotePage() {
   // No play history (server-only, large) and no raw addon URLs (debrid keys).
-  const initial = clientStore(await getStatus())
+  const initial = clientStore(await readStore())
   return <Remote initial={initial} />
 }
