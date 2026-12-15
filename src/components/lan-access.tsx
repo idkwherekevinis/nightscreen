@@ -49,7 +49,7 @@ export function LanAccess() {
   return (
     <div className="ns-panel space-y-4 p-5 md:p-6">
       <div>
-        <h3 className="font-display text-3xl uppercase leading-none text-[var(--ns-ink)]">Phone remote</h3>
+        <h3 className="ns-title">Phone remote</h3>
         <p className="text-sm text-[var(--ns-muted)]">
           Off, only this computer can open Nightscreen. On, other devices on your Wi-Fi can use the
           panel and the remote once they enter the PIN.
@@ -99,7 +99,7 @@ export function LanAccess() {
         </p>
       ) : null}
       {error ? (
-        <p role="alert" className="text-sm text-red-400">
+        <p role="alert" className="text-sm text-[var(--ns-warn)]">
           {error}
         </p>
       ) : null}
