@@ -22,6 +22,7 @@ import { ThemeToggle } from "@/components/theme-toggle"
 import { usePoll } from "@/hooks/use-poll"
 import type { AppStore } from "@/lib/types"
 import type { PlaybackState } from "@/lib/mpv-ipc"
+import { nextLabel } from "@/lib/labels"
 import { goToUnlockIfLocked } from "@/lib/locked"
 import { effectiveOrder } from "@/lib/show-settings"
 import { activeChannel, channelHasShow, channelLabel, enabledInChannel } from "@/lib/channels"
@@ -140,6 +141,8 @@ export function Remote({ initial }: { initial: AppStore }) {
   const channel = activeChannel(store)
   // Start picks from the shows that are on in the active channel.
   const noneEnabled = enabledInChannel(store, channel) === 0
+  // A film isn't an episode, so the skip-ahead control doesn't call it one.
+  const advance = onAir ? nextLabel(npShow) : null
   // What's on came from another channel: the next pick won't.
   const fromElsewhere = onAir && !!channel && !!npShow && !channelHasShow(channel, npShow)
   const hint = !hasPlayer && !problem && !notice && !(noneEnabled && !onAir)
@@ -292,14 +295,14 @@ export function Remote({ initial }: { initial: AppStore }) {
 
         <section className="grid grid-cols-2 gap-3" aria-label="Episodes">
           <RemoteButton
-            label={onAir ? (npShow?.kind === "movie" ? "Next title" : "Next episode") : "Start with the next title"}
+            label={advance ?? "Start with the next title"}
             wide
             disabled={pending || (!onAir && noneEnabled)}
             onClick={() => tv("next")}
           >
             <SkipForward className="size-5 shrink-0" />
-            <span className="min-[400px]:hidden">Next</span>
-            <span className="hidden min-[400px]:inline">{npShow?.kind === "movie" ? "Next title" : "Next episode"}</span>
+            <span className="min-[400px]:hidden">{advance === "Up next" ? "Up next" : "Next"}</span>
+            <span className="hidden min-[400px]:inline">{advance ?? "Next episode"}</span>
           </RemoteButton>
           <RemoteButton
             label={onAir ? "New title" : "Start with a new title"}

@@ -9,6 +9,7 @@ import { PosterArt } from "@/components/poster-art"
 import { SleepTimer } from "@/components/sleep-timer"
 import { usePoll } from "@/hooks/use-poll"
 import { channelLabel } from "@/lib/channels"
+import { nextLabel } from "@/lib/labels"
 import { enter, useOnChange } from "@/lib/motion"
 import { effectiveOrder } from "@/lib/show-settings"
 import type { AppStore, Channel } from "@/lib/types"
@@ -128,7 +129,7 @@ export function Hero({
         )}
         <Button size="lg" variant="outline" disabled={pending || (!onAir && enabledCount === 0)} onClick={() => onAction("next")}>
           <SkipForward />
-          {onAir ? (isFilm ? "Next title" : "Next episode") : "Start with next"}
+          {onAir ? nextLabel(npShow) : "Start with next"}
         </Button>
         <Button size="lg" variant="outline" disabled={pending || (!onAir && enabledCount === 0)} onClick={() => onAction("skip-show")}>
           <Shuffle />

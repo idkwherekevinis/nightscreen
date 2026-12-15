@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { episodeCode, playLabel } from "@/lib/labels"
+import { episodeCode, nextLabel, playLabel } from "@/lib/labels"
 
 describe("playLabel", () => {
   it("shows an episode as SxEy", () => {
@@ -12,6 +12,16 @@ describe("playLabel", () => {
     expect(playLabel({ kind: "movie", year: "1999" }, ep)).toBe("Film · 1999")
     expect(playLabel({ kind: "movie", year: "2010–2012" }, ep)).toBe("Film · 2010")
     expect(playLabel({ kind: "movie" }, ep)).toBe("Film")
+  })
+})
+
+describe("nextLabel", () => {
+  it("says Up next for a film and Next episode for a show", () => {
+    expect(nextLabel({ kind: "movie", year: "1999" })).toBe("Up next")
+    expect(nextLabel({ kind: "movie" })).toBe("Up next")
+    expect(nextLabel({ kind: "series" })).toBe("Next episode")
+    expect(nextLabel({})).toBe("Next episode")
+    expect(nextLabel(undefined)).toBe("Next episode")
   })
 })
 
