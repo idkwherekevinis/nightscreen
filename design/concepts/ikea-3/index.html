@@ -1,0 +1,278 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nightscreen — Blueprint Ruled</title>
+<script>
+(function(){var t;try{t=localStorage.getItem('ns-theme')}catch(e){}
+if(t!=='light'&&t!=='dark')t=matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light';
+document.documentElement.dataset.theme=t})();
+</script>
+<style>
+:root{
+  --bg:#f3ead6;--bg2:#e9dcbf;--card:#fffaf0;
+  --ink:#1d1a16;--mute:#574e41;
+  --blue:#2f5fd0;--blueT:#2f5fd0;--onblue:#ffffff;
+  --moss:#3f9e6a;--mossT:#23704a;
+  --pink:#ff9bb8;--hi:#ffcf3f;--onacc:#1d1a16;
+  --line:#2f5fd0;--line2:rgba(47,95,208,.35);
+  --grid:rgba(47,95,208,.13);--grid2:rgba(47,95,208,.26);
+  --sh:#2f5fd0;--stageBg:#f3ead6;
+}
+[data-theme=dark]{
+  --bg:#0d1b3d;--bg2:#13275a;--card:#172f68;
+  --ink:#f1f4ff;--mute:#b3c2ec;
+  --blue:#2f5fd0;--blueT:#8fb1ff;--onblue:#ffffff;
+  --moss:#3f9e6a;--mossT:#6fd39a;
+  --pink:#ff9bb8;--hi:#ffcf3f;--onacc:#0d1b3d;
+  --line:#5f8cf0;--line2:rgba(120,160,255,.4);
+  --grid:rgba(120,160,255,.10);--grid2:rgba(120,160,255,.2);
+  --sh:#4f82ff;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html{background:var(--bg)}
+body{width:1440px;margin:0 auto;color:var(--ink);font-family:"Helvetica Neue",Helvetica,Arial,sans-serif;line-height:1.4;
+  background-color:var(--bg);
+  background-image:linear-gradient(var(--grid2) 1px,transparent 1px),linear-gradient(90deg,var(--grid2) 1px,transparent 1px),linear-gradient(var(--grid) 1px,transparent 1px),linear-gradient(90deg,var(--grid) 1px,transparent 1px);
+  background-size:120px 120px,120px 120px,24px 24px,24px 24px}
+.mono,.lab,.dim span,h2.sec,.tick{font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace}
+h2.sec{font-size:15px;font-weight:700;letter-spacing:.18em;text-transform:uppercase;padding:36px 24px 12px;display:flex;align-items:center;gap:10px}
+h2.sec b{background:var(--blue);color:var(--onblue);padding:3px 9px}
+.rule{border:1px solid var(--line);position:relative;background:var(--card)}
+.rule::before,.rule::after{content:"";position:absolute;width:22px;height:22px;pointer-events:none;border:2px solid var(--ink)}
+.rule::before{left:-6px;top:-6px;border-right:0;border-bottom:0}
+.rule::after{right:-6px;bottom:-6px;border-left:0;border-top:0}
+.dim{display:flex;align-items:center;gap:10px;color:var(--mute);font-size:15px}
+.dim::before,.dim::after{content:"";flex:1;height:9px;border:1px solid var(--blueT);border-top:0;border-bottom:0;background:linear-gradient(var(--blueT),var(--blueT)) center/100% 1px no-repeat}
+.dim span{letter-spacing:.12em;text-transform:uppercase}
+.lab{display:inline-block;background:var(--hi);color:#1d1a16;font-weight:700;font-size:20px;letter-spacing:.14em;padding:6px 12px;border:1px solid #1d1a16}
+/* theme toggle */
+#tg{position:fixed;top:14px;right:16px;z-index:50;font:700 14px ui-monospace,Menlo,monospace;letter-spacing:.1em;text-transform:uppercase;background:var(--card);color:var(--ink);border:2px solid var(--ink);padding:8px 14px;cursor:pointer;box-shadow:4px 4px 0 var(--sh)}
+#tg:focus-visible{outline:3px solid var(--pink);outline-offset:2px}
+#tg .d{display:none}[data-theme=dark] #tg .d{display:inline}[data-theme=dark] #tg .l{display:none}
+/* 01 panel */
+.fit{width:1440px;height:810px;overflow:hidden;position:relative;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+.stage{width:1920px;height:1080px;transform:scale(.75);transform-origin:0 0;padding:44px 64px 40px;display:grid;grid-template-columns:1.5fr 1fr;grid-template-rows:auto 1fr auto;gap:28px 48px}
+.mast{grid-column:1/3;display:flex;align-items:flex-end;gap:36px;border-bottom:3px solid var(--blueT);padding-bottom:12px}
+.wm{font-weight:800;letter-spacing:-.03em}
+.mast .wm{font-size:78px;line-height:.9}
+.wm i{font-style:normal;color:var(--blueT)}
+.chips{display:flex;gap:0}
+.chip{font-size:24px;padding:8px 20px;border:1px solid var(--line);margin-left:-1px;background:var(--card)}
+.chip.on{background:var(--blue);border-color:var(--blue);color:var(--onblue);font-weight:700}
+.mast .info{margin-left:auto;text-align:right;font-size:20px;color:var(--mute);line-height:1.5}
+.now{display:grid;grid-template-columns:270px 1fr;gap:36px;padding:28px;box-shadow:12px 12px 0 var(--sh)}
+.cover{aspect-ratio:3/4;background:var(--blue);position:relative;border:1px solid var(--ink);overflow:hidden}
+.cover i{position:absolute;display:block}
+.cover .c1{width:190px;height:190px;border-radius:50%;background:var(--pink);right:-40px;top:70px}
+.cover .c2{left:0;right:0;bottom:0;height:130px;background:var(--moss);border-top:2px solid #1d1a16}
+.cover .c3{width:90px;height:90px;background:var(--hi);left:34px;bottom:90px;border:2px solid #1d1a16}
+.cover span{position:absolute;left:0;top:0;background:#fffaf0;color:#1d1a16;font-weight:800;font-size:30px;line-height:1.05;padding:10px 14px;letter-spacing:-.01em;border-right:2px solid #1d1a16;border-bottom:2px solid #1d1a16}
+.now h1{font-size:76px;line-height:.95;font-weight:800;letter-spacing:-.035em;margin:14px 0 12px}
+.now .ep{font-size:30px}
+.now .ep u{text-decoration:none;box-shadow:inset 0 -.45em 0 var(--hi);color:var(--ink)}
+[data-theme=dark] .now .ep u{box-shadow:none;border-bottom:4px solid var(--hi)}
+.now .sub{font-size:24px;color:var(--mute);margin-top:10px}
+.now .dim{margin-top:16px}
+.prog{height:34px;border:1px solid var(--line);margin-top:8px;background:var(--bg);position:relative;background-image:repeating-linear-gradient(90deg,transparent 0 47px,var(--line2) 47px 48px)}
+.prog i{position:absolute;inset:0 48% 0 0;background:var(--blue)}
+.prog b{position:absolute;left:52%;top:-9px;bottom:-9px;width:6px;background:var(--pink);border:1px solid var(--ink)}
+.tm{display:flex;justify-content:space-between;font-size:23px;margin-top:10px;white-space:nowrap}
+.tm2{font-size:21px;color:var(--mute);margin-top:4px;white-space:nowrap}
+.btns{display:flex;gap:0;margin-top:16px;flex-wrap:wrap}
+.b{font-size:22px;padding:8px 18px;border:1px solid var(--line);margin-left:-1px;background:var(--card)}
+.b.y{background:var(--pink);border-color:#1d1a16;color:#1d1a16;font-weight:700}
+.side{display:flex;flex-direction:column;gap:24px}
+.next{padding:26px 32px 22px;box-shadow:9px 9px 0 var(--sh)}
+.next .h{font-size:22px;font-weight:700;letter-spacing:.16em;text-transform:uppercase;color:var(--blueT);margin-bottom:16px;font-family:ui-monospace,Menlo,monospace}
+.tl{list-style:none;position:relative;font-size:26px}
+.tl::before{content:"";position:absolute;left:112px;top:14px;bottom:14px;border-left:2px solid var(--blueT)}
+.tl li{display:grid;grid-template-columns:96px 34px 1fr;align-items:center;padding:9px 0}
+.tl time{font:700 24px ui-monospace,Menlo,monospace;color:var(--mossT);text-align:right}
+.tl em{width:16px;height:16px;background:var(--card);border:3px solid var(--blueT);justify-self:center;position:relative}
+.tl li:first-child em{background:var(--hi);border-color:var(--ink)}
+.tl small{display:block;font-size:19px;color:var(--mute)}
+.note{border-left:6px solid var(--moss);padding:6px 0 6px 20px;font-size:25px;line-height:1.3;color:var(--mute);margin-top:auto;background:var(--bg)}
+/* shelf */
+.shelf{grid-column:1/3;display:flex;flex-direction:column;gap:6px}
+.shelf .dim{font-size:18px}
+.rail{display:flex;gap:12px;align-items:flex-end;height:332px;padding:0 20px;border-bottom:14px solid var(--blue);position:relative}
+.rail::after{content:"";position:absolute;left:0;right:0;bottom:-14px;height:14px;background:repeating-linear-gradient(90deg,transparent 0 79px,var(--bg) 79px 81px)}
+.sp{width:112px;height:292px;flex:none;border:1px solid var(--ink);background:var(--sp);color:var(--spf);position:relative;overflow:hidden}
+.sp::before{content:"";position:absolute;left:0;right:0;top:0;height:40px;background:var(--bd);border-bottom:1px solid #1d1a16}
+.sp b{position:absolute;left:0;right:0;top:9px;text-align:center;font:700 16px ui-monospace,Menlo,monospace;color:#1d1a16;letter-spacing:.1em}
+.sp p{position:absolute;left:0;right:0;top:52px;bottom:12px;writing-mode:vertical-rl;font-weight:800;font-size:20px;letter-spacing:-.01em;white-space:nowrap;display:flex;align-items:flex-start;justify-content:center;margin:0 auto}
+.sp.on{height:320px;box-shadow:8px 8px 0 var(--sh);border:3px solid var(--ink);z-index:2;margin-bottom:0;transform:translateY(-12px)}
+.s1{--sp:var(--blue);--spf:#fff;--bd:var(--hi)}
+.s2{--sp:var(--pink);--spf:#1d1a16;--bd:#fffaf0}
+.s3{--sp:var(--card);--spf:var(--ink);--bd:var(--pink)}
+.s4{--sp:var(--moss);--spf:#1d1a16;--bd:var(--hi)}
+.s5{--sp:var(--hi);--spf:#1d1a16;--bd:var(--pink)}
+.s6{--sp:var(--bg2);--spf:var(--ink);--bd:#fffaf0}
+/* 02 brand */
+.brand{display:grid;grid-template-columns:1fr 1fr;gap:34px;padding:20px 30px 36px}
+.pg{padding:30px 34px 34px}
+.pg h3{font:700 17px ui-monospace,Menlo,monospace;letter-spacing:.16em;text-transform:uppercase;margin-bottom:18px;color:var(--blueT)}
+.lock{display:flex;align-items:center;gap:24px}
+.lock .wm{font-size:76px;line-height:.9}
+.lg .f1{fill:var(--blue)}.lg .s1{stroke:var(--ink)}.lg .f2{fill:var(--pink)}.lg .f3{fill:var(--hi)}.lg .f4{fill:var(--bg)}
+.pg p.cap{margin-top:18px;font-size:16px;color:var(--mute);max-width:520px}
+.sw-t{font:700 13px ui-monospace,Menlo,monospace;letter-spacing:.14em;text-transform:uppercase;color:var(--mute);margin:14px 0 8px}
+.sw{display:grid;grid-template-columns:repeat(4,1fr);gap:0}
+.sw div{height:92px;padding:8px 10px;font:12px/1.35 ui-monospace,Menlo,monospace;border:1px solid var(--line);margin-left:-1px;display:flex;align-items:flex-end}
+.ty .a{font-weight:800;font-size:64px;line-height:1;letter-spacing:-.035em}
+.ty .tb{font:700 30px ui-monospace,Menlo,monospace;color:var(--mossT);margin:12px 0}
+.ty .c{font-size:19px;max-width:620px;color:var(--mute)}
+/* 03 landing */
+.land{border-top:1px solid var(--line);background:rgba(0,0,0,0)}
+.nav{display:flex;align-items:center;gap:30px;padding:22px 56px;border-bottom:3px solid var(--blueT);font-size:19px;background:var(--bg)}
+.nav .wm{font-size:38px;margin-right:auto}
+.nav .cta{background:var(--blue);color:var(--onblue);font-weight:700;padding:8px 20px}
+.hero{padding:56px 56px 64px;display:grid;grid-template-columns:1.1fr 1fr;gap:56px;align-items:center}
+.eyebrow{font:700 20px ui-monospace,Menlo,monospace;letter-spacing:.16em;text-transform:uppercase;color:var(--blueT);margin-bottom:14px}
+.hero h1{font-size:112px;line-height:.92;font-weight:800;letter-spacing:-.045em}
+.hero h1 u{text-decoration:none;color:var(--blueT)}
+.hero p{font-size:22px;max-width:560px;margin:26px 0;color:var(--mute)}
+.hero .cta{display:inline-block;font-size:24px;font-weight:700;background:var(--blue);color:var(--onblue);border:2px solid var(--ink);padding:14px 30px;box-shadow:7px 7px 0 var(--sh)}
+.collage{display:grid;grid-template-columns:repeat(3,1fr);gap:22px;padding:22px;background:var(--card);box-shadow:10px 10px 0 var(--sh)}
+.pc .a{aspect-ratio:3/4;background:var(--c);border:1px solid var(--ink);position:relative;overflow:hidden}
+.pc .a::before{content:"";position:absolute;inset:0;background:var(--shp)}
+.pc p{font-weight:800;font-size:23px;line-height:1.15;margin-top:10px;min-height:54px}
+.pc small{display:block;font:14px ui-monospace,Menlo,monospace;color:var(--mute);letter-spacing:.08em}
+.k1{--c:var(--moss);--shp:radial-gradient(circle at 65% 35%,var(--pink) 0 26%,transparent 27%),linear-gradient(0deg,var(--blue) 0 30%,transparent 30%)}
+.k2{--c:var(--blue);--shp:radial-gradient(circle at 60% 40%,var(--pink) 0 24%,transparent 25%),linear-gradient(0deg,var(--moss) 0 34%,transparent 34%)}
+.k3{--c:var(--hi);--shp:repeating-linear-gradient(0deg,var(--blue) 0 10px,transparent 10px 30px)}
+.scrap{grid-column:1/4;border:1px solid var(--line);padding:10px 16px;font:19px ui-monospace,Menlo,monospace;background:var(--bg)}
+.feats{display:grid;grid-template-columns:repeat(2,1fr);gap:34px 40px;padding:20px 56px 56px}
+.f{padding:30px 30px 28px;box-shadow:8px 8px 0 var(--sh)}
+.f .n{position:absolute;top:-1px;left:-1px;background:var(--blue);color:var(--onblue);font:700 24px ui-monospace,Menlo,monospace;padding:4px 14px}
+.f h3{font-weight:800;font-size:40px;line-height:1;letter-spacing:-.025em;margin:26px 0 10px}
+.f p{font-size:20px;color:var(--mute)}
+.foot{background:var(--bg2);border-top:3px solid var(--blueT);padding:30px 56px;display:flex;justify-content:space-between;align-items:center;font-size:17px;color:var(--mute)}
+.foot .wm{font-size:42px;color:var(--ink)}
+</style>
+</head>
+<body>
+<button id="tg" type="button" aria-label="Toggle light or dark theme"><span class="l">☀ Light</span><span class="d">☾ Dark</span></button>
+<script>
+document.getElementById('tg').onclick=function(){var r=document.documentElement,t=r.dataset.theme==='dark'?'light':'dark';r.dataset.theme=t;try{localStorage.setItem('ns-theme',t)}catch(e){}};
+</script>
+
+<h2 class="sec"><b>01</b> Panel — 1920×1080 at 75%</h2>
+<div class="fit"><div class="stage">
+  <div class="mast">
+    <div class="wm">Night<i>screen</i></div>
+    <div class="chips"><span class="chip on">Everything</span><span class="chip">Comfy</span><span class="chip">Action</span><span class="chip">Movie night</span></div>
+    <div class="info">Tuesday night<br>Remote: 192.168.1.24:3847/remote</div>
+  </div>
+  <div class="now rule">
+    <div class="cover"><i class="c1"></i><i class="c2"></i><i class="c3"></i><span>NIGHT<br>BUS 9</span></div>
+    <div>
+      <div class="lab">NOW PLAYING</div>
+      <h1>Night Bus 9</h1>
+      <div class="ep">“<u>The Last Stop Before Morning</u>”</div>
+      <div class="sub">Season 2, episode 5</div>
+      <div class="dim"><span>Runtime 24:00</span></div>
+      <div class="prog"><i></i><b></b></div>
+      <div class="tm"><span>12:08 in</span><span>11:52 left</span></div>
+      <div class="tm2">Sleep timer: end of this one</div>
+      <div class="btns"><span class="b y">Skip intro</span><span class="b">Next ▶</span><span class="b">Replay</span><span class="b">Stop</span><span class="b">Skip title</span></div>
+    </div>
+  </div>
+  <div class="side">
+    <div class="next rule"><div class="h">Up next</div>
+      <ol class="tl">
+        <li><time>9:30</time><em></em><div>Night Bus 9<small>S2E6</small></div></li>
+        <li><time>10:15</time><em></em><div>Tidewatch<small>S1E3</small></div></li>
+        <li><time>11:00</time><em></em><div>Paper Comet<small>Film</small></div></li>
+        <li><time>12:40</time><em></em><div>Kitchen Ghosts<small>S3E9</small></div></li>
+      </ol></div>
+    <div class="note">Playback continues on its own. No input needed.</div>
+  </div>
+  <div class="shelf">
+    <div class="dim"><span>The shelf · 12 titles</span></div>
+    <div class="rail">
+      <div class="sp s1 on"><b>01</b><p>Night Bus 9</p></div>
+      <div class="sp s2"><b>02</b><p>Tidewatch</p></div>
+      <div class="sp s3"><b>03</b><p>Paper Comet</p></div>
+      <div class="sp s4"><b>04</b><p>Kitchen Ghosts</p></div>
+      <div class="sp s5"><b>05</b><p>Hollow Summer</p></div>
+      <div class="sp s6"><b>06</b><p>Ember &amp; Ash</p></div>
+      <div class="sp s1"><b>07</b><p>Glasswing</p></div>
+      <div class="sp s4"><b>08</b><p>Orchard Protocol</p></div>
+      <div class="sp s3"><b>09</b><p>The Salt Road</p></div>
+      <div class="sp s2"><b>10</b><p>The Long Lantern</p></div>
+      <div class="sp s5"><b>11</b><p>Low Tide Radio</p></div>
+      <div class="sp s6"><b>12</b><p>Cinder Court</p></div>
+    </div>
+  </div>
+</div></div>
+
+<h2 class="sec"><b>02</b> Brand</h2>
+<div class="brand">
+  <div class="pg rule"><h3>Logo</h3>
+    <div class="lock">
+      <svg class="lg" width="130" height="130" viewBox="0 0 100 100"><rect class="f1 s1" x="10" y="14" width="80" height="72" stroke-width="4"/><circle class="f2" cx="54" cy="46" r="22"/><circle class="f1" cx="64" cy="40" r="19"/><rect class="f3 s1" x="18" y="62" width="22" height="16" stroke-width="3"/><path d="M10 14h-6M10 86h-6M90 14h6M90 86h6" stroke="currentColor" stroke-width="3"/></svg>
+      <div class="wm">Night<i>screen</i></div>
+    </div>
+    <p class="cap">A square screen, a pink crescent moon and one highlighter block. Square corners, ruled edges, ticks at the corners.</p>
+  </div>
+  <div class="pg rule"><h3>Palette</h3>
+    <div class="sw-t">Light mode</div>
+    <div class="sw">
+      <div style="background:#f3ead6;color:#1d1a16">Paper<br>#F3EAD6</div>
+      <div style="background:#e9dcbf;color:#1d1a16">Paper 2<br>#E9DCBF</div>
+      <div style="background:#fffaf0;color:#1d1a16">Card<br>#FFFAF0</div>
+      <div style="background:#1d1a16;color:#f3ead6">Ink<br>#1D1A16</div>
+      <div style="background:#2f5fd0;color:#fff">Blueprint<br>#2F5FD0</div>
+      <div style="background:#3f9e6a;color:#1d1a16">Moss<br>#3F9E6A</div>
+      <div style="background:#ff9bb8;color:#1d1a16">Pink<br>#FF9BB8</div>
+      <div style="background:#ffcf3f;color:#1d1a16">Highlighter<br>#FFCF3F</div>
+    </div>
+    <div class="sw-t">Dark mode</div>
+    <div class="sw">
+      <div style="background:#0d1b3d;color:#f1f4ff">Navy<br>#0D1B3D</div>
+      <div style="background:#13275a;color:#f1f4ff">Navy 2<br>#13275A</div>
+      <div style="background:#172f68;color:#f1f4ff">Card<br>#172F68</div>
+      <div style="background:#f1f4ff;color:#0d1b3d">Ink<br>#F1F4FF</div>
+      <div style="background:#8fb1ff;color:#0d1b3d">Blue text<br>#8FB1FF</div>
+      <div style="background:#6fd39a;color:#0d1b3d">Moss text<br>#6FD39A</div>
+      <div style="background:#ff9bb8;color:#0d1b3d">Pink<br>#FF9BB8</div>
+      <div style="background:#ffcf3f;color:#0d1b3d">Highlighter<br>#FFCF3F</div>
+    </div>
+  </div>
+  <div class="pg rule ty" style="grid-column:1/3"><h3>Type — all system fonts</h3>
+    <div class="a">Helvetica Neue / Arial Bold — headlines</div>
+    <div class="tb">Monospace for labels, times and dimensions</div>
+    <div class="c">Helvetica or Arial for body copy. Headlines tight, bodies loose. Labels are small, spaced capitals set in the system monospace.</div>
+  </div>
+</div>
+
+<h2 class="sec"><b>03</b> Landing page</h2>
+<div class="land">
+  <div class="nav"><div class="wm">Night<i>screen</i></div><span>Features</span><span>Remote</span><span>Docs</span><span class="cta">Download</span></div>
+  <div class="hero">
+    <div>
+      <div class="eyebrow">A TV channel for one person</div>
+      <h1>Your shelf. <u>On&nbsp;its&nbsp;own.</u></h1>
+      <p>Build a shelf of movies and shows. Nightscreen plays them fullscreen, one after another, all night, with no clicking required.</p>
+      <span class="cta">Download — free</span>
+    </div>
+    <div class="collage rule">
+      <div class="pc k1"><div class="a"></div><p>Kitchen Ghosts</p><small>S3 · 9 eps</small></div>
+      <div class="pc k2"><div class="a"></div><p>Night Bus 9</p><small>S2 · 12 eps</small></div>
+      <div class="pc k3"><div class="a"></div><p>Tidewatch</p><small>S1 · 8 eps</small></div>
+      <div class="scrap">Now playing · S2E5</div>
+    </div>
+  </div>
+  <div class="feats">
+    <div class="f rule"><div class="n">1</div><h3>Keeps going</h3><p>When an episode or film ends, the next one starts. Shuffle across your whole shelf or play a few in a row before hopping. Resume where you stopped and skip intros.</p></div>
+    <div class="f rule"><div class="n">2</div><h3>Channels</h3><p>Group movies and shows into “Comfy”, “Action” or “Movie night” and switch whenever the mood does.</p></div>
+    <div class="f rule"><div class="n">3</div><h3>Phone as remote</h3><p>Pause, skip, volume and next-title from the couch. No app to install — just a web address.</p></div>
+    <div class="f rule"><div class="n">4</div><h3>Local and private</h3><p>Plays your own files first. Everything runs on your computer. Add a PIN for the shared Wi-Fi.</p></div>
+  </div>
+  <div class="foot"><div class="wm">Night<i>screen</i></div><div>macOS / Linux / Windows · uses mpv</div></div>
+</div>
+</body>
+</html>

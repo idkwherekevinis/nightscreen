@@ -1,0 +1,241 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nightscreen — Soft Flatpack</title>
+<script>
+(function(){var t;try{t=localStorage.getItem("ns-theme")}catch(e){}
+if(t!=="light"&&t!=="dark")t=matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light";
+document.documentElement.dataset.theme=t})();
+</script>
+<style>
+:root,[data-theme=light]{
+  --page:#e9dcbf;--bg:#f3ead6;--card:#fffaf0;--line:#1d1a16;--rule:#cdbf9a;
+  --text:#1d1a16;--mute:#5b5346;
+  --moss:#3f9e6a;--mosst:#26704a;--blue:#2f5fd0;--bluet:#2650c0;--pink:#ff9bb8;--yel:#ffcf3f;
+  --ring:#2f5fd0;--onblue:#ffffff;--onacc:#1d1a16;--deep:#1d1a16;--shadow:#1d1a16;--tint:#e0efe0;
+  color-scheme:light}
+[data-theme=dark]{
+  --page:#0a1612;--bg:#0f1f1a;--card:#1b352b;--line:#4f7a67;--rule:#2f5144;
+  --text:#f3ead6;--mute:#b6c8bc;
+  --moss:#3f9e6a;--mosst:#5cc58b;--blue:#2f5fd0;--bluet:#8fb0ff;--pink:#ff9bb8;--yel:#ffcf3f;
+  --ring:#8fb0ff;--onblue:#ffffff;--onacc:#0f1f1a;--deep:#0a1612;--shadow:#2f5a49;--tint:#183b2d;
+  color-scheme:dark}
+:root{--f:-apple-system,"Segoe UI",Helvetica,Arial,sans-serif}
+*{box-sizing:border-box;margin:0;padding:0}
+body{width:1440px;margin:0 auto;background:var(--page);color:var(--text);font-family:var(--f);line-height:1.4}
+#tg{position:fixed;top:14px;right:14px;z-index:99;font:700 16px/1 var(--f);display:flex;gap:8px;align-items:center;padding:11px 18px;border-radius:999px;border:2px solid var(--line);background:var(--yel);color:#1d1a16;cursor:pointer;box-shadow:3px 3px 0 var(--shadow)}
+#tg .d{display:none}[data-theme=dark] #tg .d{display:inline}[data-theme=dark] #tg .l{display:none}
+h2.sec{font:700 16px/1 var(--f);letter-spacing:.14em;text-transform:uppercase;padding:36px 28px 14px;color:var(--text)}
+h2.sec b{background:var(--yel);color:#1d1a16;padding:5px 10px;margin-right:10px;border-radius:8px}
+.fit{width:1440px;height:810px;overflow:hidden;position:relative;background:var(--bg)}
+.stage{width:1920px;height:1080px;transform:scale(.75);transform-origin:0 0;padding:44px 64px 40px;display:grid;grid-template-columns:1.5fr 1fr;grid-template-rows:auto 1fr auto;gap:30px 44px;background:var(--bg)}
+.wm{font:800 70px/1 var(--f);letter-spacing:-.035em}
+.wm i{font-style:normal;color:var(--mosst)}
+.mast{grid-column:1/3;display:flex;align-items:center;gap:36px}
+.chips{display:flex;gap:12px}
+.chip{font-size:24px;padding:9px 22px;border:2px solid var(--line);border-radius:999px;background:var(--card);color:var(--text)}
+.chip.on{background:var(--pink);color:var(--onacc);font-weight:700}
+.issue{margin-left:auto;text-align:right;font-size:22px;color:var(--mute)}
+.now{display:grid;grid-template-columns:330px 1fr;gap:44px;padding:36px;background:var(--card);border:2px solid var(--line);border-radius:20px;box-shadow:8px 8px 0 var(--shadow);align-items:center}
+.cover{aspect-ratio:3/4;background:var(--moss);position:relative;border-radius:16px;overflow:hidden;border:2px solid var(--line)}
+.cover::before{content:"";position:absolute;width:230px;height:230px;border-radius:50%;background:var(--pink);right:-50px;top:36px}
+.cover::after{content:"";position:absolute;left:-20px;bottom:-24px;width:250px;height:170px;background:var(--blue);border-radius:24px 24px 0 0}
+.label{display:inline-block;background:var(--yel);color:#1d1a16;font:700 20px/1 var(--f);padding:9px 16px;border-radius:999px;letter-spacing:.1em}
+.now h1{font:800 76px/1 var(--f);letter-spacing:-.035em;margin:18px 0 10px}
+.now .ep{font-size:32px;font-weight:600}
+.now .sub{font-size:26px;color:var(--mute);margin-top:6px}
+.prog{height:20px;border-radius:999px;background:var(--bg);border:2px solid var(--line);margin:24px 0 10px;overflow:hidden}
+.prog i{display:block;height:100%;width:52%;background:var(--moss);border-radius:999px}
+.tm{display:flex;justify-content:space-between;font-size:24px;color:var(--mute);white-space:nowrap}
+.sleep{font-size:24px;color:var(--mosst);margin-top:4px;white-space:nowrap;font-weight:600}
+.btns{display:flex;gap:10px;margin-top:22px;flex-wrap:wrap}
+.b{font-size:21px;padding:10px 15px;border-radius:14px;border:2px solid var(--line);background:var(--bg);color:var(--text);font-weight:600}
+.b.y{background:var(--blue);border-color:var(--blue);color:var(--onblue)}
+.side{display:flex;flex-direction:column;gap:12px;min-height:0}
+.side h3{font:700 22px/1 var(--f);letter-spacing:.14em;text-transform:uppercase;color:var(--bluet);margin:0 0 4px 6px}
+.un{display:grid;grid-template-columns:64px 1fr;gap:20px;align-items:center;padding:12px 22px 12px 14px;background:var(--card);border:2px solid var(--line);border-radius:16px;box-shadow:5px 5px 0 var(--shadow)}
+.un .chipc{width:64px;height:80px;border-radius:10px;background:var(--c1);position:relative;overflow:hidden;border:2px solid var(--line)}
+.un b{display:block;font-size:30px;line-height:1.15;letter-spacing:-.01em}
+.un span{font-size:22px;color:var(--mute)}
+.note{margin-top:auto;font-size:24px;color:var(--mute);padding-left:8px}
+.shelf{grid-column:1/3}
+.shelf h3{font:700 22px/1 var(--f);letter-spacing:.14em;text-transform:uppercase;margin:0 0 14px 6px;color:var(--mosst)}
+.rail{display:grid;grid-template-columns:repeat(10,1fr);gap:18px;padding:10px 8px 0;position:relative}
+.rail::after{content:"";position:absolute;left:0;right:0;bottom:-10px;height:6px;border-radius:6px;background:var(--rule)}
+.card{background:var(--card);border:2px solid var(--line);border-radius:16px;padding:9px 9px 10px;box-shadow:4px 4px 0 var(--shadow)}
+.card .a{aspect-ratio:1/1;border-radius:10px;background:var(--c1);position:relative;overflow:hidden;border:2px solid var(--line)}
+.card .a::before,.un .chipc::before{content:"";position:absolute;inset:0;background:var(--sh)}
+.card p{font:700 20px/1.15 var(--f);margin-top:9px;min-height:46px;color:var(--text)}
+.card.on{outline:5px solid var(--ring);outline-offset:4px}
+.c1{--c1:var(--moss);--sh:radial-gradient(circle at 68% 34%,var(--pink) 0 26%,transparent 27%),linear-gradient(0deg,var(--blue) 0 24%,transparent 24%)}
+.c2{--c1:var(--blue);--sh:radial-gradient(circle at 30% 70%,var(--yel) 0 28%,transparent 29%)}
+.c3{--c1:var(--yel);--sh:repeating-linear-gradient(90deg,var(--deep) 0 7px,transparent 7px 22px)}
+.c4{--c1:var(--pink);--sh:radial-gradient(circle at 30% 70%,var(--blue) 0 30%,transparent 31%)}
+.c5{--c1:var(--deep);--sh:conic-gradient(from 45deg at 60% 60%,var(--moss) 0 25%,transparent 25%)}
+.c6{--c1:var(--moss);--sh:repeating-radial-gradient(circle at 50% 50%,var(--yel) 0 7px,transparent 7px 22px)}
+.c7{--c1:var(--blue);--sh:linear-gradient(0deg,var(--pink) 0 36%,transparent 36%)}
+.c8{--c1:var(--yel);--sh:radial-gradient(circle at 50% 112%,var(--moss) 0 52%,transparent 53%)}
+.c9{--c1:var(--pink);--sh:repeating-linear-gradient(45deg,var(--moss) 0 8px,transparent 8px 22px)}
+.c10{--c1:var(--deep);--sh:linear-gradient(90deg,var(--yel) 0 20%,transparent 20% 100%)}
+/* brand */
+.brand{display:grid;grid-template-columns:1fr 1fr;gap:30px;padding:10px 28px 34px}
+.pg{padding:34px;background:var(--card);border:2px solid var(--line);border-radius:20px;box-shadow:7px 7px 0 var(--shadow)}
+.pg h3{font:700 18px/1 var(--f);letter-spacing:.14em;text-transform:uppercase;margin-bottom:22px;color:var(--bluet)}
+.lock{display:flex;align-items:center;gap:26px}
+.lock .wm{font-size:68px}
+.lock svg .s{fill:var(--moss);stroke:var(--line);stroke-width:4}
+.lock svg .m{fill:var(--pink)}.lock svg .k{fill:var(--moss)}.lock svg .l{stroke:var(--deep)}
+.pg .cap{margin-top:20px;font-size:18px;color:var(--mute)}
+.pg h4{font-size:15px;font-weight:700;color:var(--mute);margin:0 0 8px;letter-spacing:.06em}
+.sw{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:18px}
+.sw div{aspect-ratio:1.5;padding:10px 12px;font-size:14px;border-radius:12px;border:2px solid var(--line);display:flex;align-items:flex-end;font-weight:600}
+.ty .a{font:800 62px/1.05 var(--f);letter-spacing:-.035em}
+.ty .tb{font:700 30px var(--f);color:var(--mosst);margin:8px 0}
+.ty .c{font-size:19px;max-width:620px;color:var(--mute)}
+/* landing */
+.land{background:var(--bg);overflow:hidden}
+.nav{display:flex;align-items:center;gap:32px;padding:26px 56px;font-size:19px;border-bottom:2px solid var(--rule)}
+.nav .wm{font-size:36px;margin-right:auto}
+.nav .cta{background:var(--pink);color:var(--onacc);font-weight:700;border-radius:999px;padding:10px 24px;margin-right:140px}
+.hero{padding:60px 56px 64px;display:grid;grid-template-columns:1.1fr 1fr;gap:56px;align-items:center}
+.eyebrow{font-size:20px;letter-spacing:.14em;text-transform:uppercase;color:var(--mosst);font-weight:700;margin-bottom:16px}
+.hero h1{font:800 104px/1 var(--f);letter-spacing:-.045em}
+.hero h1 u{text-decoration:none;background:linear-gradient(var(--yel),var(--yel)) 0 88%/100% 22% no-repeat}
+.hero h1 u{color:var(--text)}
+[data-theme=dark] .hero h1 u{background:none;color:var(--yel)}
+.hero p{font-size:24px;max-width:580px;margin:28px 0;color:var(--mute)}
+.hero .cta{display:inline-block;font-size:26px;font-weight:700;background:var(--blue);color:var(--onblue);border-radius:16px;padding:16px 34px;border:2px solid var(--line);box-shadow:6px 6px 0 var(--shadow)}
+.collage{align-items:start;display:grid;grid-template-columns:repeat(3,1fr);gap:20px}
+.collage .card p{font-size:22px}
+.collage .card:nth-child(2){margin-top:36px}
+.scrap{grid-column:1/4;justify-self:start;margin-top:10px;background:var(--card);border:2px solid var(--line);border-radius:999px;padding:12px 26px;font-size:22px;font-weight:600;box-shadow:4px 4px 0 var(--shadow)}
+.feats{display:grid;grid-template-columns:repeat(2,1fr);gap:30px;padding:10px 56px 64px}
+.f{border:2px solid var(--line);border-radius:20px;padding:34px;background:var(--card);box-shadow:7px 7px 0 var(--shadow)}
+.f .n{display:inline-grid;place-items:center;width:46px;height:46px;border-radius:14px;background:var(--moss);color:var(--onacc);font:800 24px/1 var(--f)}
+.f h3{font:800 40px/1.05 var(--f);letter-spacing:-.025em;margin:16px 0 10px}
+.f p{font-size:21px;color:var(--mute)}
+.foot{background:var(--page);padding:34px 56px;display:flex;justify-content:space-between;align-items:center;font-size:18px;color:var(--mute)}
+.foot .wm{font-size:40px;color:var(--text)}
+</style>
+</head>
+<body>
+
+<button id="tg" type="button" aria-label="Toggle light and dark mode"><span class="l">☾ Dark</span><span class="d">☀ Light</span></button>
+<script>
+document.getElementById("tg").onclick=function(){var r=document.documentElement,t=r.dataset.theme==="dark"?"light":"dark";r.dataset.theme=t;try{localStorage.setItem("ns-theme",t)}catch(e){}};
+</script>
+
+<h2 class="sec"><b>01</b> Panel — 1920×1080 at 75%</h2>
+<div class="fit"><div class="stage">
+  <div class="mast">
+    <div class="wm">Night<i>screen</i></div>
+    <div class="chips"><span class="chip on">Everything</span><span class="chip">Comfy</span><span class="chip">Action</span><span class="chip">Movie night</span></div>
+    <div class="issue">Tuesday night<br>Remote: 192.168.1.24:3847/remote</div>
+  </div>
+  <div class="now">
+    <div class="cover"></div>
+    <div>
+      <div class="label">NOW PLAYING</div>
+      <h1>Night Bus 9</h1>
+      <div class="ep">“The Last Stop Before Morning”</div>
+      <div class="sub">Season 2, episode 5</div>
+      <div class="prog"><i></i></div>
+      <div class="tm"><span>12:08 in</span><span>11:52 left</span></div>
+      <div class="sleep">Sleep timer: end of this one</div>
+      <div class="btns"><span class="b y">Skip intro</span><span class="b">Next ▶</span><span class="b">Replay</span><span class="b">Stop</span><span class="b">Skip title</span></div>
+    </div>
+  </div>
+  <div class="side">
+    <h3>Up next</h3>
+    <div class="un"><div class="chipc c1"></div><div><b>Night Bus 9</b><span>Season 2, episode 6</span></div></div>
+    <div class="un"><div class="chipc c2"></div><div><b>Tidewatch</b><span>Season 1, episode 3</span></div></div>
+    <div class="un"><div class="chipc c3"></div><div><b>Paper Comet</b><span>Film</span></div></div>
+    <div class="un"><div class="chipc c4"></div><div><b>Kitchen Ghosts</b><span>Season 3, episode 9</span></div></div>
+    <div class="note">Playback continues on its own. No input needed.</div>
+  </div>
+  <div class="shelf">
+    <h3>The shelf</h3>
+    <div class="rail">
+      <div class="card c1 on"><div class="a"></div><p>Night Bus 9</p></div>
+      <div class="card c2"><div class="a"></div><p>Tidewatch</p></div>
+      <div class="card c3"><div class="a"></div><p>Paper Comet</p></div>
+      <div class="card c4"><div class="a"></div><p>Kitchen Ghosts</p></div>
+      <div class="card c5"><div class="a"></div><p>Hollow Summer</p></div>
+      <div class="card c6"><div class="a"></div><p>Ember &amp; Ash</p></div>
+      <div class="card c7"><div class="a"></div><p>Glasswing</p></div>
+      <div class="card c8"><div class="a"></div><p>Orchard Protocol</p></div>
+      <div class="card c9"><div class="a"></div><p>The Salt Road</p></div>
+      <div class="card c10"><div class="a"></div><p>The Long Lantern</p></div>
+    </div>
+  </div>
+</div></div>
+
+<h2 class="sec"><b>02</b> Brand</h2>
+<div class="brand">
+  <div class="pg"><h3>Logo</h3>
+    <div class="lock">
+      <svg width="130" height="130" viewBox="0 0 100 100"><rect class="s" x="9" y="9" width="82" height="82" rx="20"/><circle class="m" cx="54" cy="45" r="22"/><circle class="k" cx="64" cy="39" r="19"/><path class="l" d="M22 76 L45 62 L56 73 L78 58" fill="none" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <div class="wm">Night<i>screen</i></div>
+    </div>
+    <p class="cap">A rounded green screen, a pink crescent moon and one dark line.</p>
+  </div>
+  <div class="pg"><h3>Palette</h3>
+    <h4>LIGHT</h4>
+    <div class="sw">
+      <div style="background:#f3ead6;color:#1d1a16">Paper<br>#F3EAD6</div>
+      <div style="background:#e9dcbf;color:#1d1a16">Paper deep<br>#E9DCBF</div>
+      <div style="background:#fffaf0;color:#1d1a16">Card<br>#FFFAF0</div>
+      <div style="background:#1d1a16;color:#f3ead6">Ink<br>#1D1A16</div>
+      <div style="background:#3f9e6a;color:#1d1a16">Moss<br>#3F9E6A</div>
+      <div style="background:#2f5fd0;color:#ffffff">Blueprint<br>#2F5FD0</div>
+      <div style="background:#ff9bb8;color:#1d1a16">Pink<br>#FF9BB8</div>
+      <div style="background:#ffcf3f;color:#1d1a16">Highlighter<br>#FFCF3F</div>
+    </div>
+    <h4>DARK</h4>
+    <div class="sw" style="margin-bottom:0">
+      <div style="background:#0f1f1a;color:#f3ead6">Green-black<br>#0F1F1A</div>
+      <div style="background:#1b352b;color:#f3ead6">Card<br>#1B352B</div>
+      <div style="background:#4f7a67;color:#ffffff">Line<br>#4F7A67</div>
+      <div style="background:#f3ead6;color:#0f1f1a">Text<br>#F3EAD6</div>
+      <div style="background:#5cc58b;color:#0f1f1a">Moss text<br>#5CC58B</div>
+      <div style="background:#8fb0ff;color:#0f1f1a">Blue text<br>#8FB0FF</div>
+      <div style="background:#2f5a49;color:#f3ead6">Shadow<br>#2F5A49</div>
+      <div style="background:#ffcf3f;color:#0f1f1a">Highlighter<br>#FFCF3F</div>
+    </div>
+  </div>
+  <div class="pg ty" style="grid-column:1/3"><h3>Type — system sans only</h3>
+    <div class="a">Bold, tight headlines in system sans</div>
+    <div class="tb">Semibold in moss for sub-heads</div>
+    <div class="c">Body copy in the same family, set slightly large with generous leading so it reads from the couch.</div>
+  </div>
+</div>
+
+<h2 class="sec"><b>03</b> Landing page</h2>
+<div class="land">
+  <div class="nav"><div class="wm">Night<i>screen</i></div><span>Features</span><span>Remote</span><span>Docs</span><span class="cta">Download</span></div>
+  <div class="hero">
+    <div>
+      <div class="eyebrow">A TV channel for one person</div>
+      <h1>Your shelf. <u>On&nbsp;its&nbsp;own.</u></h1>
+      <p>Build a shelf of movies and shows. Nightscreen plays them fullscreen, one after another, all night, with no clicking required.</p>
+      <span class="cta">Download — free</span>
+    </div>
+    <div class="collage">
+      <div class="card c4"><div class="a"></div><p>Kitchen Ghosts</p></div>
+      <div class="card c1"><div class="a"></div><p>Night Bus 9</p></div>
+      <div class="card c2"><div class="a"></div><p>Tidewatch</p></div>
+      <div class="scrap">Now playing · S2E5</div>
+    </div>
+  </div>
+  <div class="feats">
+    <div class="f"><div class="n">1</div><h3>Keeps going</h3><p>When an episode or film ends, the next one starts. Shuffle across your whole shelf or play a few in a row before hopping. Resume where you stopped and skip intros.</p></div>
+    <div class="f"><div class="n">2</div><h3>Channels</h3><p>Group movies and shows into “Comfy”, “Action” or “Movie night” and switch whenever the mood does.</p></div>
+    <div class="f"><div class="n">3</div><h3>Phone as remote</h3><p>Pause, skip, volume and next-title from the couch. No app to install — just a web address.</p></div>
+    <div class="f"><div class="n">4</div><h3>Local and private</h3><p>Plays your own files first. Everything runs on your computer. Add a PIN for the shared Wi-Fi.</p></div>
+  </div>
+  <div class="foot"><div class="wm">Night<i>screen</i></div><div>macOS / Linux / Windows · uses mpv</div></div>
+</div>
+</body>
+</html>

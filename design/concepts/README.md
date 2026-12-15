@@ -12,5 +12,6 @@ All show names are made up. All art is CSS shapes and inline SVG.
 | [quiet-premium](quiet-premium/) | Dark, cinematic and nearly silent: giant light type, soft glow, one warm accent. |
 | [neon-arcade](neon-arcade/) | A cabinet at dusk: striped sun, grid floor, cartridge shows, chunky buttons and a segmented progress bar. |
 | [nordic-editorial](nordic-editorial/) | A printed evening programme: birch, charcoal serif, clay accent, flat geometric plates. |
+| [ikea-1 … ikea-5](ikea-1/) | Round 3: five paper-zine variations in the original IKEA-style palette (moss, blueprint, marker pink, highlighter) with a light/dark toggle: Catalogue, Soft Flatpack, Blueprint Ruled, Color Block, Showroom. |
 
 Each panel is built at 1920x1080 and scaled to 75% to fit a 1440px page.
