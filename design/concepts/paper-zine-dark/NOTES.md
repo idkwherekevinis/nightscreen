@@ -47,7 +47,7 @@ Nightscreen is for movies and shows in general, so no copy implies a single genr
 - "Group shows into ..." → "Group movies and shows into ..."
 - "next-show" → "next-title"; "Skip show" → "Skip title"
 - "sleep timer: end of episode" → "sleep timer: end of this one"
-- Landing scrap "Now playing · episode 5" → "Now playing · Night Bus 9"
+- Landing scrap "Now playing · episode 5" → "Now playing · S2E5"
 - Up next "Paper Comet · S1E1" → "Paper Comet · Film" (shows a film entry)
 - Shelf title "Saltwind Academy" → "The Salt Road"
 
