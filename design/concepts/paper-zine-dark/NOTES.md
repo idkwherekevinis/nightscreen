@@ -39,6 +39,18 @@ Checked in headless Chromium against each text element's real background. Lowest
 - "now playing → ep 5 of ∞" → "Now playing · episode 5"; "Download — it's free" → "Download — free"
 - Footer joke and "goodnight ☾" removed.
 
+## Neutral copy pass
+Nightscreen is for movies and shows in general, so no copy implies a single genre. Shelf titles are a mix of series and films.
+- "Your anime. On its own." → "Your shelf. On its own."
+- "Build a shelf of shows." → "Build a shelf of movies and shows."
+- "Episode ends, next one starts. ... binge a few in a row ... skip the openings." → "When an episode or film ends, the next one starts. ... play a few in a row ... skip intros."
+- "Group shows into ..." → "Group movies and shows into ..."
+- "next-show" → "next-title"; "Skip show" → "Skip title"
+- "sleep timer: end of episode" → "sleep timer: end of this one"
+- Landing scrap "Now playing · episode 5" → "Now playing · Night Bus 9"
+- Up next "Paper Comet · S1E1" → "Paper Comet · Film" (shows a film entry)
+- Shelf title "Saltwind Academy" → "The Salt Road"
+
 ## Tradeoffs
 - Less personality. The zine feel now comes from the dot texture, hard shadows and serif/typewriter pairing.
 - Black offset shadows are invisible on a near-black base. Only the now-playing card, up next and the CTA use colored shadows.
