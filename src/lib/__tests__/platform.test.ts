@@ -1,5 +1,8 @@
+import fs from "fs"
+import os from "os"
+import path from "path"
 import { describe, expect, it } from "vitest"
-import { currentOs, findExecutable, installHint } from "@/lib/platform"
+import { canControlScreen, currentOs, findExecutable, findNiriSocket, installHint, monitorsOn } from "@/lib/platform"
 import { exitReport, systemdRunArgs } from "@/lib/player"
 import { stayAwakeCommand } from "@/lib/stremio"
 
@@ -164,5 +167,54 @@ describe("systemdRunArgs", () => {
   it("gives other programs (Stremio) no fixed unit name", () => {
     const args = systemdRunArgs({ HOME: "/home/k" }, "/usr/bin/stremio", [])
     expect(args.some((a) => a.startsWith("--unit="))).toBe(false)
+  })
+})
+
+describe("screen control on Linux", () => {
+  const withDir = (fn: (dir: string) => void) => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ns-screen-"))
+    try {
+      fn(dir)
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true })
+    }
+  }
+
+  it("finds niri's socket in the runtime folder when NIRI_SOCKET isn't set", () => {
+    withDir((dir) => {
+      fs.writeFileSync(path.join(dir, "wayland-1"), "")
+      fs.writeFileSync(path.join(dir, "niri.wayland-1.123.sock"), "")
+      expect(findNiriSocket(dir, {})).toBe(path.join(dir, "niri.wayland-1.123.sock"))
+    })
+  })
+
+  it("prefers NIRI_SOCKET, and finds nothing without niri", () => {
+    withDir((dir) => {
+      expect(findNiriSocket(dir, { NIRI_SOCKET: "/x/niri.sock" })).toBe("/x/niri.sock")
+      expect(findNiriSocket(dir, {})).toBeNull()
+      expect(findNiriSocket(path.join(dir, "missing"), {})).toBeNull()
+    })
+  })
+
+  it("reads the monitors' state from DRM", () => {
+    withDir((dir) => {
+      expect(monitorsOn(dir)).toBeNull()
+      const output = (name: string, status: string, dpms: string) => {
+        fs.mkdirSync(path.join(dir, name))
+        fs.writeFileSync(path.join(dir, name, "status"), `${status}\n`)
+        fs.writeFileSync(path.join(dir, name, "dpms"), `${dpms}\n`)
+      }
+      output("card1-HDMI-A-1", "disconnected", "Off")
+      expect(monitorsOn(dir)).toBeNull()
+      output("card1-DP-1", "connected", "Off")
+      expect(monitorsOn(dir)).toBe(false)
+      fs.writeFileSync(path.join(dir, "card1-DP-1", "dpms"), "On\n")
+      expect(monitorsOn(dir)).toBe(true)
+    })
+  })
+
+  it("is off limits away from Linux", () => {
+    if (process.platform === "linux") return
+    expect(canControlScreen()).toBe(false)
   })
 })
