@@ -20,9 +20,10 @@ function view(canChange: boolean) {
 }
 
 /**
- * With Wi-Fi access off and the server bound to loopback, any request is from
- * this computer. Otherwise (on, or still bound wide until a restart) only the internal token (the desktop
- * window, the anime command) may change it; a phone that has the PIN may not.
+ * While this process is bound to loopback, any request is from this computer,
+ * even if Wi-Fi access was just turned on. While it is bound beyond loopback,
+ * only the internal token (the desktop window, the anime command) may change
+ * the setting; a phone that has the PIN may not.
  */
 function mayChange(request: Request): boolean {
   return !pinRequired() || hasInternalToken(request.headers.get(TOKEN_HEADER))

@@ -13,12 +13,14 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  vi.unstubAllEnvs()
   process.chdir(cwd)
   fs.rmSync(dir, { recursive: true, force: true })
 })
 
-/** Wi-Fi access on with the PIN 2468; returns the unlock route. */
+/** Wi-Fi access on, server bound wide, PIN 2468. Returns the unlock route. */
 async function lanOn() {
+  vi.stubEnv("NIGHTSCREEN_BIND_HOST", "0.0.0.0")
   const { hashPin, writeAccess } = await import("@/lib/access")
   writeAccess({ lan: true, pin: hashPin("2468") })
   return import("@/app/api/unlock/route")

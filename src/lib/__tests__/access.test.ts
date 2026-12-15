@@ -48,7 +48,8 @@ describe("access", () => {
     expect(bindHost(path.join(dir, "data"))).toBe("0.0.0.0")
   })
 
-  it("needs the right cookie or the internal token when Wi-Fi access is on", async () => {
+  it("needs the right cookie or the internal token when the server is bound wide", async () => {
+    vi.stubEnv("NIGHTSCREEN_BIND_HOST", "0.0.0.0")
     const access = await load()
     const pin = access.hashPin("4321")
     access.writeAccess({ lan: true, pin })

@@ -129,15 +129,22 @@ export function boundWide(): boolean {
   return !!host && !LOOPBACK_HOSTS.includes(host)
 }
 
-/** True when requests can come from other devices, so they must prove access. */
+/**
+ * True when this process can actually receive a request from another device,
+ * so the request has to prove access. That is the bind, not the stored "lan"
+ * flag: turning Wi-Fi access on does not ask this computer for a PIN until
+ * the restart, and turning it off does not drop the PIN while the process is
+ * still bound wide.
+ */
 export function pinRequired(): boolean {
-  return readAccess().lan || boundWide()
+  return boundWide()
 }
 
 /**
- * True when no other device can be listening (loopback bind, Wi-Fi access
- * off), or the request carries the PIN cookie or the internal token. A server
- * still bound wide with no PIN stored lets in only the internal token.
+ * True when this process is bound to loopback (every request that can arrive
+ * is from this computer), or the request carries the PIN cookie or the
+ * internal token. A server still bound wide with no PIN stored lets in only
+ * the internal token.
  */
 export function hasAccess(input: { cookie?: string | null; token?: string | null }): boolean {
   if (!pinRequired()) return true

@@ -29,12 +29,16 @@ afterEach(() => {
 
 const HOST = "192.168.1.20:3847"
 
-function request(pathname: string, init: { method?: string; body?: unknown; headers?: Record<string, string> } = {}) {
-  return new NextRequest(`http://${HOST}${pathname}`, {
+function request(
+  pathname: string,
+  init: { method?: string; body?: unknown; headers?: Record<string, string>; host?: string } = {},
+) {
+  const host = init.host ?? HOST
+  return new NextRequest(`http://${host}${pathname}`, {
     method: init.method ?? "GET",
     headers: {
-      host: HOST,
-      ...(init.body === undefined ? {} : { "content-type": "application/json", origin: `http://${HOST}` }),
+      host,
+      ...(init.body === undefined ? {} : { "content-type": "application/json", origin: `http://${host}` }),
       ...init.headers,
     },
     body: init.body === undefined ? undefined : JSON.stringify(init.body),
@@ -53,6 +57,11 @@ async function load() {
 const passes = (res: Response) => res.headers.get("x-middleware-next") === "1"
 
 describe("Wi-Fi access on, PIN set", () => {
+  beforeEach(() => {
+    // Restarted: the process is actually listening on the wide bind.
+    vi.stubEnv("NIGHTSCREEN_BIND_HOST", "0.0.0.0")
+  })
+
   it("refuses an unauthenticated phone on protected routes, and lets it in after the right PIN", async () => {
     const { proxy, access, unlock } = await load()
     access.writeAccess({ lan: true, pin: access.hashPin("246810") })
@@ -61,7 +70,13 @@ describe("Wi-Fi access on, PIN set", () => {
       request("/api/sources", { method: "POST", body: { path: "/tmp" }, headers })
     const control = (headers?: Record<string, string>) =>
       request("/api/tv", { method: "POST", body: { action: "stop" }, headers })
-    for (const make of [addFolder, control, () => request("/api/status")]) {
+    for (const make of [
+      addFolder,
+      control,
+      () => request("/api/status"),
+      // Host is not the remote address. Bound wide, this still needs the PIN.
+      () => request("/api/status", { host: "127.0.0.1:3847" }),
+    ]) {
       const res = proxy(make())
       expect(passes(res)).toBe(false)
       expect(res.status).toBe(401)
@@ -204,6 +219,25 @@ describe("Wi-Fi access turned off while the server is still bound wide", () => {
     const right = await unlock.POST(request("/api/unlock", { method: "POST", body: { pin: "246810" } }))
     const cookie = (right.headers.get("set-cookie") ?? "").split(";")[0]!
     expect(passes(proxy(request("/api/status", { headers: { cookie } })))).toBe(true)
+  })
+})
+
+describe("Wi-Fi access turned on while the server is still bound to loopback", () => {
+  it("lets this computer through with no PIN", async () => {
+    vi.stubEnv("NIGHTSCREEN_BIND_HOST", "127.0.0.1")
+    const { proxy, access } = await load()
+    access.writeAccess({ lan: true, pin: access.hashPin("246810") })
+
+    for (const req of [
+      request("/api/status", { host: "127.0.0.1:3847" }),
+      request("/", { host: "127.0.0.1:3847" }),
+      request("/api/sources", { method: "POST", body: { path: "/tmp" }, host: "127.0.0.1:3847" }),
+      request("/api/tv", { method: "POST", body: { action: "stop" }, host: "127.0.0.1:3847" }),
+    ]) {
+      const res = proxy(req)
+      expect(passes(res)).toBe(true)
+      expect(res.status).not.toBe(401)
+    }
   })
 })
 

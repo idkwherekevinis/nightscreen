@@ -105,7 +105,9 @@ describe("proxy", () => {
     expect(res.headers.get("x-middleware-next")).toBe("1")
   })
 
-  it("still asks for the PIN on a known host, except on the PIN page", () => {
+  it("still asks for the PIN on a known host when the server is bound wide, except on the PIN page", () => {
+    // The restarted server is listening beyond loopback; the file flag alone isn't that.
+    vi.stubEnv("NIGHTSCREEN_BIND_HOST", "0.0.0.0")
     writeAccess({ lan: true, pin: hashPin("246810") })
     expect(proxy(req("/api/status", { host: "tv.local:3847" })).status).toBe(401)
     expect(proxy(req("/remote", { host: "tv.local:3847" })).status).toBe(307)
