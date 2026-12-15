@@ -356,6 +356,7 @@ async function launchServer(preferredPort) {
       NODE_ENV: "production",
       PORT: String(port),
       HOSTNAME: bindHost(DATA_DIR),
+      NIGHTSCREEN_BIND_HOST: bindHost(DATA_DIR),
       NIGHTSCREEN_PORT: String(port),
       NIGHTSCREEN_DATA_DIR: DATA_DIR,
       NIGHTSCREEN_APP_ROOT: APP_ROOT,

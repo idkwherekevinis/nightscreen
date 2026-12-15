@@ -116,18 +116,35 @@ export function hasInternalToken(token: string | null | undefined): boolean {
   return !!token && same(token, internalToken())
 }
 
+const LOOPBACK_HOSTS = ["127.0.0.1", "localhost", "::1"]
+
 /**
- * True when Wi-Fi access is off (the server then listens on loopback only, so
- * every request is local), or the request carries the PIN cookie or the
- * internal token.
+ * True when this server was launched listening on more than loopback. The bind
+ * only changes on restart, so the launchers (desktop app, scripts/serve.cjs)
+ * pass it in NIGHTSCREEN_BIND_HOST and the file's "lan" flag can't stand in
+ * for it. Unset means a loopback-only launch (tests, mock mode).
  */
-export function hasAccess(input: { cookie?: string | null; token?: string | null }): boolean {
-  const { lan, pin } = readAccess()
-  if (!lan || !pin) return true
-  if (hasInternalToken(input.token)) return true
-  return !!input.cookie && same(input.cookie, accessCookieValue(pin))
+export function boundWide(): boolean {
+  const host = process.env.NIGHTSCREEN_BIND_HOST
+  return !!host && !LOOPBACK_HOSTS.includes(host)
 }
 
+/** True when requests can come from other devices, so they must prove access. */
+export function pinRequired(): boolean {
+  return readAccess().lan || boundWide()
+}
+
+/**
+ * True when no other device can be listening (loopback bind, Wi-Fi access
+ * off), or the request carries the PIN cookie or the internal token. A server
+ * still bound wide with no PIN stored lets in only the internal token.
+ */
+export function hasAccess(input: { cookie?: string | null; token?: string | null }): boolean {
+  if (!pinRequired()) return true
+  if (hasInternalToken(input.token)) return true
+  const { pin } = readAccess()
+  return !!pin && !!input.cookie && same(input.cookie, accessCookieValue(pin))
+}
 
 // ---- Wrong-PIN slowdown ------------------------------------------------------
 //

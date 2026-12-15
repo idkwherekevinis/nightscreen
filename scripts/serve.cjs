@@ -9,10 +9,11 @@ const dataDir = process.env.NIGHTSCREEN_DATA_DIR || path.join(root, "data")
 const mode = process.argv[2] === "dev" ? "dev" : "start"
 const next = path.join(root, "node_modules", "next", "dist", "bin", "next")
 
-const child = spawn(
-  process.execPath,
-  [next, mode, "--hostname", bindHost(dataDir), "--port", "3847"],
-  { cwd: root, stdio: "inherit" },
-)
+const host = bindHost(dataDir)
+const child = spawn(process.execPath, [next, mode, "--hostname", host, "--port", "3847"], {
+  cwd: root,
+  stdio: "inherit",
+  env: { ...process.env, NIGHTSCREEN_BIND_HOST: host },
+})
 for (const signal of ["SIGINT", "SIGTERM"]) process.on(signal, () => child.kill(signal))
 child.on("exit", (code, signal) => process.exit(code ?? (signal ? 1 : 0)))

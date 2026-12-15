@@ -21,6 +21,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  vi.unstubAllEnvs()
   process.chdir(cwd)
   fs.rmSync(dir, { recursive: true, force: true })
   vi.doUnmock("@/lib/lan")
@@ -167,5 +168,56 @@ describe("Wi-Fi access off", () => {
     expect(bindHost(data)).toBe("0.0.0.0")
     access.writeAccess({ lan: false, pin: access.readAccess().pin })
     expect(bindHost(data)).toBe("127.0.0.1")
+  })
+})
+
+describe("Wi-Fi access turned off while the server is still bound wide", () => {
+  const unauthenticated = () => [
+    request("/api/sources", { method: "POST", body: { path: "/tmp" } }),
+    request("/api/tv", { method: "POST", body: { action: "stop" } }),
+  ]
+
+  for (const kept of [true, false]) {
+    it(`refuses an unauthenticated phone and PUT /api/access (${kept ? "PIN kept" : "no PIN stored"})`, async () => {
+      vi.stubEnv("NIGHTSCREEN_BIND_HOST", "0.0.0.0")
+      const { proxy, access, accessRoute } = await load()
+      access.writeAccess({ lan: false, pin: kept ? access.hashPin("246810") : null })
+
+      for (const req of unauthenticated()) {
+        const res = proxy(req)
+        expect(passes(res)).toBe(false)
+        expect(res.status).toBe(401)
+      }
+      const put = request("/api/access", { method: "PUT", body: { pin: "111111", lan: true } })
+      expect((await accessRoute.PUT(put)).status).toBe(403)
+      expect(access.readAccess().lan).toBe(false)
+      expect(access.readAccess().pin !== null).toBe(kept)
+    })
+  }
+
+  it("still lets in the internal token, and a phone with the kept PIN's cookie", async () => {
+    vi.stubEnv("NIGHTSCREEN_BIND_HOST", "0.0.0.0")
+    const { proxy, access, unlock } = await load()
+    access.writeAccess({ lan: false, pin: access.hashPin("246810") })
+    const token = { "x-nightscreen-token": access.internalToken() }
+    expect(passes(proxy(request("/api/sources", { method: "POST", body: {}, headers: token })))).toBe(true)
+    const right = await unlock.POST(request("/api/unlock", { method: "POST", body: { pin: "246810" } }))
+    const cookie = (right.headers.get("set-cookie") ?? "").split(";")[0]!
+    expect(passes(proxy(request("/api/status", { headers: { cookie } })))).toBe(true)
+  })
+})
+
+describe("loopback-bound with Wi-Fi access off", () => {
+  it("works with no PIN and lets the setting change", async () => {
+    vi.stubEnv("NIGHTSCREEN_BIND_HOST", "127.0.0.1")
+    const { proxy, accessRoute } = await load()
+    for (const req of [
+      request("/api/sources", { method: "POST", body: { path: "/tmp" } }),
+      request("/api/tv", { method: "POST", body: { action: "stop" } }),
+    ]) {
+      expect(passes(proxy(req))).toBe(true)
+    }
+    const put = request("/api/access", { method: "PUT", body: { pin: "246810", lan: true } })
+    expect((await accessRoute.PUT(put)).status).toBe(200)
   })
 })

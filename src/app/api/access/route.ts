@@ -2,6 +2,7 @@ import {
   TOKEN_HEADER,
   hasInternalToken,
   hashPin,
+  pinRequired,
   pinProblem,
   readAccess,
   writeAccess,
@@ -19,12 +20,12 @@ function view(canChange: boolean) {
 }
 
 /**
- * With Wi-Fi access off the server listens on loopback only, so any request
- * is from this computer. With it on, only the internal token (the desktop
+ * With Wi-Fi access off and the server bound to loopback, any request is from
+ * this computer. Otherwise (on, or still bound wide until a restart) only the internal token (the desktop
  * window, the anime command) may change it; a phone that has the PIN may not.
  */
 function mayChange(request: Request): boolean {
-  return !readAccess().lan || hasInternalToken(request.headers.get(TOKEN_HEADER))
+  return !pinRequired() || hasInternalToken(request.headers.get(TOKEN_HEADER))
 }
 
 export async function GET(request: Request) {

@@ -4,6 +4,7 @@ import {
   accessCookieValue,
   hasInternalToken,
   pinMatches,
+  pinRequired,
   readAccess,
   type PinCredential,
   reserveAttempt,
@@ -28,8 +29,9 @@ function unlocked(pin: PinCredential): Response {
 export async function POST(request: Request) {
   const blocked = rejectCrossSite(request)
   if (blocked) return blocked
-  const { lan, pin } = readAccess()
-  if (!lan || !pin) return Response.json({ ok: true })
+  if (!pinRequired()) return Response.json({ ok: true })
+  const { pin } = readAccess()
+  if (!pin) return Response.json({ error: "Set a PIN in the Nightscreen window first" }, { status: 403 })
 
   // The desktop window and scripts already hold the token, so they can never
   // be locked out by someone else's wrong guesses.
