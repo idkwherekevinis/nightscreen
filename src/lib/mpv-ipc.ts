@@ -192,3 +192,8 @@ export async function showText(text: string, durationMs = 6000): Promise<void> {
 export async function skipCurrentRange(): Promise<void> {
   await mpvCommand(["script-message", "nightscreen-skip"])
 }
+
+/** Pause or resume for sure, unlike togglePause. */
+export async function setPaused(paused: boolean): Promise<void> {
+  await mpvCommand(["set_property", "pause", paused])
+}

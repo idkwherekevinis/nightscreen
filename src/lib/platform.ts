@@ -192,3 +192,78 @@ export function installHint(tool: "mpv" | "stremio", osName: OsName = currentOs(
   }
   return "Install Stremio from https://www.stremio.com/downloads (it includes the streaming server), or set NIGHTSCREEN_STREAM_SERVER to a running one."
 }
+
+/**
+ * niri's control socket: NIRI_SOCKET when set, else the newest niri.*.sock in
+ * the runtime folder. A systemd user service doesn't inherit NIRI_SOCKET.
+ */
+export function findNiriSocket(runtimeDir: string, env: Record<string, string | undefined> = process.env): string | null {
+  if (env.NIRI_SOCKET) return env.NIRI_SOCKET
+  try {
+    const found = fs
+      .readdirSync(/*turbopackIgnore: true*/ runtimeDir)
+      .filter((name) => /^niri\..+\.sock$/.test(name))
+      .map((name) => {
+        const file = path.join(/*turbopackIgnore: true*/ runtimeDir, name)
+        return { file, mtime: fs.statSync(file).mtimeMs }
+      })
+      .sort((a, b) => b.mtime - a.mtime)
+    return found[0]?.file ?? null
+  } catch {
+    return null
+  }
+}
+
+/** niri and the environment to run it in, or null when this isn't a niri session we can reach. */
+function niriCommand(): { bin: string; env: NodeJS.ProcessEnv } | null {
+  if (currentOs() !== "linux") return null
+  const uid = typeof process.getuid === "function" ? process.getuid() : 1000
+  const runtime = process.env.XDG_RUNTIME_DIR || `/run/user/${uid}`
+  const socket = findNiriSocket(runtime)
+  const bin = findExecutable("niri")
+  if (!socket || !bin) return null
+  return { bin, env: { ...process.env, XDG_RUNTIME_DIR: runtime, NIRI_SOCKET: socket } }
+}
+
+/** True when Nightscreen can switch this computer's monitors off and on (niri on Linux). */
+export function canControlScreen(): boolean {
+  return niriCommand() !== null
+}
+
+/** Turn every monitor off or on through niri. Rejects when niri isn't reachable or refuses. */
+export async function setMonitorsPower(on: boolean): Promise<void> {
+  const niri = niriCommand()
+  if (!niri) throw new Error("Screen control needs niri")
+  await execFile(niri.bin, ["msg", "action", on ? "power-on-monitors" : "power-off-monitors"], {
+    env: niri.env,
+    timeout: 5000,
+  })
+}
+
+/**
+ * Whether the monitors are on, read from the kernel: a connected output's
+ * `dpms` file says On or Off. niri can't report it, and it turns monitors back
+ * on by itself on keyboard or mouse input. Any connected output on counts as
+ * on. Null when the kernel shows no connected output.
+ */
+export function monitorsOn(drmDir = "/sys/class/drm"): boolean | null {
+  let states: string[]
+  try {
+    states = fs
+      .readdirSync(/*turbopackIgnore: true*/ drmDir)
+      .filter((name) => /^card\d+-/.test(name))
+      .flatMap((name) => {
+        const read = (file: string) =>
+          fs.readFileSync(path.join(/*turbopackIgnore: true*/ drmDir, name, file), "utf8").trim()
+        try {
+          return read("status") === "connected" ? [read("dpms")] : []
+        } catch {
+          return []
+        }
+      })
+  } catch {
+    return null
+  }
+  if (states.length === 0) return null
+  return states.includes("On")
+}
