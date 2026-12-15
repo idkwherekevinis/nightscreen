@@ -80,7 +80,7 @@ The first run installs a systemd user service (`nightscreen.service`) pointed at
 
 ## How it works
 
-- **Shelf** — the shows and films Nightscreen may pick from (Cinemeta / IMDb ids). Search to add more, or add from the **Top anime** list (from AniList).
+- **Shelf** — the shows and films Nightscreen may pick from (Cinemeta / IMDb ids). Search to add more, or pick from **Discover**: popular shows and films (Cinemeta) and anime (AniList), filtered by type and genre, sorted by popularity or newest.
 - **Picking** — *random episodes* shuffles across the shelf; *continue then hop* watches a few episodes of one show in order, then switches. Show weights make favourites come up more often, and a hop never lands on the show that just played while another is on.
 - **Smart shuffle** — Nightscreen remembers when each episode last played (the newest 200 per show). Random picks favour episodes that never played or haven't in a while, and a show's last few picks sit out, so short shows stop repeating.
 - **Channels** — named picks of shows from your shelf ("Comfy", "Action", "Movie night"), each with its own episodes in a row, order and specials if you like. Switch from the panel, the phone remote or the tray; the episode on now keeps playing and the next one comes from the new channel. See [Channels](#channels).
@@ -97,7 +97,7 @@ The first run installs a systemd user service (`nightscreen.service`) pointed at
 - **Share a shelf** — Export shelf downloads your shows as a file; Import shelf adds the shows from someone else's file and keeps yours. `data/default-shelf.json` can be imported too. The API is `GET /api/shelf` and `POST /api/shelf` with `{ "shelf": …, "mode": "merge" | "replace" }`.
 - **Setup check** — the panel's Setup card checks for mpv, the Stremio streaming server, stream sources, shows on the shelf, a desktop session and curl, and says how to fix anything missing. The same report is at `GET /api/health`.
 - **Stream sources** — the panel lists your folders (checked first) and the Stremio addons asked for streams. Turn them on or off, reorder them, remove them, or paste an addon's install or manifest link to add one (Nightscreen checks that it serves streams first). "Use the built-in addon list" goes back to the default addons and keeps your folders. Addons in `NIGHTSCREEN_STREAM_ADDONS` are always asked first.
-- **Audio and subtitles** — choose Japanese with subtitles (the default) or English dub, turn subtitles off, and set subtitle languages in order (e.g. `spa,eng`). The choice also steers which release is picked: subbed releases for Japanese audio, dual-audio or dubbed ones for dub.
+- **Audio and subtitles** — choose the original audio with subtitles (the default) or English dub, set the original audio language (e.g. `jpn,ja`; empty uses each file's default track), turn subtitles off, and set subtitle languages in order (e.g. `spa,eng`). The choice also steers which release is picked: subbed releases for anime with original audio, dual-audio or dubbed ones for dub.
 - **Closing the player** — pressing `q` or closing the mpv window stops TV mode, the same as Stop, rather than jumping to the next episode.
 - **Resume** — Stop (or the sleep timer, or closing the player) remembers where the episode was, and the next Start picks it up a few seconds earlier. Points in the first minute or last two minutes are skipped, and anything older than three days starts fresh.
 - **Sleep timer** — stop after this episode, or after 30 minutes, 1 hour or 2 hours. It's on the panel and the phone remote, and survives a restart of the app.
@@ -122,7 +122,7 @@ Point Nightscreen at a folder of anime you own (ripped discs, purchases, downloa
 
 1. Under **Stream sources → Your folders**, type the folder's full path (`/home/you/Anime`, `/Volumes/NAS/Anime`, `D:\Anime`) and press **Add a folder**. Nightscreen checks that it exists and can be read.
 2. The row shows how many videos it found and how many it matched to your shelf (`Folder · /home/you/Anime · 340 videos, 312 matched to your shelf`), with the shows it found.
-3. Add the shows to your shelf as usual (search or Top anime). Their episodes are matched by name.
+3. Add the shows to your shelf as usual (search or Discover). Their episodes are matched by name.
 4. Optional: turn off the addons you don't want, or turn on **Only pick episodes I have as files** so shows you have locally only pick those episodes. With no addon turned on, only episodes you have as files are picked, and shows without any are passed over.
 
 Folders are checked first, in the order listed; addons are asked only when no file matches. The Setup check passes with only folders, and the Stremio check becomes a warning instead of a failure.
@@ -210,7 +210,7 @@ The panel's Setup card (and `GET /api/health`) checks most of this for you and s
 
 ## FAQ
 
-**Where do the streams come from?** From your own folders and the Stremio addons you add under Stream sources. Nightscreen hosts nothing, and only asks those addons and Stremio's streaming server on your computer (plus Cinemeta for show details, AniList for the Top anime list, and the skip-time lookups below). Only use addons and sources you're allowed to stream.
+**Where do the streams come from?** From your own folders and the Stremio addons you add under Stream sources. Nightscreen hosts nothing, and only asks those addons and Stremio's streaming server on your computer (plus Cinemeta for show details, AniList for popular anime in Discover, and the skip-time lookups below). Only use addons and sources you're allowed to stream.
 
 **Where do the skip times come from?** From [AniSkip](https://aniskip.com/), a free community database of opening, ending and recap timestamps, looked up by MyAnimeList id. Nightscreen maps the show's IMDb id to MyAnimeList with [Kometa's Anime-IDs list](https://github.com/Kometa-Team/Anime-IDs) (downloaded at most once a day into `data/cache/`). Shows without that mapping, or episodes nobody has timed yet, play without skips, and a release cut differently from the one that was timed can skip at the wrong moment, which is why *Show a skip prompt* is the default. Set **Skip openings and endings** to *Off* under Behavior and neither is asked.
 

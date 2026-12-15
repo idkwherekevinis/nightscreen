@@ -1,3 +1,5 @@
+import { episodeCode } from "@/lib/labels"
+import { interleave, settleLists } from "@/lib/lists"
 import type { Episode } from "@/lib/types"
 
 const META_BASE = "https://v3-cinemeta.strem.io"
@@ -19,6 +21,8 @@ export type CinemetaSearchHit = {
   poster?: string
   background?: string
   releaseInfo?: string
+  genres?: string[]
+  imdbRating?: string
 }
 
 export type CinemetaSeriesMeta = {
@@ -51,24 +55,35 @@ function parseRuntimeMinutes(runtime?: string): number {
   return total > 0 ? total : 24
 }
 
+/** A Cinemeta catalog page: the search results for `query`, or the popular list (with an optional genre). */
 export async function searchCatalog(
   type: "series" | "movie",
   query: string,
 ): Promise<CinemetaSearchHit[]> {
   const q = query.trim()
   if (!q) return []
+  return catalog(type, `search=${encodeURIComponent(q)}`)
+}
 
-  const url = `${META_BASE}/catalog/${type}/top/search=${encodeURIComponent(q)}.json`
+export function popularCatalog(type: "series" | "movie", genre?: string): Promise<CinemetaSearchHit[]> {
+  return catalog(type, genre ? `genre=${encodeURIComponent(genre)}` : undefined)
+}
+
+async function catalog(type: "series" | "movie", extra?: string): Promise<CinemetaSearchHit[]> {
+  const url = `${META_BASE}/catalog/${type}/top${extra ? `/${extra}` : ""}.json`
   const res = await cinemetaFetch(url)
   if (!res.ok) {
-    throw new Error(`Cinemeta ${type} search failed (${res.status})`)
+    throw new Error(`Cinemeta ${type} catalog failed (${res.status})`)
   }
   const data = (await res.json()) as { metas?: CinemetaSearchHit[] }
   return (data.metas ?? []).filter((m) => m.type === type)
 }
 
-export async function searchSeries(query: string): Promise<CinemetaSearchHit[]> {
-  return searchCatalog("series", query)
+/** Shows and films matching `query`, taking turns so neither drowns out the other. */
+export async function searchTitles(query: string): Promise<CinemetaSearchHit[]> {
+  return interleave(
+    await settleLists([searchCatalog("series", query), searchCatalog("movie", query)]),
+  )
 }
 
 export async function getMovieMeta(imdbId: string): Promise<CinemetaSeriesMeta> {
@@ -130,7 +145,7 @@ export function episodesFromMeta(
       id,
       season,
       episode,
-      name: video.name || `S${season}E${episode}`,
+      name: video.name || episodeCode(season, episode),
       runtimeMinutes,
     })
   }

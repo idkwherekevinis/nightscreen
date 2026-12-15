@@ -21,6 +21,7 @@ import { SleepTimer } from "@/components/sleep-timer"
 import { usePoll } from "@/hooks/use-poll"
 import type { AppStore } from "@/lib/types"
 import type { PlaybackState } from "@/lib/mpv-ipc"
+import { nextLabel } from "@/lib/labels"
 import { goToUnlockIfLocked } from "@/lib/locked"
 import { effectiveOrder } from "@/lib/show-settings"
 import { activeChannel, channelHasShow, channelLabel, enabledInChannel } from "@/lib/channels"
@@ -139,6 +140,8 @@ export function Remote({ initial }: { initial: AppStore }) {
   const channel = activeChannel(store)
   // Start picks from the shows that are on in the active channel.
   const noneEnabled = enabledInChannel(store, channel) === 0
+  // A film isn't an episode, so the skip-ahead control doesn't call it one.
+  const advance = onAir ? nextLabel(npShow) : null
   // What's on came from another channel: the next pick won't.
   const fromElsewhere = onAir && !!channel && !!npShow && !channelHasShow(channel, npShow)
   const hint = !hasPlayer && !problem && !notice && !(noneEnabled && !onAir)
@@ -152,7 +155,7 @@ export function Remote({ initial }: { initial: AppStore }) {
       <div className="pointer-events-none absolute inset-0 ns-atmosphere" aria-hidden />
       <div className="pointer-events-none absolute inset-0 ns-grain" aria-hidden />
       <p className="sr-only" aria-live="polite">
-        {np ? `Now playing ${np.showName}, S${np.season}E${np.episode}` : ""}
+        {np ? `Now playing ${np.showName}, ${np.label}` : ""}
       </p>
       <main className="relative z-10 mx-auto flex min-h-dvh w-full max-w-md flex-col gap-6 px-4 pb-8 pt-6 sm:px-5">
         <header className="flex flex-wrap items-center justify-between gap-3">
@@ -192,7 +195,8 @@ export function Remote({ initial }: { initial: AppStore }) {
             </h1>
             {np && (
               <p className="line-clamp-2 break-words text-sm text-[var(--ns-muted)]">
-                S{np.season}E{np.episode} · {np.episodeName}
+                {np.label}
+                {npShow?.kind === "movie" ? null : ` · ${np.episodeName}`}
                 {npInOrder ? <span className="text-[var(--ns-hot)]"> · in order</span> : null}
               </p>
             )}
@@ -290,14 +294,14 @@ export function Remote({ initial }: { initial: AppStore }) {
 
         <section className="grid grid-cols-2 gap-3" aria-label="Episodes">
           <RemoteButton
-            label={onAir ? "Next episode" : "Start with the next episode"}
+            label={advance ?? "Start with the next episode"}
             wide
             disabled={pending || (!onAir && noneEnabled)}
             onClick={() => tv("next")}
           >
             <SkipForward className="size-5 shrink-0" />
-            <span className="min-[400px]:hidden">Next</span>
-            <span className="hidden min-[400px]:inline">Next episode</span>
+            <span className="min-[400px]:hidden">{advance === "Up next" ? "Up next" : "Next"}</span>
+            <span className="hidden min-[400px]:inline">{advance ?? "Next episode"}</span>
           </RemoteButton>
           <RemoteButton
             label={onAir ? "New show" : "Start with a new show"}

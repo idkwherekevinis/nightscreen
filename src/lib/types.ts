@@ -69,8 +69,13 @@ export type PlaybackPolicy = {
   autoConfirmStream: boolean
   /** Log launches instead of opening Stremio (useful in cloud / headless). */
   mockLaunch: boolean
-  /** "original" prefers the Japanese track with subtitles; "dub" prefers English audio. */
+  /** "original" prefers the original-language track with subtitles; "dub" prefers English audio. */
   audioPreference: "original" | "dub"
+  /**
+   * Language codes (mpv format) of the original audio, in order. Empty: the
+   * file's own default track, which is the original language for most releases.
+   */
+  originalAudio: string
   /** Show subtitles at all. */
   subtitles: boolean
   /** Subtitle languages in order, as mpv language codes (comma-separated). */
@@ -108,6 +113,8 @@ export type NowPlaying = {
   season: number
   episode: number
   episodeName: string
+  /** "S2E5" for an episode, "Film · 1999" for a film (see labels.ts). */
+  label: string
   deepLink: string
   startedAt: string
   advanceAt: string
@@ -171,6 +178,7 @@ export type ResumePoint = {
   season: number
   episode: number
   episodeName: string
+  label: string
   /** Seconds into the episode. */
   positionSec: number
   savedAt: string
@@ -264,6 +272,7 @@ export const DEFAULT_POLICY: PlaybackPolicy = {
   autoConfirmStream: true,
   mockLaunch: false,
   audioPreference: "original",
+  originalAudio: "",
   subtitles: true,
   subtitleLanguages: "eng,en,enm,enUS,en-US,english",
   upNext: true,

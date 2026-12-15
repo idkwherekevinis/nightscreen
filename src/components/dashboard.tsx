@@ -27,6 +27,7 @@ import { Switch } from "@/components/ui/switch"
 import { Badge } from "@/components/ui/badge"
 import { Separator } from "@/components/ui/separator"
 import { Channels } from "@/components/channels"
+import { Discover } from "@/components/discover"
 import { NotThisOne } from "@/components/not-this-one"
 import { PlayerBar } from "@/components/player-bar"
 import { ShowSettings } from "@/components/show-settings"
@@ -35,6 +36,7 @@ import { SystemCheck } from "@/components/system-check"
 import { ToggleRow } from "@/components/toggle-row"
 import { PosterArt } from "@/components/poster-art"
 import { usePoll } from "@/hooks/use-poll"
+import { nextLabel } from "@/lib/labels"
 import { goToUnlockIfLocked } from "@/lib/locked"
 import { activeChannel, channelsForShow, enabledInChannel } from "@/lib/channels"
 import type { HealthReport } from "@/lib/health"
@@ -66,20 +68,10 @@ const ShelfTransfer = dynamic(
 type SearchHit = {
   id: string
   imdb_id?: string
+  type: "series" | "movie"
   name: string
   poster?: string
   releaseInfo?: string
-}
-
-type TopAnimeHit = {
-  anilistId: number
-  imdbId: string
-  name: string
-  poster?: string
-  score?: number
-  popularity?: number
-  year?: number
-  format?: string
 }
 
 const STATUS_POLL_MS = 4000
@@ -99,10 +91,6 @@ export function Dashboard({
   const [searchedFor, setSearchedFor] = useState<string | null>(null)
   const [searching, setSearching] = useState(false)
   const [searchError, setSearchError] = useState<string | null>(null)
-  const [topAnime, setTopAnime] = useState<TopAnimeHit[]>([])
-  const [topLoading, setTopLoading] = useState(true)
-  const [topError, setTopError] = useState<string | null>(null)
-  const [topAttempt, setTopAttempt] = useState(0)
   const [actionError, setActionError] = useState<string | null>(null)
   const [statusFails, setStatusFails] = useState(0)
   const [setupFailures, setSetupFailures] = useState(0)
@@ -131,32 +119,6 @@ export function Dashboard({
   }
 
   usePoll(refreshStatus, STATUS_POLL_MS, { immediate: false })
-
-  useEffect(() => {
-    // topLoading is already true on the first run; Try again sets it.
-    let cancelled = false
-    void fetch("/api/top-anime?limit=40")
-      .then(async (res) => {
-        const data = await res.json().catch(() => ({}))
-        if (!res.ok) throw new Error(data.error || "Failed to load top anime")
-        if (!cancelled) {
-          setTopAnime(data.results ?? [])
-          setTopError(null)
-        }
-      })
-      .catch(() => {
-        if (!cancelled) {
-          setTopAnime([])
-          setTopError("Couldn't reach AniList.")
-        }
-      })
-      .finally(() => {
-        if (!cancelled) setTopLoading(false)
-      })
-    return () => {
-      cancelled = true
-    }
-  }, [topAttempt])
 
   useEffect(() => {
     // Short queries just hide the results (see searchActive below).
@@ -285,7 +247,7 @@ export function Dashboard({
       <div className="pointer-events-none absolute inset-0 ns-grain" aria-hidden />
 
       <p className="sr-only" aria-live="polite">
-        {np ? `Now playing ${np.showName}, S${np.season}E${np.episode}` : ""}
+        {np ? `Now playing ${np.showName}, ${np.label}` : ""}
       </p>
 
       <header className="relative z-10 mx-auto flex w-full max-w-6xl flex-wrap items-end justify-between gap-6 px-5 pb-2 pt-10 sm:px-6 md:px-10 md:pt-14">
@@ -361,7 +323,8 @@ export function Dashboard({
                       <span className="ns-mark">{np.showName}</span>
                     </h2>
                     <p className="mt-3 break-words text-sm text-[var(--ns-muted)]">
-                      S{np.season}E{np.episode} · {np.episodeName}
+                      {np.label}
+                      {npShow?.kind === "movie" ? null : ` · ${np.episodeName}`}
                       {npInOrder ? <span className="text-[var(--ns-hot)]"> · in order</span> : null}
                     </p>
                   </div>
@@ -431,7 +394,7 @@ export function Dashboard({
                 onClick={() => runAction("next")}
               >
                 <SkipForward />
-                {onAir ? "Next episode" : "Start with next"}
+                {onAir ? nextLabel(npShow) : "Start with next"}
               </Button>
               <Button
                 size="lg"
@@ -514,13 +477,13 @@ export function Dashboard({
             />
 
             <div className="space-y-2">
-              <Label htmlFor="search">Add a show</Label>
+              <Label htmlFor="search">Add a show or film</Label>
               <Input
                 id="search"
                 ref={searchInput}
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="Search anime title…"
+                placeholder="Search shows and films…"
                 autoComplete="off"
               />
               {searchActive && searching ? (
@@ -553,73 +516,10 @@ export function Dashboard({
                         >
                           <span className="min-w-0 flex-1 truncate text-left">
                             {hit.name}
-                            {hit.releaseInfo ? (
-                              <span className="text-[var(--ns-muted)]">
-                                {" "}
-                                · {hit.releaseInfo}
-                              </span>
-                            ) : null}
-                          </span>
-                          <span className="text-xs text-[var(--ns-hot)]">
-                            {already ? "Added" : "Add"}
-                          </span>
-                        </button>
-                      </li>
-                    )
-                  })}
-                </ul>
-              )}
-            </div>
-
-            <div className="space-y-2">
-              <div className="flex flex-wrap items-baseline justify-between gap-x-3">
-                <p className="text-sm font-medium leading-none">Top anime worldwide</p>
-                <span className="text-xs text-[var(--ns-muted)]">AniList · popular</span>
-              </div>
-              {topLoading && (
-                <p className="text-xs text-[var(--ns-muted)]" role="status">
-                  Loading rankings…
-                </p>
-              )}
-              {!topLoading && topError ? (
-                <div className="flex flex-wrap items-center gap-3" role="status">
-                  <p className="text-xs text-[var(--ns-warn)]">{topError}</p>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={() => {
-                      setTopLoading(true)
-                      setTopError(null)
-                      setTopAttempt((n) => n + 1)
-                    }}
-                  >
-                    <RotateCcw /> Try again
-                  </Button>
-                </div>
-              ) : null}
-              {!topLoading && topAnime.length > 0 && (
-                <ul className="ns-results max-h-72 overflow-auto">
-                  {topAnime.map((hit, idx) => {
-                    const already = store.shows.some((s) => s.imdbId === hit.imdbId)
-                    return (
-                      <li key={hit.anilistId}>
-                        <button
-                          type="button"
-                          disabled={already || pending}
-                          onClick={() => void addShow(hit.imdbId)}
-                          className="ns-result-row"
-                        >
-                          <span className="w-6 shrink-0 text-xs text-[var(--ns-muted)]">
-                            {idx + 1}
-                          </span>
-                          <span className="relative size-9 shrink-0 overflow-hidden bg-[var(--ns-panel-2)]">
-                            <PosterArt src={hit.poster} name={hit.name} sizes="36px" textClass="text-sm" />
-                          </span>
-                          <span className="min-w-0 flex-1 truncate text-left">
-                            {hit.name}
                             <span className="text-[var(--ns-muted)]">
-                              {hit.year ? ` · ${hit.year}` : ""}
-                              {hit.score != null ? ` · ${hit.score}` : ""}
+                              {" "}
+                              · {hit.type === "movie" ? "Film" : "Show"}
+                              {hit.releaseInfo ? ` · ${hit.releaseInfo}` : ""}
                             </span>
                           </span>
                           <span className="text-xs text-[var(--ns-hot)]">
@@ -633,11 +533,17 @@ export function Dashboard({
               )}
             </div>
 
+            <Discover
+              addedImdbIds={new Set(store.shows.map((s) => s.imdbId))}
+              disabled={pending}
+              onAdd={(imdbId) => void addShow(imdbId)}
+            />
+
             <Separator />
 
             {store.shows.length === 0 ? (
               <p className="text-sm text-[var(--ns-muted)]">
-                Your shelf is empty. Search above or pick from Top anime.
+                Your shelf is empty. Search above or pick from Discover.
               </p>
             ) : (
               <ul className="space-y-3">
@@ -803,9 +709,24 @@ export function Dashboard({
                   }).catch(reportError)
                 }}
               >
-                <option value="original">Original (Japanese)</option>
+                <option value="original">Original language</option>
                 <option value="dub">English dub when there is one</option>
               </select>
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="original-audio">Original audio language</Label>
+              <Input
+                id="original-audio"
+                key={store.policy.originalAudio}
+                defaultValue={store.policy.originalAudio}
+                placeholder="Each file's default, or e.g. jpn,ja"
+                onBlur={(e) => {
+                  const originalAudio = e.target.value
+                  if (originalAudio === store.policy.originalAudio) return
+                  void savePolicy({ originalAudio }).catch(reportError)
+                }}
+              />
             </div>
 
             <ToggleRow

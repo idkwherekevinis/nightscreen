@@ -100,6 +100,9 @@ function pickPolicy(raw: Record<string, unknown>): Partial<PlaybackPolicy> {
   if (raw.skipIntros === "off" || raw.skipIntros === "button" || raw.skipIntros === "auto") {
     out.skipIntros = raw.skipIntros
   }
+  if (typeof raw.originalAudio === "string") {
+    out.originalAudio = cleanLanguageList(raw.originalAudio, "")
+  }
   if (typeof raw.subtitleLanguages === "string") {
     out.subtitleLanguages = cleanLanguageList(raw.subtitleLanguages)
   }

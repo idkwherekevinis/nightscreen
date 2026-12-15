@@ -78,6 +78,13 @@ describe("PUT /api/policy", () => {
     })
   })
 
+  it("takes the original audio language, cleaned, and lets it be cleared", async () => {
+    await put({ originalAudio: " fra , fr ;x " })
+    expect(memStore.policy.originalAudio).toBe("fra,fr")
+    await put({ originalAudio: "" })
+    expect(memStore.policy.originalAudio).toBe("")
+  })
+
   it("ignores an unknown audio choice", async () => {
     await put({ audioPreference: "klingon" })
     expect(memStore.policy.audioPreference).toBe("original")

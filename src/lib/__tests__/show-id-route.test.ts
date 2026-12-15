@@ -160,6 +160,7 @@ describe("PATCH /api/shows/[id] per-show settings", () => {
       season: 1,
       episode: 3,
       episodeName: "Ep 3",
+      label: "S1E3",
       deepLink: "x",
       startedAt: "2026-01-01T00:00:00.000Z",
       advanceAt: "2026-01-01T00:24:00.000Z",

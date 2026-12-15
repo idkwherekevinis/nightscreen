@@ -15,6 +15,7 @@ export type TopAnimeHit = {
   popularity?: number
   year?: number
   format?: string
+  genres?: string[]
 }
 
 type AniListMedia = {
@@ -24,6 +25,7 @@ type AniListMedia = {
   popularity?: number | null
   seasonYear?: number | null
   format?: string | null
+  genres?: string[] | null
   coverImage?: { large?: string | null } | null
 }
 
@@ -33,7 +35,7 @@ type DiskCache = {
   hits: TopAnimeHit[]
 }
 
-const CACHE_VERSION = 3
+const CACHE_VERSION = 4
 
 const CACHE_TTL_MS = 12 * 60 * 60_000
 const ANILIST = "https://graphql.anilist.co"
@@ -77,6 +79,7 @@ async function fetchAniListPage(page: number, perPage: number): Promise<AniListM
           popularity
           seasonYear
           format
+          genres
           coverImage { large }
         }
       }
@@ -248,6 +251,7 @@ export async function getTopAnimeWorldwide(limit = 40): Promise<TopAnimeHit[]> {
       popularity: m.popularity ?? undefined,
       year: m.seasonYear ?? undefined,
       format: m.format ?? undefined,
+      genres: m.genres ?? undefined,
     }
     return hit
   })

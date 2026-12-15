@@ -3,16 +3,16 @@ import { DEFAULT_POLICY, type PlaybackPolicy } from "@/lib/types"
 
 export type PlaybackPrefs = Pick<
   PlaybackPolicy,
-  "audioPreference" | "subtitles" | "subtitleLanguages"
+  "audioPreference" | "originalAudio" | "subtitles" | "subtitleLanguages"
 >
 
 export const DEFAULT_PREFS: PlaybackPrefs = {
   audioPreference: DEFAULT_POLICY.audioPreference,
+  originalAudio: DEFAULT_POLICY.originalAudio,
   subtitles: DEFAULT_POLICY.subtitles,
   subtitleLanguages: DEFAULT_POLICY.subtitleLanguages,
 }
 
-const ORIGINAL_AUDIO = "jpn,ja,japanese"
 const ENGLISH_AUDIO = "eng,en,enm,english"
 
 export async function currentPrefs(): Promise<PlaybackPrefs> {
@@ -20,6 +20,7 @@ export async function currentPrefs(): Promise<PlaybackPrefs> {
     const { policy } = await readStore()
     return {
       audioPreference: policy.audioPreference,
+      originalAudio: policy.originalAudio,
       subtitles: policy.subtitles,
       subtitleLanguages: policy.subtitleLanguages,
     }
@@ -40,12 +41,14 @@ export function cleanLanguageList(input: string, fallback = DEFAULT_PREFS.subtit
 
 /** mpv options for the chosen audio and subtitle behavior. */
 export function mpvLanguageArgs(prefs: PlaybackPrefs): string[] {
+  const original = cleanLanguageList(prefs.originalAudio, "")
+  // No original language set: leave the track to the file's own default.
   const alang =
     prefs.audioPreference === "dub"
-      ? `${ENGLISH_AUDIO},${ORIGINAL_AUDIO}`
-      : `${ORIGINAL_AUDIO},${ENGLISH_AUDIO}`
+      ? [ENGLISH_AUDIO, original].filter(Boolean).join(",")
+      : original
   const slang = cleanLanguageList(prefs.subtitleLanguages)
-  const args = [`--alang=${alang}`, `--slang=${slang}`]
+  const args = [...(alang ? [`--alang=${alang}`] : []), `--slang=${slang}`]
   if (!prefs.subtitles) {
     // Subtitles stay loaded so they can be turned on in mpv (v), just hidden.
     args.push("--sid=auto", "--sub-visibility=no")
