@@ -36,6 +36,7 @@ import { SystemCheck } from "@/components/system-check"
 import { ToggleRow } from "@/components/toggle-row"
 import { PosterArt } from "@/components/poster-art"
 import { usePoll } from "@/hooks/use-poll"
+import { nextLabel } from "@/lib/labels"
 import { goToUnlockIfLocked } from "@/lib/locked"
 import { activeChannel, channelsForShow, enabledInChannel } from "@/lib/channels"
 import type { HealthReport } from "@/lib/health"
@@ -390,7 +391,7 @@ export function Dashboard({
                 onClick={() => runAction("next")}
               >
                 <SkipForward />
-                {onAir ? "Next episode" : "Start with next"}
+                {onAir ? nextLabel(npShow) : "Start with next"}
               </Button>
               <Button
                 size="lg"
