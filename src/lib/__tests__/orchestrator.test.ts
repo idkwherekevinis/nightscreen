@@ -508,6 +508,7 @@ describe("Resume", () => {
       season: 1,
       episode: 3,
       episodeName: "Ep 3",
+      label: "S1E3",
       positionSec: 500,
       savedAt: new Date(Date.now() - 4 * 24 * 60 * 60_000).toISOString(),
     }
@@ -524,6 +525,7 @@ describe("Resume", () => {
       season: 1,
       episode: 3,
       episodeName: "Ep 3",
+      label: "S1E3",
       positionSec: 500,
       savedAt: new Date().toISOString(),
     }
@@ -542,6 +544,7 @@ describe("Resume", () => {
       season: 1,
       episode: 2,
       episodeName: "Ep 2",
+      label: "S1E2",
       positionSec: 500,
       savedAt: new Date().toISOString(),
     }
@@ -558,6 +561,7 @@ describe("Resume", () => {
       season: 1,
       episode: 2,
       episodeName: "Ep 2",
+      label: "S1E2",
       positionSec: 500,
       savedAt: new Date().toISOString(),
     }
@@ -1382,6 +1386,7 @@ describe("Discord presence", () => {
       season: 1,
       episode: 2,
       episodeName: "Ep 2",
+      label: "S1E2",
       positionSec: 600,
       savedAt: new Date().toISOString(),
     }
@@ -1481,6 +1486,7 @@ describe("skipping openings and endings", () => {
       season: 3,
       episode: 2,
       episodeName: "Ep 2",
+      label: "S3E2",
       positionSec: 0,
       savedAt: new Date().toISOString(),
     }
@@ -1677,6 +1683,7 @@ describe("Channels", () => {
       season: 1,
       episode: 2,
       episodeName: "Ep 2",
+      label: "S1E2",
       positionSec: 300,
       savedAt: new Date().toISOString(),
     }

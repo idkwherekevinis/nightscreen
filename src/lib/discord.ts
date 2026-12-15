@@ -2,6 +2,7 @@ import { randomUUID } from "crypto"
 import fs from "fs"
 import net from "net"
 import path from "path"
+import { episodeCode } from "@/lib/labels"
 import { logEvent } from "@/lib/log"
 
 /**
@@ -200,7 +201,7 @@ export function buildActivity(np: PresenceInput, env: Record<string, string | un
   const title = typeof np.title === "string" ? np.title.trim() : ""
   let state: string
   if (validNumber(np.episode)) {
-    const code = validNumber(np.season) ? `S${np.season}E${np.episode}` : `E${np.episode}`
+    const code = episodeCode(validNumber(np.season) ? np.season : undefined, np.episode)
     state = title ? `${code} · ${title}` : code
   } else {
     state = title && title !== show.trim() ? title : "Movie"

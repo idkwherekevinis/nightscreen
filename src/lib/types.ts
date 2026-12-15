@@ -113,6 +113,8 @@ export type NowPlaying = {
   season: number
   episode: number
   episodeName: string
+  /** "S2E5" for an episode, "Film · 1999" for a film (see labels.ts). */
+  label: string
   deepLink: string
   startedAt: string
   advanceAt: string
@@ -176,6 +178,7 @@ export type ResumePoint = {
   season: number
   episode: number
   episodeName: string
+  label: string
   /** Seconds into the episode. */
   positionSec: number
   savedAt: string

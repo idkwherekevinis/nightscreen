@@ -49,6 +49,21 @@ describe("store", () => {
     expect(store.progress).toEqual(old.progress)
   })
 
+  it("gives now playing and the resume point from before labels a label", async () => {
+    const point = { showId: "f", season: 1, episode: 1, episodeName: "Film", episodeId: "tt2:1:1" }
+    await fs.writeFile(
+      path.join(dir, "data", "store.json"),
+      JSON.stringify({
+        shows: [{ id: "f", imdbId: "tt2", name: "Film", kind: "movie", year: "1999", enabled: true }],
+        runtime: { running: true, nowPlaying: point, resume: { ...point, showId: "gone", episode: 4 } },
+      }),
+    )
+    const { readStore } = await import("@/lib/store")
+    const { runtime } = await readStore()
+    expect(runtime.nowPlaying?.label).toBe("Film · 1999")
+    expect(runtime.resume?.label).toBe("S1E4")
+  })
+
   it("loads a store.json from before channels as Everything, and the default shelf unchanged", async () => {
     const old = {
       shows: [{ id: "a", imdbId: "tt1", name: "A", enabled: true, weight: 1 }],

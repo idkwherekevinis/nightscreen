@@ -152,7 +152,7 @@ export function Remote({ initial }: { initial: AppStore }) {
       <div className="pointer-events-none absolute inset-0 ns-atmosphere" aria-hidden />
       <div className="pointer-events-none absolute inset-0 ns-grain" aria-hidden />
       <p className="sr-only" aria-live="polite">
-        {np ? `Now playing ${np.showName}, S${np.season}E${np.episode}` : ""}
+        {np ? `Now playing ${np.showName}, ${np.label}` : ""}
       </p>
       <main className="relative z-10 mx-auto flex min-h-dvh w-full max-w-md flex-col gap-6 px-4 pb-8 pt-6 sm:px-5">
         <header className="flex flex-wrap items-center justify-between gap-3">
@@ -192,7 +192,8 @@ export function Remote({ initial }: { initial: AppStore }) {
             </h1>
             {np && (
               <p className="line-clamp-2 break-words text-sm text-[var(--ns-muted)]">
-                S{np.season}E{np.episode} · {np.episodeName}
+                {np.label}
+                {npShow?.kind === "movie" ? null : ` · ${np.episodeName}`}
                 {npInOrder ? <span className="text-[var(--ns-hot)]"> · in order</span> : null}
               </p>
             )}

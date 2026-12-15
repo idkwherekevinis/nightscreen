@@ -1,6 +1,7 @@
 import { promises as fs } from "fs"
 import path from "path"
 import { parseChannels } from "@/lib/channels"
+import { playLabel } from "@/lib/labels"
 import { logEvent } from "@/lib/log"
 import { dataDir, defaultShelfPath } from "@/lib/paths"
 import {
@@ -68,15 +69,26 @@ function withDefaults(raw: Partial<AppStore> | null | undefined): AppStore {
     ...(Array.isArray(raw?.channels) ? { channels: parseChannels(raw.channels, shows) } : {}),
     ...(Array.isArray(raw?.sources) ? { sources: raw.sources } : {}),
     policy,
-    runtime: {
-      ...DEFAULT_STORE.runtime,
-      ...(raw?.runtime ?? {}),
-      recentLaunches: raw?.runtime?.recentLaunches ?? [],
-    },
+    runtime: withLabels(
+      {
+        ...DEFAULT_STORE.runtime,
+        ...(raw?.runtime ?? {}),
+        recentLaunches: raw?.runtime?.recentLaunches ?? [],
+      },
+      shows,
+    ),
     progress: raw?.progress ?? {},
     // Stores from before smart shuffle have none: every episode counts as unplayed.
     history: cleanHistory(raw?.history),
   }
+}
+
+/** Now playing and resume points saved before labels existed get theirs. */
+function withLabels(runtime: AppStore["runtime"], shows: AppStore["shows"]): AppStore["runtime"] {
+  const labelled = <T extends { showId: string; season: number; episode: number; label?: string }>(
+    point: T | null | undefined,
+  ) => (point && !point.label ? { ...point, label: playLabel(shows.find((s) => s.id === point.showId) ?? {}, point) } : point)
+  return { ...runtime, nowPlaying: labelled(runtime.nowPlaying) ?? null, resume: labelled(runtime.resume) ?? undefined }
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

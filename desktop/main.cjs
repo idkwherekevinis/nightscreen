@@ -712,7 +712,7 @@ function nowPlayingLabel() {
   const np = lastStatus?.runtime?.nowPlaying
   if (!lastStatus?.runtime?.running) return "TV mode is off"
   if (!np) return "Starting…"
-  return `${np.showName} · S${np.season}E${np.episode}`
+  return np.label ? `${np.showName} · ${np.label}` : np.showName
 }
 
 /**

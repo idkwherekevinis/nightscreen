@@ -1,3 +1,4 @@
+import { episodeCode } from "@/lib/labels"
 import type { Episode } from "@/lib/types"
 
 const META_BASE = "https://v3-cinemeta.strem.io"
@@ -130,7 +131,7 @@ export function episodesFromMeta(
       id,
       season,
       episode,
-      name: video.name || `S${season}E${episode}`,
+      name: video.name || episodeCode(season, episode),
       runtimeMinutes,
     })
   }

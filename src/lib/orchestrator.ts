@@ -12,6 +12,7 @@ import {
 } from "@/lib/channels"
 import { episodesFromMeta, getSeriesMeta } from "@/lib/cinemeta"
 import { setPresence } from "@/lib/discord"
+import { playLabel } from "@/lib/labels"
 import { logEvent } from "@/lib/log"
 import { getPlaybackState, getStreamHealth, showText } from "@/lib/mpv-ipc"
 import {
@@ -561,7 +562,7 @@ async function handleStall(gen: number, launchId: string, opts: { at?: number; p
   if (hash) markDead(hash)
   const tries = state.stalls?.episodeId === np.episodeId ? state.stalls.count : 0
   state.stalls = { episodeId: np.episodeId, count: tries + 1 }
-  const what = `${np.showName} S${np.season}E${np.episode}`
+  const what = `${np.showName} ${np.label}`
   const midway = opts.at != null
   logEvent("play", midway ? "stream stopped mid-episode" : "stream stalled", {
     episode: what,
@@ -609,7 +610,7 @@ async function rescueFromServerCrash(store: AppStore, launchId?: string): Promis
   const at = Math.max(0, Math.floor(seen.position) - RESCUE_REWIND_SEC)
   logEvent("play", "streaming server stopped mid-episode; picking up again", {
     show: np.showName,
-    episode: `S${np.season}E${np.episode}`,
+    episode: np.label,
     at,
     attempt: tries + 1,
   })
@@ -669,7 +670,7 @@ function secondsLeft(playback: Awaited<ReturnType<typeof getPlaybackState>>): nu
 function upNextText(target: Target): string {
   const { show, episode } = target
   if (show.kind === "movie") return `Up next: ${show.name}`
-  return `Up next: ${show.name} · S${episode.season}E${episode.episode}`
+  return `Up next: ${show.name} · ${playLabel(show, episode)}`
 }
 
 async function announceUpNext(gen: number, launchId: string) {
@@ -990,7 +991,7 @@ function playInBackground(
   launchId?: string,
 ) {
   void (async () => {
-    const episodeLabel = `S${episode.season}E${episode.episode} · ${episode.name}`
+    const episodeLabel = `${playLabel(show, episode)} · ${episode.name}`
     try {
       // Never waste time on season 0 when skip-specials is on (stale cache / race).
       const storeNow = channelView(await readStore())
@@ -1150,6 +1151,7 @@ async function playEpisode(
     season: episode.season,
     episode: episode.episode,
     episodeName: episode.name,
+    label: playLabel(show, episode),
     deepLink,
     startedAt: new Date().toISOString(),
     advanceAt,
@@ -1168,7 +1170,7 @@ async function playEpisode(
     at: nowPlaying.startedAt,
     deepLink,
     showName: show.name,
-    episodeLabel: `S${episode.season}E${episode.episode} · ${episode.name}`,
+    episodeLabel: `${nowPlaying.label} · ${episode.name}`,
     mock: !!store.policy.mockLaunch,
     ok: true,
     detail: prepared
@@ -1392,6 +1394,7 @@ async function captureResumePoint(known?: StopPosition): Promise<ResumePoint | u
     season: np.season,
     episode: np.episode,
     episodeName: np.episodeName,
+    label: np.label,
     positionSec: Math.max(0, Math.floor(position) - RESUME_REWIND_SEC),
     savedAt: new Date().toISOString(),
   }
@@ -1406,7 +1409,7 @@ function formatClock(totalSec: number): string {
 }
 
 function describeResume(resume: ResumePoint): string {
-  return `Start picks up S${resume.season}E${resume.episode} at ${formatClock(resume.positionSec)}`
+  return `Start picks up ${resume.label} at ${formatClock(resume.positionSec)}`
 }
 
 /**
@@ -1647,7 +1650,7 @@ export async function playerFailed(launchId?: string, code?: number): Promise<Ap
   if (!store.runtime.running || isStaleReport(store, launchId)) return store
   if (await rescueFromServerCrash(store, launchId).catch(() => false)) return readStore()
   const np = store.runtime.nowPlaying
-  const what = np ? `${np.showName} S${np.season}E${np.episode}` : "the stream"
+  const what = np ? `${np.showName} ${np.label}` : "the stream"
   const detail = `mpv couldn't play ${what}${code != null && code >= 0 ? ` (exit code ${code})` : ""}`
   logEvent("play", "player failed", { detail, launchId })
   clearPresence()
@@ -1663,7 +1666,7 @@ export async function playerFailed(launchId?: string, code?: number): Promise<Ap
       at: new Date().toISOString(),
       deepLink: np.deepLink,
       showName: np.showName,
-      episodeLabel: `S${np.season}E${np.episode} · ${np.episodeName}`,
+      episodeLabel: `${np.label} · ${np.episodeName}`,
       mock: false,
       ok: false,
       detail,

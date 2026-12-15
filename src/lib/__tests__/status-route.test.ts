@@ -14,6 +14,7 @@ store.runtime = {
     season: 1,
     episode: 1,
     episodeName: "One",
+    label: "S1E1",
     deepLink: "",
     startedAt: new Date().toISOString(),
     advanceAt: new Date(Date.now() + 60_000).toISOString(),

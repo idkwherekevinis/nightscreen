@@ -282,7 +282,7 @@ export function Dashboard({
       <div className="pointer-events-none absolute inset-0 ns-grain" aria-hidden />
 
       <p className="sr-only" aria-live="polite">
-        {np ? `Now playing ${np.showName}, S${np.season}E${np.episode}` : ""}
+        {np ? `Now playing ${np.showName}, ${np.label}` : ""}
       </p>
 
       <header className="relative z-10 mx-auto flex w-full max-w-6xl flex-wrap items-end justify-between gap-6 px-5 pb-2 pt-10 sm:px-6 md:px-10 md:pt-14">
@@ -358,7 +358,8 @@ export function Dashboard({
                       <span className="ns-mark">{np.showName}</span>
                     </h2>
                     <p className="mt-3 break-words text-sm text-[var(--ns-muted)]">
-                      S{np.season}E{np.episode} · {np.episodeName}
+                      {np.label}
+                      {npShow?.kind === "movie" ? null : ` · ${np.episodeName}`}
                       {npInOrder ? <span className="text-[var(--ns-hot)]"> · in order</span> : null}
                     </p>
                   </div>
