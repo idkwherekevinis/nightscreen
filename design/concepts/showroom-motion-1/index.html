@@ -1,0 +1,332 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nightscreen — Showroom · Up next advances</title>
+<script>(function(){var t;try{t=localStorage.getItem("ns-theme")}catch(e){}if(t!=="light"&&t!=="dark")t=matchMedia("(prefers-color-scheme:dark)").matches?"dark":"light";document.documentElement.dataset.theme=t})()</script>
+<style>
+:root,[data-theme=light]{color-scheme:light;--bg:#f3ead6;--bg2:#e9dcbf;--card:#fffaf0;--text:#1d1a16;--mute:#5a5145;--rule:#cdbe98;
+--moss:#3f9e6a;--mosst:#256b46;--blue:#2f5fd0;--bluet:#2a55bd;--pink:#ff9bb8;--yel:#ffcf3f;
+--onmoss:#1d1a16;--onblue:#fffaf0;--onyel:#1d1a16;
+--soft:0 10px 26px rgba(29,26,22,.18);--focus:#1d1a16}
+[data-theme=dark]{color-scheme:dark;--bg:#15161f;--bg2:#1c1d2b;--card:#252842;--text:#f2eee6;--mute:#b9b8cd;--rule:#3b3e5c;
+--mosst:#5cc58b;--bluet:#9bb2ff;--onmoss:#0e1511;
+--soft:0 10px 28px rgba(0,0,0,.6);--focus:#ffcf3f}
+*{box-sizing:border-box;margin:0;padding:0}
+body{width:1440px;margin:0 auto;background:var(--bg);color:var(--text);font:16px/1.5 "Avenir Next",Avenir,Futura,"Trebuchet MS",system-ui,sans-serif;font-weight:400}
+#t{margin-top:28px;font:500 15px "Avenir Next",Avenir,Futura,"Trebuchet MS",system-ui,sans-serif;display:inline-flex;gap:10px;align-items:center;padding:8px 18px;border-radius:999px;border:1.5px solid var(--text);background:var(--card);color:var(--text);cursor:pointer}
+#t:focus-visible{outline:3px solid var(--bluet);outline-offset:2px}
+#t i{width:14px;height:14px;border-radius:50%;background:var(--yel);border:1.5px solid var(--text);display:inline-block}
+[data-theme=dark] #t i{background:var(--blue);box-shadow:inset -4px -2px 0 var(--bg2)}
+#t .d,[data-theme=dark] #t .l{display:none}[data-theme=dark] #t .d{display:inline}
+.lab{font-weight:500;font-size:14px;line-height:1;letter-spacing:.24em;text-transform:uppercase;color:var(--mute)}
+h2.sec{font-weight:500;font-size:14px;line-height:1;letter-spacing:.24em;text-transform:uppercase;padding:44px 40px 16px;color:var(--mute)}
+h2.sec b{display:inline-block;background:var(--blue);color:var(--onblue);padding:5px 9px;margin-right:12px;border-radius:99px;font-weight:500;letter-spacing:.1em}
+.fit{width:1440px;height:810px;overflow:hidden;position:relative;background:var(--bg)}
+.stage{width:1920px;height:1080px;transform:scale(.75);transform-origin:0 0;display:grid;grid-template-columns:260px 1fr;background:var(--bg)}
+/* sidebar */
+.side{background:var(--bg2);border-right:1px solid var(--rule);padding:48px 28px 44px;display:flex;flex-direction:column}
+.lg{display:flex;align-items:center;gap:12px}.lg svg{flex:none}
+.wm{font-weight:500;font-size:34px;line-height:1;letter-spacing:.01em}
+.side .lg{gap:10px}.side .lg svg{width:38px;height:38px}.side .wm{font-size:27px}
+.wm i{font-style:normal;font-weight:300;color:var(--mosst)}
+.side .lab{margin:64px 0 18px 16px;font-size:16px}
+.ch{list-style:none;display:flex;flex-direction:column;gap:8px}
+.ch li{transition:background-color .35s cubic-bezier(.2,.7,.2,1);font-size:26px;padding:14px 18px;border-radius:14px;color:var(--text);font-weight:400;letter-spacing:.01em;white-space:nowrap}
+.ch li.on{background:var(--yel);color:var(--onyel);font-weight:500}
+.rem{margin-top:auto;padding:0 16px}
+.rem .lab{margin:0 0 10px;font-size:15px}
+.rem div{font-size:22px;line-height:1.35;color:var(--text);white-space:nowrap}
+.rem span{display:block;margin-top:14px;font-size:20px;color:var(--mute)}
+/* main */
+.main{padding:64px 76px 48px;display:flex;flex-direction:column;min-width:0}
+.hero{display:grid;grid-template-columns:260px 700px;gap:64px;justify-content:center;align-items:center}
+.poster{aspect-ratio:2/3;position:relative;overflow:hidden;box-shadow:var(--soft);border:1px solid rgba(128,128,128,.35)}
+.hero .poster{outline:4px solid var(--yel);outline-offset:6px}
+.art{position:absolute;inset:0}
+.p1{background:var(--blue)}.p1::before{content:"";position:absolute;width:78%;aspect-ratio:1;border-radius:50%;background:var(--pink);right:-18%;top:12%}
+.p1::after{content:"";position:absolute;left:0;right:0;bottom:0;height:34%;background:var(--moss)}
+.p2{background:var(--moss)}.p2::before{content:"";position:absolute;inset:0;background:linear-gradient(135deg,transparent 52%,var(--yel) 52% 72%,transparent 72%)}
+.p3{background:var(--pink)}.p3::before{content:"";position:absolute;inset:14% 18%;border-radius:50% 50% 0 0;background:var(--blue)}
+.p4{background:var(--yel)}.p4::before{content:"";position:absolute;inset:0;background:repeating-linear-gradient(90deg,var(--blue) 0 10%,transparent 10% 25%)}
+.p5{background:#1d1a16}.p5::before{content:"";position:absolute;width:70%;aspect-ratio:1;border-radius:50%;background:var(--yel);left:15%;top:18%}
+.p6{background:var(--blue)}.p6::before{content:"";position:absolute;left:0;right:0;bottom:0;height:45%;background:var(--yel)}.p6::after{content:"";position:absolute;width:40%;aspect-ratio:1;border-radius:50%;background:var(--pink);left:12%;top:14%}
+.p7{background:var(--moss)}.p7::before{content:"";position:absolute;inset:0;background:repeating-radial-gradient(circle at 50% 100%,var(--pink) 0 8%,transparent 8% 18%)}
+.p8{background:var(--pink)}.p8::before{content:"";position:absolute;inset:0;background:conic-gradient(from 45deg at 60% 60%,var(--blue) 0 25%,transparent 25%)}
+.p9{background:var(--yel)}.p9::before{content:"";position:absolute;left:10%;right:10%;bottom:0;height:62%;background:var(--moss);border-radius:999px 999px 0 0}
+.tag{display:inline-block;font-weight:500;font-size:17px;line-height:1;letter-spacing:.24em;text-transform:uppercase;padding:9px 16px;border-radius:99px;background:var(--moss);color:var(--onmoss)}
+.hero h1.long{font-size:66px}
+.hero h1{font-weight:500;font-size:88px;line-height:1;letter-spacing:-.01em;margin:22px 0 14px;white-space:nowrap}
+.ep{font-size:30px;font-weight:300}
+.sub{font-size:23px;color:var(--mute);margin-top:4px}
+.prog{height:10px;border-radius:99px;background:var(--bg2);margin:28px 0 12px;overflow:hidden;border:1px solid var(--rule)}
+.prog i{display:block;height:100%;width:52%;background:var(--yel);transition:width .6s cubic-bezier(.2,.7,.2,1)}
+.tm{display:flex;justify-content:space-between;font-size:22px;color:var(--mute);white-space:nowrap}
+.sleep{margin-top:8px;font-size:20px;color:var(--bluet);white-space:nowrap}
+.btns{display:flex;gap:12px;margin-top:24px}
+.b{font-size:21px;padding:11px 24px;border-radius:99px;border:1.5px solid var(--rule);background:var(--card);color:var(--text);white-space:nowrap}
+.b.y{background:var(--yel);border-color:var(--yel);color:var(--onyel);font-weight:500}
+.next{position:relative;display:flex;align-items:center;gap:12px;justify-content:center;margin-top:44px}
+.next .lab{margin-right:10px;font-size:16px}
+.nc{display:flex;will-change:transform;align-items:center;gap:10px;font-size:21px;padding:6px 20px 6px 6px;border-radius:99px;background:var(--card);border:1px solid var(--rule);white-space:nowrap}
+.nc.out{position:absolute;margin:0;z-index:3}
+.nc b{width:32px;height:32px;border-radius:50%;background:var(--yel);color:var(--onyel);display:grid;place-items:center;font-size:18px;font-weight:500}
+.shelf{margin-top:auto;display:flex;gap:0}
+.grp{display:flex;flex-direction:column;min-width:0}
+.grp.c{flex:3}.grp.r{flex:4}
+.grp+.grp{margin-left:44px;padding-left:44px;border-left:1px solid var(--rule)}
+.shelf .gh{display:flex;align-items:baseline;gap:14px;margin-bottom:16px;height:20px}
+.gh .lab.s{color:var(--mosst)}.gh{white-space:nowrap}
+.covers{display:flex;gap:26px}
+.cv{flex:1;min-width:0}
+.cv .poster{width:100%}
+.cv p{font-weight:500;font-size:21px;line-height:1.2;margin-top:12px;white-space:nowrap;overflow:hidden;text-overflow:clip}
+.cv.on p{color:var(--text)}
+.cv .poster{outline:4px solid transparent;outline-offset:4px;transition:outline-color .45s cubic-bezier(.2,.7,.2,1)}
+.cv.on .poster{outline-color:var(--yel)}
+.cv p{text-decoration:underline 3px transparent;text-underline-offset:6px;transition:text-decoration-color .35s cubic-bezier(.2,.7,.2,1)}
+.cv.sel p{text-decoration-color:var(--yel)}
+.mini{height:5px;border-radius:9px;background:var(--bg2);margin-top:10px;overflow:hidden;border:1px solid var(--rule)}
+.mini i{display:block;height:100%;background:var(--yel)}
+/* brand */
+.brand{display:grid;grid-template-columns:1fr 1fr;gap:32px;padding:0 40px 20px}
+.pg{padding:36px;background:var(--card);box-shadow:var(--soft);border:1px solid var(--rule)}
+.pg h3{font-weight:500;font-size:14px;line-height:1;letter-spacing:.24em;text-transform:uppercase;color:var(--mute);margin-bottom:24px}
+.lock{display:flex;align-items:center;gap:26px}
+.lock .wm{font-size:68px}
+.pg p.cap{margin-top:20px;font-size:16px;color:var(--mute);max-width:560px}
+.swh{font-weight:500;font-size:14px;letter-spacing:.18em;text-transform:uppercase;color:var(--mute);margin:18px 0 10px}
+.sw{display:grid;grid-template-columns:repeat(5,1fr);gap:12px}
+.sw div{aspect-ratio:1.2;padding:10px;font-size:13px;line-height:1.3;display:flex;align-items:flex-end;border:1px solid rgba(128,128,128,.4)}
+.ty{display:grid;grid-template-columns:1.1fr 1fr;gap:48px;align-items:start}
+.ty .a{font-weight:500;font-size:64px;line-height:1.05;letter-spacing:-.01em}
+.ty .w{font-size:30px;line-height:1.35;margin-top:12px}
+.ty .c{font-size:19px;color:var(--mute);margin-top:14px;max-width:560px}
+.ty .lab{margin:0 0 8px;font-size:13px}
+.ty .s{padding:14px 0;border-top:1px solid var(--rule)}
+/* landing */
+.land{background:var(--bg);border-top:1px solid var(--rule);display:grid;grid-template-columns:230px 1fr}
+.lnav{background:var(--bg2);border-right:1px solid var(--rule);padding:36px 24px;display:flex;flex-direction:column;gap:6px}
+.lnav .wm{font-size:28px;margin-bottom:34px;white-space:nowrap}
+.lnav a{font-size:19px;padding:10px 14px;border-radius:12px;color:var(--text)}
+.lnav a.on{background:var(--yel);color:var(--onyel);font-weight:500}
+.lnav .cta{margin-top:auto;text-align:center}
+.cta{display:inline-block;font-weight:500;font-size:19px;background:var(--yel);color:var(--onyel);padding:12px 26px;border-radius:99px}
+.lmain{min-width:0}
+.lhero{padding:84px 64px 80px;text-align:center}
+.eyebrow{font-weight:500;font-size:15px;line-height:1;letter-spacing:.26em;text-transform:uppercase;color:var(--mosst);margin-bottom:26px}
+.lhero h1{font-weight:500;font-size:92px;line-height:1.08;letter-spacing:-.02em}
+.lhero h1 em{font-style:normal;background:var(--yel);color:var(--onyel);padding:0 .18em;border-radius:12px}
+.lhero>p{font-size:22px;font-weight:300;max-width:620px;margin:28px auto 36px;color:var(--mute)}
+.lhero .cta{font-size:22px;padding:16px 40px}
+.coll{display:flex;justify-content:center;gap:36px;margin-top:64px}
+.coll .cv{flex:none;width:200px;text-align:left}
+.coll .cv p{font-size:20px}
+.feats{display:grid;grid-template-columns:repeat(2,1fr);gap:24px;padding:0 64px 70px}
+.f{background:var(--card);padding:30px 32px;box-shadow:var(--soft);border:1px solid var(--rule);display:grid;grid-template-columns:44px 1fr;gap:0 20px}
+.f .n{width:40px;height:40px;border-radius:50%;background:var(--yel);color:var(--onyel);display:grid;place-items:center;font-weight:500;font-size:18px}
+.f h3{font-weight:500;font-size:28px;line-height:1.15;margin:4px 0 8px}
+.f p{font-size:17px;color:var(--mute);grid-column:2}
+.foot{grid-column:1/3;background:var(--bg2);padding:30px 56px;display:flex;justify-content:space-between;align-items:center;font-size:16px;color:var(--mute);border-top:1px solid var(--rule)}
+.foot .wm{font-size:28px;color:var(--text)}
+.demo h2.sec,.demo .brand,.demo .land{display:none}
+body.demo{width:1440px}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+
+
+<h2 class="sec"><b>01</b> Panel — 1920×1080 at 75% · keys: ← → shelf, ↑ ↓ channel, Enter play, N up next · add ?demo=1 for the auto-demo</h2>
+<div class="fit"><div class="stage">
+  <aside class="side">
+    <div class="lg">
+      <svg width="46" height="46" viewBox="0 0 100 100" aria-hidden="true"><rect x="6" y="10" width="88" height="80" fill="#3f9e6a" stroke="var(--text)" stroke-width="4"/><circle cx="52" cy="44" r="22" fill="#ff9bb8"/><circle cx="62" cy="38" r="19" fill="#3f9e6a"/><path d="M18 76 L44 62 L56 72 L82 56" fill="none" stroke="#ffcf3f" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <div class="wm">Night<i>screen</i></div>
+    </div>
+    <div class="lab">Channels</div>
+    <ul class="ch"><li class="on">Everything</li><li>Comfy</li><li>Action</li><li>Movie night</li></ul>
+    <div class="rem"><div class="lab">Remote</div><div>192.168.1.24:3847</div><span>Open /remote on your phone</span>
+      <button id="t" type="button" aria-label="Toggle light and dark theme"><i></i><span class="l">Light</span><span class="d">Dark</span></button></div>
+  </aside>
+  <main class="main">
+    <section class="hero">
+      <div class="poster" id="hp"><div class="art p1"></div></div>
+      <div>
+        <span class="tag">Now playing</span>
+        <h1 id="ht">Night Bus 9</h1>
+        <div class="ep" id="he">“The Last Stop Before Morning”</div>
+        <div class="sub" id="hs">Season 2, episode 5</div>
+        <div class="prog" id="hg"><i></i></div>
+        <div class="tm" id="hm"><span>12:08 in</span><span>11:52 left</span></div>
+        <div class="sleep">Sleep timer: end of this one</div>
+        <div class="btns"><span class="b y">Skip intro</span><span class="b">Next ▶</span><span class="b">Replay</span><span class="b">Stop</span><span class="b">Skip title</span></div>
+      </div>
+    </section>
+    <div class="next" id="nx"><span class="lab">Up next</span>
+      <span class="nc" data-k="1"><b>1</b>Night Bus 9 · S2E6</span><span class="nc" data-k="2"><b>2</b>Tidewatch · S1E3</span><span class="nc" data-k="3"><b>3</b>Paper Comet · Film</span><span class="nc" data-k="4"><b>4</b>Kitchen Ghosts · S3E9</span></div>
+    <section class="shelf">
+      <div class="grp c"><div class="gh"><span class="lab">The shelf</span><span class="lab s">· Continue</span></div>
+        <div class="covers">
+          <div class="cv" data-e="5"><div class="poster p7"></div><div class="mini"><i style="width:70%"></i></div><p>Glasswing</p></div>
+          <div class="cv" data-e="6"><div class="poster p8"></div><div class="mini"><i style="width:35%"></i></div><p>Orchard Protocol</p></div>
+          <div class="cv" data-e="7"><div class="poster p9"></div><div class="mini"><i style="width:15%"></i></div><p>The Long Lantern</p></div>
+        </div></div>
+      <div class="grp r"><div class="gh"><span class="lab">The shelf</span><span class="lab s">· All titles</span></div>
+        <div class="covers">
+          <div class="cv on" data-e="0"><div class="poster p1"></div><p>Night Bus 9</p></div>
+          <div class="cv" data-e="2"><div class="poster p2"></div><p>Tidewatch</p></div>
+          <div class="cv" data-e="3"><div class="poster p3"></div><p>Paper Comet</p></div>
+          <div class="cv" data-e="4"><div class="poster p4"></div><p>Kitchen Ghosts</p></div>
+        </div></div>
+    </section>
+  </main>
+</div></div>
+
+<h2 class="sec"><b>02</b> Brand</h2>
+<div class="brand">
+  <div class="pg"><h3>Logo</h3>
+    <div class="lock">
+      <svg width="110" height="110" viewBox="0 0 100 100" aria-hidden="true"><rect x="6" y="10" width="88" height="80" fill="#3f9e6a" stroke="var(--text)" stroke-width="4"/><circle cx="52" cy="44" r="22" fill="#ff9bb8"/><circle cx="62" cy="38" r="19" fill="#3f9e6a"/><path d="M18 76 L44 62 L56 72 L82 56" fill="none" stroke="#ffcf3f" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <div class="wm">Night<i>screen</i></div>
+    </div>
+    <p class="cap">A square screen, a pink crescent moon and one highlighter line. Square mark, rounded buttons.</p>
+  </div>
+  <div class="pg"><h3>Palette</h3>
+    <div class="swh">Light</div>
+    <div class="sw">
+      <div style="background:#f3ead6;color:#1d1a16">Paper<br>#F3EAD6</div>
+      <div style="background:#e9dcbf;color:#1d1a16">Paper 2<br>#E9DCBF</div>
+      <div style="background:#fffaf0;color:#1d1a16">Card<br>#FFFAF0</div>
+      <div style="background:#1d1a16;color:#fffaf0">Ink<br>#1D1A16</div>
+      <div style="background:#ffcf3f;color:#1d1a16">Highlighter<br>#FFCF3F</div>
+      <div style="background:#3f9e6a;color:#1d1a16">Moss<br>#3F9E6A</div>
+      <div style="background:#2f5fd0;color:#fffaf0">Blueprint<br>#2F5FD0</div>
+      <div style="background:#ff9bb8;color:#1d1a16">Pink<br>#FF9BB8</div>
+      <div style="background:#256b46;color:#fffaf0">Moss text<br>#256B46</div>
+      <div style="background:#2a55bd;color:#fffaf0">Blue text<br>#2A55BD</div>
+    </div>
+    <div class="swh">Dark</div>
+    <div class="sw">
+      <div style="background:#15161f;color:#f2eee6">Deep ink<br>#15161F</div>
+      <div style="background:#1c1d2b;color:#f2eee6">Sidebar<br>#1C1D2B</div>
+      <div style="background:#252842;color:#f2eee6">Card<br>#252842</div>
+      <div style="background:#f2eee6;color:#15161f">Text<br>#F2EEE6</div>
+      <div style="background:#ffcf3f;color:#15161f">Highlighter<br>#FFCF3F</div>
+      <div style="background:#3f9e6a;color:#0e1511">Moss<br>#3F9E6A</div>
+      <div style="background:#2f5fd0;color:#fffaf0">Blueprint<br>#2F5FD0</div>
+      <div style="background:#ff9bb8;color:#15161f">Pink<br>#FF9BB8</div>
+      <div style="background:#5cc58b;color:#0e1511">Moss text<br>#5CC58B</div>
+      <div style="background:#9bb2ff;color:#15161f">Blue text<br>#9BB2FF</div>
+    </div>
+  </div>
+  <div class="pg ty" style="grid-column:1/3">
+    <div><h3>Type — all system fonts</h3>
+      <div class="a">Rounded geometric sans</div>
+      <div class="w">Avenir Next, then Futura, Trebuchet MS, system-ui. Light and regular for reading, medium for titles. Never heavy.</div>
+      <div class="c">Small labels are set in capitals with wide tracking, about 0.24em.</div>
+    </div>
+    <div>
+      <div class="s"><div class="lab">Light 300 · episode lines</div><div style="font-weight:300;font-size:28px">“The Last Stop Before Morning”</div></div>
+      <div class="s"><div class="lab">Regular 400 · body</div><div style="font-weight:400;font-size:28px">Season 2, episode 5</div></div>
+      <div class="s"><div class="lab">Medium 500 · titles and buttons</div><div style="font-weight:500;font-size:28px">Night Bus 9</div></div>
+    </div>
+  </div>
+</div>
+
+<h2 class="sec"><b>03</b> Landing page</h2>
+<div class="land">
+  <nav class="lnav"><div class="wm">Night<i>screen</i></div><a class="on">Overview</a><a>Features</a><a>Remote</a><a>Docs</a><span class="cta">Download</span></nav>
+  <div class="lmain">
+    <div class="lhero">
+      <div class="eyebrow">A TV channel for one person</div>
+      <h1>Your shelf.<br><em>On its own.</em></h1>
+      <p>Build a shelf of movies and shows. Nightscreen plays them fullscreen, one after another, all night, with no clicking required.</p>
+      <span class="cta">Download — free</span>
+      <div class="coll">
+        <div class="cv" data-e="4"><div class="poster p4"></div><p>Kitchen Ghosts</p></div>
+        <div class="cv" data-e="0"><div class="poster p1"></div><p>Night Bus 9</p></div>
+        <div class="cv" data-e="2"><div class="poster p2"></div><p>Tidewatch</p></div>
+        <div class="cv" data-e="3"><div class="poster p3"></div><p>Paper Comet</p></div>
+      </div>
+    </div>
+    <div class="feats">
+      <div class="f"><div class="n">1</div><h3>Keeps going</h3><p>When an episode or film ends, the next one starts. Shuffle across your whole shelf or play a few in a row. Resume where you stopped and skip intros.</p></div>
+      <div class="f"><div class="n">2</div><h3>Channels</h3><p>Group movies and shows into “Comfy”, “Action” or “Movie night” and switch whenever the mood does.</p></div>
+      <div class="f"><div class="n">3</div><h3>Phone as remote</h3><p>Pause, skip, volume and next-title from the couch. No app to install, just a web address.</p></div>
+      <div class="f"><div class="n">4</div><h3>Local and private</h3><p>Plays your own files first. Everything runs on your computer. Add a PIN for the shared Wi-Fi.</p></div>
+    </div>
+  </div>
+  <div class="foot"><div class="wm">Night<i>screen</i></div><div>macOS / Linux / Windows · uses mpv</div></div>
+</div>
+<script>
+document.getElementById("t").onclick=function(){var d=document.documentElement,n=d.dataset.theme==="dark"?"light":"dark";d.dataset.theme=n;try{localStorage.setItem("ns-theme",n)}catch(e){}};
+(function(){
+var Q=document.getElementById("nx"),HP=document.getElementById("hp"),HT=document.getElementById("ht"),HE=document.getElementById("he"),HS=document.getElementById("hs"),HG=document.getElementById("hg"),HM=document.getElementById("hm");
+var EASE="cubic-bezier(.2,.7,.2,1)",N=8,now=0,lock=0,sel=-1,chan=0;
+var SEQ=[
+["Night Bus 9","“The Last Stop Before Morning”","Season 2, episode 5","p1","Night Bus 9 · S2E5","12:08 in","11:52 left",52],
+["Night Bus 9","“Terminus Lights”","Season 2, episode 6","p1","Night Bus 9 · S2E6","0:00 in","23:40 left",0],
+["Tidewatch","“Slack Water”","Season 1, episode 3","p2","Tidewatch · S1E3","0:00 in","22:10 left",0],
+["Paper Comet","Feature film","Runs 1h 42m","p3","Paper Comet · Film","0:00 in","1h 42m left",0],
+["Kitchen Ghosts","“Midnight Pantry”","Season 3, episode 9","p4","Kitchen Ghosts · S3E9","0:00 in","24:00 left",0],
+["Glasswing","Feature film","Runs 1h 36m","p7","Glasswing · Film","0:00 in","1h 36m left",0],
+["Orchard Protocol","“Pruning”","Season 1, episode 2","p8","Orchard Protocol · S1E2","0:00 in","21:30 left",0],
+["The Long Lantern","Feature film","Runs 2h 05m","p9","The Long Lantern · Film","0:00 in","2h 05m left",0]];
+var chips={1:0,2:0,3:0,4:0},covers=[].slice.call(document.querySelectorAll(".stage .cv"));
+chips={};[].forEach.call(Q.querySelectorAll(".nc"),function(c){chips[+c.dataset.k]=c});
+function rm(){return matchMedia("(prefers-reduced-motion: reduce)").matches}
+function an(el,f,o,done){var a=null;if(rm()){var g=f.map(function(k){return k.opacity==null?null:{opacity:k.opacity}});if(g.indexOf(null)<0)a=el.animate(g,{duration:200,fill:o.fill});}else a=el.animate(f,{duration:o.d,delay:o.delay||0,easing:EASE,fill:o.fill});if(a){if(done)a.onfinish=done}else if(done)done();return a}
+function queue(){
+ var want=[1,2,3,4].map(function(o){return(now+o)%N}),old={};
+ Object.keys(chips).forEach(function(k){old[k]=chips[k].offsetLeft});
+ Object.keys(chips).forEach(function(k){
+  if(want.indexOf(+k)>-1)return;var c=chips[k],head=+k===now,x=c.offsetLeft,y=c.offsetTop;
+  c.style.left=x+"px";c.style.top=y+"px";c.classList.add("out");delete chips[k];
+  an(c,head?[{transform:"none",opacity:1},{transform:"translateY(-96px) scale(1.06)",opacity:0}]:[{opacity:1},{opacity:0}],{d:head?520:300,fill:"forwards"},function(){c.remove()});
+ });
+ var first=Q.querySelector(".nc:not(.out)");
+ want.forEach(function(k,i){
+  var c=chips[k],isNew=!c;
+  if(isNew){c=document.createElement("span");c.className="nc";c.innerHTML="<b></b>"+SEQ[k][4];chips[k]=c}
+  c.firstChild.textContent=i+1;Q.appendChild(c);
+  if(isNew)an(c,[{opacity:0,transform:"translateY(10px)"},{opacity:1,transform:"none"}],{d:500,delay:260,fill:"backwards"});
+ });
+ want.forEach(function(k){var c=chips[k];if(old[k]!=null){var dx=old[k]-c.offsetLeft;if(dx)an(c,[{transform:"translateX("+dx+"px)"},{transform:"none"}],{d:600})}});
+}
+function setText(e){
+ HT.textContent=e[0];HT.className=e[0].length>12?"long":"";HE.textContent=e[1];HS.textContent=e[2];
+ HM.children[0].textContent=e[5];HM.children[1].textContent=e[6];
+}
+function play(i){
+ var t=Date.now();if(t<lock||i===now)return;lock=t+900;now=i;var e=SEQ[i];
+ queue();
+ HG.firstChild.style.width=e[7]+"%";
+ covers.forEach(function(c){c.classList.toggle("on",SEQ[+c.dataset.e][0]===e[0]&&!c.closest(".coll"))});
+ var olds=[HT,HE,HS,HG,HM];
+ olds.forEach(function(el){an(el,[{opacity:1,transform:"none"},{opacity:0,transform:"translateY(-8px)"}],{d:240,fill:"forwards"})});
+ var oa=HP.querySelector(".art"),na=document.createElement("div");na.className="art "+e[3];HP.appendChild(na);
+ an(oa,[{opacity:1,transform:"none"},{opacity:0,transform:"translateX(-36px)"}],{d:520,fill:"forwards"},function(){oa.remove()});
+ an(na,[{opacity:0,transform:"translateX(36px)"},{opacity:1,transform:"none"}],{d:620,delay:120,fill:"backwards"});
+ setTimeout(function(){
+  setText(e);
+  olds.forEach(function(el,k){el.getAnimations().forEach(function(a){a.cancel()});an(el,[{opacity:0,transform:"translateY(16px)"},{opacity:1,transform:"none"}],{d:560,delay:k*70,fill:"backwards"})});
+ },260);
+}
+function move(d){var n=covers.filter(function(c){return!c.closest(".coll")});if(sel<0)sel=n.findIndex(function(c){return c.classList.contains("on")});else sel=(sel+d+n.length)%n.length;n.forEach(function(c,k){c.classList.toggle("sel",k===sel)})}
+function channel(d){var l=document.querySelectorAll(".ch li");l[chan].classList.remove("on");chan=(chan+d+l.length)%l.length;l[chan].classList.add("on")}
+addEventListener("keydown",function(ev){
+ var k=ev.key;if(ev.metaKey||ev.ctrlKey||ev.altKey)return;
+ if(k==="ArrowRight"){move(1)}else if(k==="ArrowLeft"){move(-1)}else if(k==="ArrowDown"){channel(1)}else if(k==="ArrowUp"){channel(-1)}
+ else if(k==="n"||k==="N"){play((now+1)%N)}
+ else if(k==="Enter"&&ev.target.tagName!=="BUTTON"&&sel>=0){var n=covers.filter(function(c){return!c.closest(".coll")});play(+n[sel].dataset.e)}
+ else return;ev.preventDefault()});
+if(/[?&]demo=1(&|$)/.test(location.search)){
+ document.documentElement.classList.add("demo");document.body.classList.add("demo");
+ (function loop(){setTimeout(function(){play(1)},1000);setTimeout(function(){play(2)},5000);setTimeout(function(){play(0)},8000);setTimeout(loop,9000)})();
+}
+})();
+</script>
+</body>
+</html>
