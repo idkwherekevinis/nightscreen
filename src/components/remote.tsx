@@ -5,6 +5,8 @@ import Link from "next/link"
 import {
   ChevronsRight,
   FastForward,
+  Monitor,
+  MonitorOff,
   Pause,
   Play,
   Rewind,
@@ -22,6 +24,7 @@ import { ThemeToggle } from "@/components/theme-toggle"
 import { usePoll } from "@/hooks/use-poll"
 import type { AppStore } from "@/lib/types"
 import type { PlaybackState } from "@/lib/mpv-ipc"
+import type { ScreenStatus } from "@/lib/screen"
 import { nextLabel } from "@/lib/labels"
 import { goToUnlockIfLocked } from "@/lib/locked"
 import { effectiveOrder } from "@/lib/show-settings"
@@ -42,6 +45,7 @@ const ACTION_NAMES: Record<string, string> = {
   volume: "change the volume",
   skip: "skip that part",
   channel: "switch channels",
+  screen: "switch the screen",
 }
 
 async function postJson(url: string, body: unknown) {
@@ -73,6 +77,7 @@ function describeError(action: string, err: unknown): string {
 export function Remote({ initial }: { initial: AppStore }) {
   const [store, setStore] = useState(initial)
   const [playback, setPlayback] = useState<PlaybackState | null>(null)
+  const [screen, setScreen] = useState<ScreenStatus | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [statusFails, setStatusFails] = useState(0)
   const [pending, startTransition] = useTransition()
@@ -101,6 +106,22 @@ export function Remote({ initial }: { initial: AppStore }) {
     POLL_MS,
     { enabled: onAir },
   )
+
+  usePoll(async () => {
+    const res = await fetch("/api/screen", { cache: "no-store" })
+    if (res.ok) setScreen(await res.json())
+  }, POLL_MS)
+
+  function switchScreen(action: "off" | "on") {
+    setError(null)
+    startTransition(async () => {
+      try {
+        setScreen(await postJson("/api/screen", { action }))
+      } catch (err) {
+        setError(describeError("screen", err))
+      }
+    })
+  }
 
   function tv(action: string, extra?: Record<string, unknown>) {
     setError(null)
@@ -326,6 +347,25 @@ export function Remote({ initial }: { initial: AppStore }) {
             onRefresh={refreshStatus}
             onError={(message) => setError(`Couldn't do that. ${message}`)}
           />
+        ) : null}
+
+        {screen?.available ? (
+          <>
+            <RemoteButton
+              label={screen.on ? "Turn screen off" : "Turn screen on"}
+              wide
+              disabled={pending}
+              onClick={() => switchScreen(screen.on ? "off" : "on")}
+            >
+              {screen.on ? <MonitorOff className="size-5 shrink-0" /> : <Monitor className="size-5 shrink-0" />}
+              {screen.on ? "Turn screen off" : "Turn screen on"}
+            </RemoteButton>
+            {screen.pausedByScreenOff ? (
+              <p className="-mt-4 text-center text-xs text-[var(--ns-muted)]">
+                Paused while the screen is off. It plays again when the screen comes back.
+              </p>
+            ) : null}
+          </>
         ) : null}
 
         {onAir ? (
