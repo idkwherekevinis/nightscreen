@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nightscreen — Neon Arcade</title>
+<style>
+:root{--sky1:#1a0b4d;--sky2:#6a1fb0;--sky3:#ff3e9a;--sun1:#ffe14a;--sun2:#ff5e3a;--cy:#25f4ee;--lime:#b6ff3b;--ink:#0d0526;--w:#fff6ff}
+*{box-sizing:border-box;margin:0;padding:0}
+body{width:1440px;margin:0 auto;background:var(--ink);color:var(--w);font-family:"Avenir Next","Trebuchet MS","Segoe UI",Verdana,sans-serif;font-weight:800;line-height:1.25}
+h2.sec{font-size:14px;letter-spacing:.2em;text-transform:uppercase;color:var(--cy);padding:36px 24px 12px;font-weight:900}
+.it{font-style:italic}
+.fit{width:1440px;height:810px;overflow:hidden;position:relative}
+.stage{width:1920px;height:1080px;transform:scale(.75);transform-origin:0 0;position:relative;overflow:hidden;background:linear-gradient(180deg,var(--sky1) 0,var(--sky2) 48%,var(--sky3) 66%,#ffb14a 66.2%,var(--ink) 66.4%)}
+.sun{position:absolute;left:1180px;top:210px;width:520px;height:520px;border-radius:50%;background:linear-gradient(180deg,var(--sun1),var(--sun2) 60%,var(--sky3));clip-path:polygon(0 0,100% 0,100% 58%,0 58%,0 62%,100% 62%,100% 68%,0 68%,0 74%,100% 74%,100% 80%,0 80%,0 87%,100% 87%,100% 94%,0 94%);opacity:.95}
+.grid{position:absolute;left:-30%;right:-30%;bottom:0;height:34%;background:linear-gradient(var(--ink),#150838);transform:perspective(500px) rotateX(60deg);transform-origin:50% 0;top:66%;background-image:linear-gradient(rgba(37,244,238,.9) 2px,transparent 2px),linear-gradient(90deg,rgba(37,244,238,.9) 2px,transparent 2px);background-size:90px 70px;background-color:#150838;box-shadow:0 0 120px rgba(37,244,238,.3) inset}
+.star{position:absolute;width:6px;height:6px;background:#fff;border-radius:50%}
+.hud{position:absolute;left:70px;right:70px;top:46px;display:flex;align-items:center;gap:30px}
+.logo{font-size:50px;font-weight:900;font-style:italic;letter-spacing:-.02em;text-shadow:5px 5px 0 var(--sky3),-2px -2px 0 var(--cy)}
+.chs{display:flex;gap:14px;margin-left:30px}
+.ch{padding:10px 26px;border-radius:50px;background:rgba(13,5,38,.6);border:4px solid var(--cy);color:var(--cy);font-size:24px;box-shadow:0 0 18px rgba(37,244,238,.5)}
+.ch.on{background:var(--cy);color:var(--ink)}
+.coins{margin-left:auto;font-size:24px;color:var(--sun1);text-shadow:0 0 12px var(--sun2)}
+.cab{position:absolute;left:70px;top:150px;width:1100px;height:520px;border-radius:30px;background:var(--ink);border:8px solid var(--w);box-shadow:14px 14px 0 var(--sky3),0 0 60px rgba(255,62,154,.6);padding:36px 44px;overflow:hidden}
+.cab::before{content:"";position:absolute;right:-60px;top:-60px;width:360px;height:360px;border-radius:50%;background:radial-gradient(var(--sky2),transparent 70%)}
+.badge{display:inline-block;background:var(--lime);color:var(--ink);padding:6px 20px;border-radius:8px;font-size:24px;font-weight:900;transform:skew(-10deg);letter-spacing:.1em}
+.cab h1{font-size:128px;line-height:.9;font-style:italic;font-weight:900;margin:18px 0 12px;letter-spacing:-.04em;text-shadow:7px 7px 0 var(--sky3),0 0 40px rgba(37,244,238,.5);position:relative}
+.cab .ep{font-size:32px;color:var(--sun1)}
+.hp{display:flex;gap:6px;margin:34px 0 8px;height:42px}
+.hp i{flex:1;border-radius:6px;background:rgba(255,255,255,.12);transform:skew(-14deg)}
+.hp i.fl{background:linear-gradient(var(--lime),#59d400);box-shadow:0 0 14px rgba(182,255,59,.7)}
+.tm{display:flex;justify-content:space-between;font-size:24px;color:#d8c8ff}
+.btns{display:flex;gap:18px;margin-top:24px;position:relative}
+.b{padding:12px 28px;border-radius:18px;font-size:26px;font-weight:900;border:5px solid var(--w);background:var(--sky2);box-shadow:0 7px 0 #3a0f73;position:relative;top:-3px}
+.b.a{background:var(--sun1);color:var(--ink);box-shadow:0 7px 0 #b37f00}
+.b.r{background:var(--sky3);box-shadow:0 7px 0 #a0145f}
+.q{position:absolute;right:70px;top:150px;width:590px}
+.q .p{background:var(--w);color:var(--ink);border-radius:28px;padding:26px 30px;border:6px solid var(--ink);box-shadow:10px 10px 0 var(--cy)}
+.q .p h3{font-size:30px;font-style:italic;color:var(--sky3);letter-spacing:.04em}
+.q li{list-style:none;display:flex;align-items:center;gap:16px;font-size:27px;padding:10px 0;border-bottom:4px dotted #d0c0f0}
+.q li:last-child{border:0}
+.q li s{width:40px;height:40px;border-radius:12px;background:var(--c);flex:none;border:4px solid var(--ink)}
+.q li em{margin-left:auto;font-size:20px;color:#7a5bd6;font-style:normal}
+.rm{margin-top:22px;background:var(--sky3);border:5px solid var(--w);border-radius:20px;padding:14px 22px;font-size:22px;box-shadow:7px 7px 0 var(--ink);display:flex;justify-content:space-between}
+.shelf{position:absolute;left:70px;right:70px;bottom:50px;display:flex;gap:20px}
+.cart{flex:1;position:relative}
+.cart .a{height:236px;border-radius:18px 18px 8px 8px;background:var(--c);border:6px solid var(--w);position:relative;overflow:hidden;box-shadow:0 9px 0 rgba(0,0,0,.6)}
+.cart .a::before{content:"";position:absolute;inset:0;background:var(--sh)}
+.cart .a::after{content:"";position:absolute;left:14px;right:14px;top:14px;height:12px;border-radius:6px;background:rgba(0,0,0,.35)}
+.cart p{margin-top:16px;font-size:21px;text-align:center;text-shadow:0 2px 0 var(--ink)}
+.cart.on .a{border-color:var(--sun1);box-shadow:0 0 0 6px var(--sky3),0 0 40px var(--sun1)}
+.cart.on::before{content:"PLAYING";position:absolute;z-index:3;left:50%;top:-18px;transform:translateX(-50%) skew(-10deg);background:var(--lime);color:var(--ink);padding:2px 14px;font-size:18px;border-radius:6px}
+.m1{--c:#ff3e9a;--sh:radial-gradient(circle at 70% 30%,var(--sun1) 0 22%,transparent 23%)}
+.m2{--c:#25c8f4;--sh:repeating-linear-gradient(135deg,rgba(255,255,255,.7) 0 10px,transparent 10px 30px)}
+.m3{--c:#ffe14a;--sh:conic-gradient(from 0deg at 50% 100%,var(--sky3) 0 20%,transparent 20% 40%,var(--sky3) 40% 60%,transparent 60%)}
+.m4{--c:#8a2fe0;--sh:radial-gradient(circle at 30% 70%,var(--cy) 0 28%,transparent 29%)}
+.m5{--c:#b6ff3b;--sh:linear-gradient(160deg,transparent 45%,var(--ink) 45% 62%,transparent 62%)}
+.m6{--c:#ff5e3a;--sh:repeating-radial-gradient(circle at 50% 50%,var(--sun1) 0 10px,transparent 10px 30px)}
+.m7{--c:#2a1d8c;--sh:linear-gradient(0deg,var(--cy) 0 30%,transparent 30%)}
+/* brand */
+.brand{padding:12px 24px 30px;display:grid;grid-template-columns:1fr 1fr;gap:28px}
+.bx{border:6px solid var(--w);border-radius:28px;padding:36px;background:var(--sky1);box-shadow:10px 10px 0 var(--sky3)}
+.bx h3{font-size:18px;letter-spacing:.18em;text-transform:uppercase;color:var(--cy);margin-bottom:24px}
+.lock{display:flex;align-items:center;gap:22px}
+.lock .w{font-size:72px;font-style:italic;font-weight:900;letter-spacing:-.03em;text-shadow:5px 5px 0 var(--sky3),-2px -2px 0 var(--cy)}
+.sw{display:grid;grid-template-columns:repeat(4,1fr);gap:14px}
+.sw div{height:100px;border-radius:16px;border:4px solid var(--w);padding:8px;font-size:13px;color:var(--ink);display:flex;align-items:flex-end}
+.sw div.l{color:#fff}
+.ty .a{font-size:84px;font-style:italic;font-weight:900;letter-spacing:-.04em;line-height:1}
+.ty .tb{font-size:26px;color:var(--sun1);margin:10px 0}
+.ty .c{font-size:18px;font-weight:600;color:#d8c8ff;max-width:640px}
+/* landing */
+.land{background:linear-gradient(180deg,var(--sky1),var(--ink) 700px);overflow:hidden}
+.nav{display:flex;align-items:center;gap:34px;padding:28px 60px;font-size:18px}
+.nav .logo{font-size:38px;margin-right:auto}
+.nav .cta{background:var(--sun1);color:var(--ink);padding:10px 24px;border-radius:40px;border:4px solid var(--w);box-shadow:0 6px 0 #b37f00}
+.hero{position:relative;height:720px;overflow:hidden}
+.hero .sun{left:auto;right:80px;top:70px;width:560px;height:560px}
+.hero .grid{top:60%;height:40%}
+.hero .tx{position:absolute;left:60px;top:80px;width:800px;z-index:2}
+.hero h1{font-size:140px;line-height:.88;font-style:italic;font-weight:900;letter-spacing:-.05em;text-shadow:8px 8px 0 var(--sky3),-3px -3px 0 var(--cy)}
+.hero p{font-size:28px;margin:30px 0;font-weight:700;color:#e8dcff;max-width:640px}
+.hero .bt{display:inline-block;font-size:34px;font-style:italic;padding:18px 44px;border-radius:24px;background:var(--lime);color:var(--ink);border:6px solid var(--w);box-shadow:0 10px 0 #4aa000,0 0 40px rgba(182,255,59,.6)}
+.feats{display:grid;grid-template-columns:repeat(2,1fr);gap:34px;padding:50px 60px 70px}
+.f{border-radius:30px;padding:34px 36px;border:6px solid var(--w);position:relative;background:var(--c);color:var(--ink);box-shadow:10px 10px 0 var(--cy)}
+.f.l{color:#fff}
+.f .no{position:absolute;right:26px;bottom:-14px;font-size:120px;font-style:italic;font-weight:900;opacity:.2}
+.f h3{font-size:46px;font-style:italic;letter-spacing:-.03em;line-height:1}
+.f p{font-size:22px;font-weight:700;margin-top:12px;max-width:420px}
+.foot{padding:34px 60px;border-top:6px dashed var(--sky3);display:flex;justify-content:space-between;align-items:center;font-size:16px;color:#d8c8ff}
+.foot .logo{font-size:34px}
+</style>
+</head>
+<body>
+
+<h2 class="sec">01 — Panel · 1920×1080 at 75%</h2>
+<div class="fit"><div class="stage">
+  <div class="star" style="left:140px;top:300px"></div><div class="star" style="left:900px;top:130px"></div><div class="star" style="left:1500px;top:90px"></div><div class="star" style="left:1820px;top:360px"></div><div class="star" style="left:1250px;top:520px;width:4px;height:4px"></div>
+  <div class="sun"></div>
+  <div class="grid"></div>
+  <div class="hud">
+    <div class="logo">NIGHTSCREEN</div>
+    <div class="chs"><span class="ch on">Everything</span><span class="ch">Comfy</span><span class="ch">Action</span><span class="ch">Movie night</span></div>
+    <div class="coins">★ EPISODE STREAK 12</div>
+  </div>
+  <div class="cab">
+    <span class="badge">NOW PLAYING</span>
+    <h1>NIGHT BUS 9</h1>
+    <div class="ep">S2 · E5 — The Last Stop Before Morning</div>
+    <div class="hp"><i class="fl"></i><i class="fl"></i><i class="fl"></i><i class="fl"></i><i class="fl"></i><i class="fl"></i><i class="fl"></i><i class="fl"></i><i class="fl"></i><i class="fl"></i><i class="fl"></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+    <div class="tm"><span>12:08</span><span>11:52 LEFT</span></div>
+    <div class="btns"><span class="b a">SKIP INTRO</span><span class="b">NEXT ▶▶</span><span class="b">REPLAY</span><span class="b r">STOP</span></div>
+  </div>
+  <div class="q">
+    <div class="p"><h3>UP NEXT ▸</h3>
+      <ul><li><s style="--c:#ff3e9a"></s>Night Bus 9 · S2E6<em>NEXT</em></li><li><s style="--c:#25c8f4"></s>Tidewatch · S1E3</li><li><s style="--c:#ffe14a"></s>Paper Comet · S1E1</li><li><s style="--c:#8a2fe0"></s>Kitchen Ghosts · S3E9</li></ul></div>
+    <div class="rm"><span>📱 PHONE REMOTE</span><span>192.168.1.24:3847</span></div>
+  </div>
+  <div class="shelf">
+    <div class="cart m1 on"><div class="a"></div><p>Night Bus 9</p></div>
+    <div class="cart m2"><div class="a"></div><p>Tidewatch</p></div>
+    <div class="cart m3"><div class="a"></div><p>Paper Comet</p></div>
+    <div class="cart m4"><div class="a"></div><p>Kitchen Ghosts</p></div>
+    <div class="cart m5"><div class="a"></div><p>Hollow Summer</p></div>
+    <div class="cart m6"><div class="a"></div><p>Ember &amp; Ash</p></div>
+    <div class="cart m7"><div class="a"></div><p>Glasswing</p></div>
+  </div>
+</div></div>
+
+<h2 class="sec">02 — Brand</h2>
+<div class="brand">
+  <div class="bx"><h3>Mark + wordmark</h3>
+    <div class="lock">
+      <svg width="130" height="130" viewBox="0 0 100 100"><defs><clipPath id="c"><circle cx="50" cy="50" r="44"/></clipPath></defs><circle cx="50" cy="50" r="44" fill="#ff3e9a" stroke="#fff6ff" stroke-width="6"/><g clip-path="url(#c)"><rect x="0" y="58" width="100" height="8" fill="#1a0b4d"/><rect x="0" y="72" width="100" height="6" fill="#1a0b4d"/><rect x="0" y="84" width="100" height="4" fill="#1a0b4d"/><circle cx="50" cy="40" r="22" fill="#ffe14a"/></g><path d="M18 60 L50 50 L82 60" stroke="#25f4ee" stroke-width="5" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <div class="w">NIGHTSCREEN</div>
+    </div>
+    <p style="font-size:16px;font-weight:600;color:#d8c8ff;margin-top:16px">A sunset on a CRT dot. Works at 16 px as a favicon.</p>
+  </div>
+  <div class="bx"><h3>Palette</h3>
+    <div class="sw">
+      <div style="background:#0d0526;color:#fff">Void<br>#0D0526</div>
+      <div style="background:#1a0b4d;color:#fff">Dusk<br>#1A0B4D</div>
+      <div style="background:#6a1fb0;color:#fff">Violet<br>#6A1FB0</div>
+      <div style="background:#ff3e9a">Hot Pink<br>#FF3E9A</div>
+      <div style="background:#ffe14a">Sun<br>#FFE14A</div>
+      <div style="background:#ff5e3a">Flame<br>#FF5E3A</div>
+      <div style="background:#25f4ee">Cyan<br>#25F4EE</div>
+      <div style="background:#b6ff3b">Lime<br>#B6FF3B</div>
+    </div>
+  </div>
+  <div class="bx ty" style="grid-column:1/3"><h3>Type — Avenir Next / Trebuchet / Segoe UI Black Italic (system)</h3>
+    <div class="a">PRESS START</div>
+    <div class="tb">Heavy italic for titles and buttons, upright bold for reading.</div>
+    <div class="c">All caps for anything you press. Hard colour offset shadows in pink or cyan; never a soft blur except glow on neon.</div>
+  </div>
+</div>
+
+<h2 class="sec">03 — Landing page</h2>
+<div class="land">
+  <div class="nav"><div class="logo">NIGHTSCREEN</div><span>Features</span><span>Remote</span><span>Docs</span><span class="cta">DOWNLOAD</span></div>
+  <div class="hero">
+    <div class="sun"></div><div class="grid"></div>
+    <div class="tx"><h1>YOUR ANIME.<br>ALL NIGHT.<br>NO BUTTONS.</h1><p>Fill your shelf, press one button, and Nightscreen keeps the episodes rolling while you lean back.</p><span class="bt">▶ PLAY FREE</span></div>
+  </div>
+  <div class="feats">
+    <div class="f" style="--c:#ffe14a"><div class="no">1</div><h3>AUTO-NEXT</h3><p>Episode over? Next one is already loading. Smart shuffle, resume, skip intros, sleep timer.</p></div>
+    <div class="f l" style="--c:#8a2fe0"><div class="no">2</div><h3>CHANNELS</h3><p>Comfy, Action, Movie night. Make your own and flip between them in one tap.</p></div>
+    <div class="f" style="--c:#25f4ee"><div class="no">3</div><h3>PHONE REMOTE</h3><p>Big thumb-sized buttons on your phone. Pause, skip 30, volume, new show.</p></div>
+    <div class="f" style="--c:#ff3e9a"><div class="no">4</div><h3>YOURS ONLY</h3><p>Runs on your computer and plays your own files first. Optional PIN keeps the Wi-Fi out.</p></div>
+  </div>
+  <div class="foot"><div class="logo">NIGHTSCREEN</div><span>macOS · Linux · Windows · uses mpv</span><span>★ INSERT COIN ★</span></div>
+</div>
+</body>
+</html>

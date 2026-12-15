@@ -1,0 +1,201 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nightscreen — Broadcast CRT</title>
+<style>
+:root{--bg:#070908;--panel:#0d130f;--ph:#6dffa8;--ph2:#2fbf73;--amber:#ffb627;--red:#ff4d3d;--blue:#3d7bff;--mag:#ff4fd8;--cy:#38e8ff;--dim:#5b7a68;--ink:#d8ffe6}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:#020302;color:var(--ink);font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace;width:1440px;margin:0 auto;line-height:1.35}
+h2.sec{font-size:13px;letter-spacing:.3em;text-transform:uppercase;color:var(--dim);padding:40px 24px 14px}
+h2.sec b{color:var(--amber)}
+.glow{text-shadow:0 0 6px currentColor,0 0 18px rgba(109,255,168,.45)}
+/* ---------- 1 PANEL ---------- */
+.fit{width:1440px;height:810px;overflow:hidden;position:relative}
+.stage{width:1920px;height:1080px;transform:scale(.75);transform-origin:0 0;background:var(--bg);position:relative;padding:44px 56px;display:grid;grid-template-rows:auto 1fr auto;gap:28px;overflow:hidden}
+.stage::before{content:"";position:absolute;inset:0;z-index:9;pointer-events:none;background:repeating-linear-gradient(0deg,rgba(0,0,0,.28) 0 2px,transparent 2px 4px),radial-gradient(ellipse at center,transparent 55%,rgba(0,0,0,.65) 100%)}
+.stage::after{content:"";position:absolute;inset:0;z-index:8;pointer-events:none;box-shadow:inset 0 0 160px rgba(109,255,168,.08)}
+.top{display:flex;align-items:center;gap:36px;font-size:26px}
+.logo-s{display:flex;align-items:center;gap:16px;color:var(--ph);font-size:34px;font-weight:700;letter-spacing:.12em;text-transform:uppercase}
+.chs{display:flex;gap:14px;margin-left:auto}
+.ch{padding:8px 20px;border:2px solid var(--dim);color:var(--dim);font-size:24px;text-transform:uppercase;letter-spacing:.08em}
+.ch.on{background:var(--ph);color:#04120a;border-color:var(--ph);box-shadow:0 0 24px rgba(109,255,168,.5)}
+.clock{color:var(--amber);font-size:28px}
+.main{display:grid;grid-template-columns:1.55fr 1fr;gap:36px;min-height:0}
+.now{border:3px solid var(--ph2);padding:30px 36px;position:relative;background:linear-gradient(180deg,#0e1a13,#08100b);display:flex;flex-direction:column}
+.now .osd{position:absolute;top:22px;right:30px;font-size:96px;font-weight:700;color:var(--amber);text-shadow:0 0 18px rgba(255,182,39,.6);line-height:1}
+.now .osd small{display:block;font-size:20px;letter-spacing:.3em;text-align:right;color:var(--dim);text-shadow:none}
+.k{font-size:20px;letter-spacing:.3em;text-transform:uppercase;color:var(--amber)}
+.now h1{font-size:92px;line-height:1;margin:14px 0 8px;color:var(--ph);text-transform:uppercase;letter-spacing:-.01em;max-width:1000px}
+.now .ep{font-size:34px;color:var(--ink)}
+.bars{margin-top:auto;height:130px;display:flex;border:2px solid #000;opacity:.95}
+.bars i{flex:1}
+.pb{margin-top:26px;font-size:30px;color:var(--ph);letter-spacing:.02em;white-space:nowrap;overflow:hidden}
+.pb span{color:var(--dim)}
+.tm{display:flex;justify-content:space-between;font-size:24px;color:var(--dim);margin-top:6px}
+.ctl{display:flex;gap:14px;margin-top:20px}
+.btn{border:2px solid var(--ph2);color:var(--ph);padding:10px 22px;font-size:24px;text-transform:uppercase;letter-spacing:.08em}
+.btn.hot{background:var(--amber);color:#1a1000;border-color:var(--amber)}
+.tele{border:3px solid var(--blue);background:#00000a;display:flex;flex-direction:column}
+.tele .hd{display:flex;font-size:24px;font-weight:700}
+.tele .hd span{padding:6px 14px;color:#000}
+.tele .pg{padding:22px 26px;font-size:28px;line-height:1.5}
+.row{display:flex;gap:16px;padding:12px 0;border-bottom:2px dotted #1e2c5a;align-items:baseline}
+.row b{color:var(--cy);min-width:70px}
+.row em{font-style:normal;color:var(--amber);margin-left:auto}
+.phone{margin-top:auto;padding:14px 26px;background:var(--blue);color:#fff;font-size:24px;display:flex;justify-content:space-between}
+.shelf{display:grid;grid-template-columns:repeat(10,1fr);gap:16px}
+.t{aspect-ratio:3/4;position:relative;border:2px solid var(--dim);overflow:hidden;background:var(--a)}
+.t::before{content:"";position:absolute;inset:0;background:var(--s)}
+.t b{position:absolute;left:0;top:0;background:#000;color:var(--amber);font-size:20px;padding:2px 8px}
+.t span{position:absolute;left:0;right:0;bottom:0;background:rgba(0,0,0,.85);color:var(--ink);font-size:17px;padding:5px 7px;text-transform:uppercase;letter-spacing:.04em;line-height:1.15}
+.t.on{border-color:var(--amber);box-shadow:0 0 22px rgba(255,182,39,.55)}
+.g1{--a:#12301f;--s:repeating-linear-gradient(90deg,#2fbf73 0 6px,transparent 6px 22px)}
+.g2{--a:#3a1a05;--s:radial-gradient(circle at 70% 30%,#ffb627 0 22%,transparent 23%)}
+.g3{--a:#0a1a3a;--s:repeating-linear-gradient(45deg,#3d7bff 0 8px,transparent 8px 20px)}
+.g4{--a:#2a0a2a;--s:conic-gradient(from 20deg at 50% 60%,#ff4fd8 0 25%,transparent 25% 100%)}
+.g5{--a:#06242a;--s:linear-gradient(160deg,transparent 40%,#38e8ff 40% 48%,transparent 48%)}
+.g6{--a:#2a0d08;--s:repeating-radial-gradient(circle at 30% 70%,#ff4d3d 0 5px,transparent 5px 18px)}
+.g7{--a:#1c1c06;--s:linear-gradient(0deg,#ffb627 0 30%,transparent 30%)}
+.g8{--a:#0a2a1c;--s:repeating-linear-gradient(0deg,#6dffa8 0 3px,transparent 3px 14px)}
+.g9{--a:#200a3a;--s:radial-gradient(circle at 50% 120%,#a06bff 0 55%,transparent 56%)}
+.g10{--a:#2a1f0a;--s:conic-gradient(#ffb627 0 12%,transparent 12% 50%,#ffb627 50% 62%,transparent 62%)}
+/* ---------- 2 BRAND ---------- */
+.brand{padding:10px 24px 30px;display:grid;grid-template-columns:1fr 1fr;gap:28px}
+.card{border:2px solid var(--ph2);padding:36px;background:var(--panel);position:relative}
+.card h3{font-size:14px;letter-spacing:.3em;text-transform:uppercase;color:var(--amber);margin-bottom:22px}
+.lock{display:flex;align-items:center;gap:26px;color:var(--ph)}
+.lock .w{font-size:64px;font-weight:700;letter-spacing:.1em;text-transform:uppercase}
+.sw{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
+.sw div{height:96px;padding:8px;font-size:13px;color:#000;display:flex;flex-direction:column;justify-content:flex-end}
+.sw div.l{color:#fff}
+.ty .a{font-size:56px;color:var(--ph);font-weight:700;letter-spacing:.04em}
+.ty .b{font-size:22px;color:var(--ink);margin-top:10px;max-width:560px}
+.ty .c{font-size:13px;letter-spacing:.2em;color:var(--dim);margin-top:14px}
+/* ---------- 3 LANDING ---------- */
+.land{background:#050705;border-top:2px solid var(--ph2);position:relative;overflow:hidden}
+.land::before{content:"";position:absolute;inset:0;z-index:5;pointer-events:none;background:repeating-linear-gradient(0deg,rgba(0,0,0,.22) 0 2px,transparent 2px 4px)}
+.nav{display:flex;align-items:center;padding:22px 48px;gap:34px;font-size:15px;text-transform:uppercase;letter-spacing:.14em;color:var(--dim)}
+.nav .logo-s{font-size:22px;margin-right:auto}
+.nav .cta{border:2px solid var(--amber);color:var(--amber);padding:8px 16px}
+.hero{padding:70px 48px 60px;display:grid;grid-template-columns:1.1fr 1fr;gap:48px;align-items:center}
+.hero h1{font-size:84px;line-height:.98;color:var(--ph);text-transform:uppercase}
+.hero h1 em{font-style:normal;color:var(--amber)}
+.hero p{font-size:20px;margin:26px 0;color:var(--ink);max-width:560px}
+.hero .btn{display:inline-block;font-size:20px;padding:16px 30px}
+.tv{border:14px solid #1b221d;border-radius:34px;background:#000;aspect-ratio:4/3;position:relative;overflow:hidden;box-shadow:0 0 0 3px #000,0 0 60px rgba(109,255,168,.25)}
+.tv .bars{position:absolute;inset:0 0 34% 0;height:auto;border:0}
+.tv .lab{position:absolute;left:0;right:0;bottom:0;height:34%;background:#04100a;padding:18px 24px;color:var(--ph)}
+.tv .lab b{font-size:30px;display:block}
+.feats{padding:30px 48px 40px;display:grid;gap:26px}
+.f{display:grid;grid-template-columns:150px 1fr 1fr;gap:30px;border-top:2px solid var(--ph2);padding-top:22px;align-items:start}
+.f .n{font-size:90px;font-weight:700;color:var(--amber);line-height:.9;text-shadow:0 0 16px rgba(255,182,39,.5)}
+.f h3{font-size:34px;text-transform:uppercase;color:var(--ph)}
+.f p{font-size:18px;color:var(--ink)}
+.foot{padding:30px 48px;display:flex;justify-content:space-between;font-size:14px;color:var(--dim);border-top:2px dotted var(--dim);margin-top:30px;letter-spacing:.1em;text-transform:uppercase}
+.sign{height:36px;display:flex}
+.sign i{flex:1}
+</style>
+</head>
+<body>
+
+<h2 class="sec"><b>01</b> / Panel — 1920×1080 scaled to 75%</h2>
+<div class="fit"><div class="stage">
+  <div class="top">
+    <div class="logo-s glow">
+      <svg width="52" height="52" viewBox="0 0 64 64" fill="none" stroke="#6dffa8" stroke-width="4" stroke-linecap="square"><path d="M22 8l10 10 10-10"/><rect x="6" y="18" width="52" height="38" rx="9"/><path d="M40 28a10 10 0 1 0 5 15 8 8 0 0 1-5-15z" fill="#6dffa8" stroke="none"/></svg>
+      Nightscreen
+    </div>
+    <div class="chs"><span class="ch on">01 Everything</span><span class="ch">02 Comfy</span><span class="ch">03 Action</span><span class="ch">04 Movie night</span></div>
+    <div class="clock glow">23:42</div>
+  </div>
+  <div class="main">
+    <div class="now">
+      <div class="osd glow">CH 02<small>COMFY</small></div>
+      <div class="k">● Now playing</div>
+      <h1 class="glow">Night Bus 9</h1>
+      <div class="ep">S2 E5 · “The Last Stop Before Morning”</div>
+      <div class="bars"><i style="background:#ddd"></i><i style="background:#e0c800"></i><i style="background:#00c8c8"></i><i style="background:#00c000"></i><i style="background:#c000c0"></i><i style="background:#c00000"></i><i style="background:#0000c0"></i></div>
+      <div class="pb glow">[██████████████░░░░░░░░░░░░░░]</div>
+      <div class="tm"><span>12:08</span><span>-11:52 · sleep: after this ep</span></div>
+      <div class="ctl"><span class="btn hot">S Skip intro</span><span class="btn">▶ Next</span><span class="btn">↺ Replay</span><span class="btn">■ Stop</span></div>
+    </div>
+    <div class="tele">
+      <div class="hd"><span style="background:var(--red)">UP NEXT</span><span style="background:var(--ph)">P.102</span><span style="background:var(--amber)">NIGHTSCREEN</span><span style="background:var(--cy);flex:1"></span></div>
+      <div class="pg">
+        <div class="row"><b>00:24</b> Night Bus 9 S2E6 <em>NEXT</em></div>
+        <div class="row"><b>00:47</b> Tidewatch S1E3</div>
+        <div class="row"><b>01:10</b> Paper Comet S1E1</div>
+        <div class="row"><b>01:33</b> Kitchen Ghosts S3E9</div>
+        <div class="row"><b>01:56</b> Hollow Summer S1E2</div>
+        <div class="row"><b>—</b> Not this one · Never this ep</div>
+      </div>
+      <div class="phone"><span>PHONE REMOTE</span><span>192.168.1.24:3847/remote</span></div>
+    </div>
+  </div>
+  <div class="shelf">
+    <div class="t g1 on"><b>01</b><span>Night Bus 9</span></div>
+    <div class="t g2"><b>02</b><span>Tidewatch</span></div>
+    <div class="t g3"><b>03</b><span>Paper Comet</span></div>
+    <div class="t g4"><b>04</b><span>Kitchen Ghosts</span></div>
+    <div class="t g5"><b>05</b><span>Hollow Summer</span></div>
+    <div class="t g6"><b>06</b><span>Ember &amp; Ash</span></div>
+    <div class="t g7"><b>07</b><span>Glasswing</span></div>
+    <div class="t g8"><b>08</b><span>Orchard Protocol</span></div>
+    <div class="t g9"><b>09</b><span>Saltwind Academy</span></div>
+    <div class="t g10"><b>10</b><span>The Long Lantern</span></div>
+  </div>
+</div></div>
+
+<h2 class="sec"><b>02</b> / Brand</h2>
+<div class="brand">
+  <div class="card"><h3>Logo + wordmark</h3>
+    <div class="lock glow">
+      <svg width="120" height="120" viewBox="0 0 64 64" fill="none" stroke="#6dffa8" stroke-width="3.5" stroke-linecap="square"><path d="M22 8l10 10 10-10"/><rect x="6" y="18" width="52" height="38" rx="9"/><path d="M40 28a10 10 0 1 0 5 15 8 8 0 0 1-5-15z" fill="#6dffa8" stroke="none"/></svg>
+      <div class="w">Nightscreen</div>
+    </div>
+    <p style="margin-top:22px;color:var(--dim);font-size:14px">Rabbit-ear antenna, a screen, and a crescent moon where the picture would be.</p>
+  </div>
+  <div class="card"><h3>Palette</h3>
+    <div class="sw">
+      <div style="background:#070908;border:1px solid #2fbf73;color:#6dffa8">Tube Black<br>#070908</div>
+      <div style="background:#6dffa8">Phosphor<br>#6DFFA8</div>
+      <div style="background:#2fbf73">Phosphor Dim<br>#2FBF73</div>
+      <div style="background:#ffb627">Teletext Amber<br>#FFB627</div>
+      <div style="background:#ff4d3d">Signal Red<br>#FF4D3D</div>
+      <div style="background:#3d7bff" class="l">Page Blue<br>#3D7BFF</div>
+      <div style="background:#38e8ff">Cyan<br>#38E8FF</div>
+      <div style="background:#5b7a68" class="l">Static<br>#5B7A68</div>
+    </div>
+  </div>
+  <div class="card ty" style="grid-column:1/3"><h3>Type — system monospace only (ui-monospace / SF Mono / Menlo / Consolas)</h3>
+    <div class="a glow">AaBb 0123 — CH 02 · S2E5</div>
+    <div class="b">Everything is monospace, uppercase for labels, sentence case for reading. Glow is the only effect; never blur a shadow, always bloom it.</div>
+    <div class="c">DISPLAY 92/92 BOLD · LABEL 24 CAPS +8% · BODY 18/26</div>
+  </div>
+</div>
+
+<h2 class="sec"><b>03</b> / Landing page</h2>
+<div class="land">
+  <div class="nav"><div class="logo-s glow"><svg width="32" height="32" viewBox="0 0 64 64" fill="none" stroke="#6dffa8" stroke-width="4" stroke-linecap="square"><path d="M22 8l10 10 10-10"/><rect x="6" y="18" width="52" height="38" rx="9"/><path d="M40 28a10 10 0 1 0 5 15 8 8 0 0 1-5-15z" fill="#6dffa8" stroke="none"/></svg>Nightscreen</div><span>Features</span><span>Remote</span><span>Docs</span><span class="cta">Download</span></div>
+  <div class="hero">
+    <div>
+      <div class="k">● Broadcasting now</div>
+      <h1 class="glow" style="margin-top:14px">Anime TV that<br><em>never</em> asks<br>what's next.</h1>
+      <p>Pick your shows once. Nightscreen plays them fullscreen, rolls into the next episode, and keeps the laptop awake. Put the remote down.</p>
+      <span class="btn hot">▶ Download for macOS · Linux · Windows</span>
+    </div>
+    <div class="tv"><div class="bars"><i style="background:#ddd"></i><i style="background:#e0c800"></i><i style="background:#00c8c8"></i><i style="background:#00c000"></i><i style="background:#c000c0"></i><i style="background:#c00000"></i><i style="background:#0000c0"></i></div><div class="lab"><div class="k">Now playing · CH 02</div><b class="glow">NIGHT BUS 9 · S2E5</b>up next 00:24 · Tidewatch</div></div>
+  </div>
+  <div class="sign"><i style="background:#ddd"></i><i style="background:#e0c800"></i><i style="background:#00c8c8"></i><i style="background:#00c000"></i><i style="background:#c000c0"></i><i style="background:#c00000"></i><i style="background:#0000c0"></i></div>
+  <div class="feats">
+    <div class="f"><div class="n">01</div><h3>Hands-off by design</h3><p>Episodes end, the next one starts. Shuffle across your shelf or binge a few in order, then hop. Resume where you left off, skip intros, sleep timer when you drift off.</p></div>
+    <div class="f"><div class="n">02</div><h3>Channels</h3><p>“Comfy”, “Action”, “Movie night.” Group shows into channels and flip between them like you did with an actual remote.</p></div>
+    <div class="f"><div class="n">03</div><h3>Phone remote</h3><p>Open one address on your phone for big buttons: pause, skip, volume, next show, switch channel. Add it to your home screen.</p></div>
+    <div class="f"><div class="n">04</div><h3>Yours, and private</h3><p>Plays your own folders first, or any source you are allowed to use. Runs on your machine, with an optional PIN for the home network.</p></div>
+  </div>
+  <div class="foot"><span>Nightscreen · open source</span><span>mpv · macOS · Linux · Windows</span><span>End of transmission ■</span></div>
+</div>
+</body>
+</html>

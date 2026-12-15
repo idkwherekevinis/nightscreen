@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nightscreen — Nordic Editorial</title>
+<style>
+:root{--bg:#ecebe5;--card:#f7f6f1;--ink:#23282a;--mut:#7b8184;--line:#cfcdc3;--sage:#8aa394;--deep:#2f4a43;--clay:#c9754d;--sand:#d9c9a8;--fog:#b8c4c8}
+*{box-sizing:border-box;margin:0;padding:0}
+body{width:1440px;margin:0 auto;background:var(--bg);color:var(--ink);font-family:"Iowan Old Style","Palatino Linotype",Palatino,Georgia,serif;line-height:1.5}
+.sans{font-family:"Gill Sans","Helvetica Neue",Helvetica,Arial,sans-serif}
+h2.sec{font:600 12px "Gill Sans","Helvetica Neue",Arial,sans-serif;letter-spacing:.24em;text-transform:uppercase;color:var(--mut);padding:40px 40px 14px}
+.fit{width:1440px;height:810px;overflow:hidden;position:relative}
+.stage{width:1920px;height:1080px;transform:scale(.75);transform-origin:0 0;background:var(--bg);position:relative;padding:60px 80px;display:grid;grid-template-columns:repeat(12,1fr);grid-template-rows:auto 1fr auto;gap:0 32px}
+.hd{grid-column:1/13;display:flex;align-items:baseline;gap:40px;border-bottom:2px solid var(--ink);padding-bottom:18px;margin-bottom:34px}
+.hd .wm{font-size:44px;letter-spacing:-.01em}
+.hd .wm i{color:var(--clay)}
+.hd nav{display:flex;gap:30px;font:500 22px "Gill Sans","Helvetica Neue",sans-serif;color:var(--mut);margin-left:20px}
+.hd nav span.on{color:var(--ink);border-bottom:3px solid var(--clay);padding-bottom:4px}
+.hd .d{margin-left:auto;font:500 20px "Gill Sans",sans-serif;color:var(--mut);letter-spacing:.06em;text-transform:uppercase}
+.now{grid-column:1/8}
+.now .lbl{font:600 18px "Gill Sans",sans-serif;letter-spacing:.24em;text-transform:uppercase;color:var(--clay)}
+.now h1{font-size:128px;line-height:.95;font-weight:400;letter-spacing:-.035em;margin:20px 0 18px}
+.now h1 em{font-style:italic}
+.now .ep{font-size:34px;color:var(--ink);max-width:900px}
+.now .ep span{color:var(--mut);font-style:italic}
+.tl{margin-top:30px;width:900px}
+.tl .t{height:6px;background:var(--line);position:relative}
+.tl .t i{position:absolute;inset:0 52% 0 0;background:var(--deep)}
+.tl .t b{position:absolute;left:48%;top:-8px;width:22px;height:22px;background:var(--clay);border-radius:50%}
+.tl .n{display:flex;justify-content:space-between;font:500 22px "Gill Sans",sans-serif;color:var(--mut);margin-top:16px}
+.acts{display:flex;gap:16px;margin-top:34px;font:500 24px "Gill Sans","Helvetica Neue",sans-serif}
+.acts span{padding:14px 30px;border:2px solid var(--ink);border-radius:2px}
+.acts span.p{background:var(--deep);color:var(--card);border-color:var(--deep)}
+.art{grid-column:8/13;background:var(--deep);position:relative;overflow:hidden;min-height:400px}
+.art::before{content:"";position:absolute;left:50%;top:30%;width:320px;height:320px;border-radius:50%;background:var(--sand);transform:translateX(-30%)}
+.art::after{content:"";position:absolute;left:0;right:0;bottom:0;height:42%;background:var(--ink);clip-path:polygon(0 60%,18% 20%,32% 50%,55% 0,75% 45%,100% 15%,100% 100%,0 100%)}
+.art .cap{position:absolute;left:24px;bottom:18px;z-index:2;font:500 16px "Gill Sans",sans-serif;color:var(--sage);letter-spacing:.12em;text-transform:uppercase}
+.guide{grid-column:1/13;margin-top:36px;border-top:2px solid var(--ink);display:grid;grid-template-columns:260px 1fr;gap:0}
+.guide .side{padding-top:20px}
+.guide .side h3{font-size:40px;font-weight:400}
+.guide .side p{font:500 18px "Gill Sans",sans-serif;color:var(--mut);margin-top:6px}
+.rows{padding-top:20px}
+.rw{display:grid;grid-template-columns:110px 270px 1fr;border-bottom:1px solid var(--line);padding:10px 0;align-items:center;font-size:22px;gap:20px}
+.rw .tm{font:600 20px "Gill Sans",sans-serif;color:var(--clay)}
+.rw .sw{display:flex;gap:6px}
+.rw .sw i{width:34px;height:34px;background:var(--c)}
+.rw.na{color:var(--ink)}
+.shelf{grid-column:1/13;display:flex;gap:22px;margin-top:20px}
+.sk{flex:1}
+.sk .a{aspect-ratio:2/1;background:var(--c);position:relative;overflow:hidden}
+.sk .a::before{content:"";position:absolute;inset:0;background:var(--sh)}
+.sk p{font-size:20px;margin-top:8px;line-height:1.15}
+.sk small{font:500 14px "Gill Sans",sans-serif;color:var(--mut);letter-spacing:.1em;text-transform:uppercase}
+.sk.on .a{outline:3px solid var(--clay);outline-offset:4px}
+.n1{--c:var(--deep);--sh:radial-gradient(circle at 70% 30%,var(--sand) 0 20%,transparent 21%)}
+.n2{--c:var(--sand);--sh:linear-gradient(135deg,transparent 50%,var(--clay) 50%)}
+.n3{--c:var(--fog);--sh:repeating-linear-gradient(90deg,#fff 0 3px,transparent 3px 24px)}
+.n4{--c:var(--clay);--sh:radial-gradient(circle at 50% 110%,var(--sand) 0 55%,transparent 56%)}
+.n5{--c:var(--sage);--sh:linear-gradient(0deg,var(--deep) 0 30%,transparent 30%)}
+.n6{--c:var(--ink);--sh:radial-gradient(circle at 30% 40%,var(--fog) 0 16%,transparent 17%)}
+.n7{--c:#e8e1cf;--sh:linear-gradient(90deg,var(--clay) 0 12%,transparent 12%)}
+.n8{--c:#4f6f66;--sh:conic-gradient(from 90deg at 0 100%,var(--sand) 0 25%,transparent 25%)}
+/* brand */
+.brand{padding:10px 40px 30px;display:grid;grid-template-columns:7fr 5fr;gap:0;border-top:2px solid var(--ink);margin:0 40px}
+.bx{padding:44px 40px;border-right:1px solid var(--line)}
+.bx:last-child{border:0}
+.bx h3{font:600 12px "Gill Sans",sans-serif;letter-spacing:.24em;text-transform:uppercase;color:var(--clay);margin-bottom:30px}
+.lock{display:flex;align-items:center;gap:30px}
+.lock .w{font-size:84px;letter-spacing:-.03em;line-height:1}.lock .w i{color:var(--clay)}
+.sw2{display:grid;grid-template-columns:repeat(2,1fr);gap:0}
+.sw2 div{height:84px;padding:10px 14px;font:500 14px "Gill Sans",sans-serif;display:flex;justify-content:space-between;align-items:flex-end}
+.ty .a{font-size:110px;letter-spacing:-.04em;line-height:1}
+.ty .a i{color:var(--clay)}
+.ty .b{font:500 22px "Gill Sans",sans-serif;letter-spacing:.14em;text-transform:uppercase;margin-top:16px}
+.ty .c{font-size:21px;color:var(--mut);max-width:620px;margin-top:10px}
+/* landing */
+.land{margin:0 40px;background:var(--card);padding:0 70px}
+.nav{display:flex;align-items:baseline;gap:34px;padding:34px 0 20px;border-bottom:2px solid var(--ink);font:500 18px "Gill Sans",sans-serif}
+.nav .wm{font:400 34px Georgia,serif;margin-right:auto}.nav .wm i{color:var(--clay)}
+.nav .cta{background:var(--deep);color:var(--card);padding:8px 22px}
+.hero{display:grid;grid-template-columns:7fr 5fr;gap:60px;padding:90px 0 80px;align-items:end;border-bottom:1px solid var(--line)}
+.hero .k{font:600 14px "Gill Sans",sans-serif;letter-spacing:.24em;text-transform:uppercase;color:var(--clay)}
+.hero h1{font-size:122px;line-height:.95;font-weight:400;letter-spacing:-.04em;margin:20px 0 28px}
+.hero h1 em{font-style:italic;color:var(--deep)}
+.hero p{font-size:25px;max-width:620px;color:#4a5053}
+.hero .go{display:inline-block;margin-top:34px;font:500 22px "Gill Sans",sans-serif;background:var(--deep);color:var(--card);padding:16px 36px}
+.hero .go + span{font:500 18px "Gill Sans",sans-serif;color:var(--mut);margin-left:18px}
+.hero .art{min-height:460px;grid-column:auto}
+.ft{display:grid;grid-template-columns:1fr 2fr;gap:60px;padding:60px 0;border-bottom:1px solid var(--line)}
+.ft .no{font:400 20px "Gill Sans",sans-serif;color:var(--clay);letter-spacing:.2em}
+.ft h3{font-size:54px;font-weight:400;letter-spacing:-.03em;line-height:1.02;margin-top:8px}
+.ft p{font-size:24px;max-width:640px;color:#4a5053}
+.ft .ex{margin-top:26px;display:flex;gap:10px;flex-wrap:wrap;font:500 20px "Gill Sans",sans-serif}
+.ft .ex span{border:1.5px solid var(--ink);padding:6px 18px}
+.ft .ex span.on{background:var(--ink);color:var(--card)}
+.foot{display:flex;justify-content:space-between;padding:40px 0 50px;font:500 15px "Gill Sans",sans-serif;color:var(--mut);letter-spacing:.06em}
+.foot .wm{font:400 30px Georgia,serif;color:var(--ink)}
+</style>
+</head>
+<body>
+
+<h2 class="sec">01 — Panel · 1920×1080 at 75%</h2>
+<div class="fit"><div class="stage">
+  <div class="hd">
+    <div class="wm">Night<i>screen</i></div>
+    <nav><span class="on">Everything</span><span>Comfy</span><span>Action</span><span>Movie night</span></nav>
+    <div class="d">Tuesday evening · 23:42 · remote 192.168.1.24:3847</div>
+  </div>
+  <div class="now">
+    <div class="lbl">Now playing</div>
+    <h1>Night <em>Bus</em> 9</h1>
+    <div class="ep">Season two, episode five — <span>“The Last Stop Before Morning”</span></div>
+    <div class="tl"><div class="t"><i></i><b></b></div><div class="n"><span>12:08</span><span>11:52 remaining · sleep after this episode</span></div></div>
+    <div class="acts"><span class="p">Skip intro</span><span>Next episode</span><span>Replay</span><span>Stop</span><span>Not this one</span></div>
+  </div>
+  <div class="art"><div class="cap">Plate 5 — Night Bus 9</div></div>
+  <div class="guide">
+    <div class="side"><h3>This evening</h3><p>What follows, in order</p></div>
+    <div class="rows">
+      <div class="rw na"><span class="tm">00:24</span><span class="sans" style="font-size:18px;color:var(--mut)">NEXT</span><span>Night Bus 9 — S2 E6</span></div>
+      <div class="rw"><span class="tm">00:47</span><span></span><span>Tidewatch — S1 E3</span></div>
+    </div>
+  </div>
+  <div class="shelf">
+    <div class="sk n1 on"><div class="a"></div><p>Night Bus 9</p><small>12 eps</small></div>
+    <div class="sk n2"><div class="a"></div><p>Tidewatch</p><small>24 eps</small></div>
+    <div class="sk n3"><div class="a"></div><p>Paper Comet</p><small>13 eps</small></div>
+    <div class="sk n4"><div class="a"></div><p>Kitchen Ghosts</p><small>48 eps</small></div>
+    <div class="sk n5"><div class="a"></div><p>Hollow Summer</p><small>12 eps</small></div>
+    <div class="sk n6"><div class="a"></div><p>Ember &amp; Ash</p><small>26 eps</small></div>
+    <div class="sk n7"><div class="a"></div><p>Glasswing</p><small>Film</small></div>
+    <div class="sk n8"><div class="a"></div><p>Orchard Protocol</p><small>25 eps</small></div>
+  </div>
+</div></div>
+
+<h2 class="sec">02 — Brand</h2>
+<div class="brand">
+  <div class="bx"><h3>Mark + wordmark</h3>
+    <div class="lock">
+      <svg width="120" height="120" viewBox="0 0 100 100"><rect x="6" y="6" width="88" height="88" fill="#2f4a43"/><circle cx="62" cy="38" r="18" fill="#d9c9a8"/><path d="M6 94 L6 74 L30 56 L48 70 L70 48 L94 68 L94 94 Z" fill="#23282a"/></svg>
+      <div class="w">Night<i>screen</i></div>
+    </div>
+    <p style="margin-top:28px;font-size:19px;color:var(--mut);max-width:520px">A square window onto a moonlit ridge. Calm enough to sit on a shelf.</p>
+  </div>
+  <div class="bx"><h3>Palette</h3>
+    <div class="sw2">
+      <div style="background:#ecebe5;border:1px solid #cfcdc3"><span>Birch</span><span>#ECEBE5</span></div>
+      <div style="background:#23282a;color:#ecebe5"><span>Charcoal</span><span>#23282A</span></div>
+      <div style="background:#2f4a43;color:#ecebe5"><span>Fjord</span><span>#2F4A43</span></div>
+      <div style="background:#8aa394"><span>Sage</span><span>#8AA394</span></div>
+      <div style="background:#c9754d"><span>Clay</span><span>#C9754D</span></div>
+      <div style="background:#d9c9a8"><span>Sand</span><span>#D9C9A8</span></div>
+    </div>
+  </div>
+  <div class="bx ty" style="grid-column:1/3;border-top:1px solid var(--line)"><h3>Type — Iowan Old Style / Palatino / Georgia, with Gill Sans for labels (system)</h3>
+    <div class="a">Slow <i>evenings.</i></div>
+    <div class="b">Gill Sans labels · caps · tracked wide</div>
+    <div class="c">Serif at large sizes, tight tracking. Small sans labels in capitals do the work of buttons and metadata. One accent colour per screen.</div>
+  </div>
+</div>
+
+<h2 class="sec">03 — Landing page</h2>
+<div class="land">
+  <div class="nav"><div class="wm">Night<i>screen</i></div><span>Features</span><span>Remote</span><span>Docs</span><span class="cta">Download</span></div>
+  <div class="hero">
+    <div><div class="k">Quiet television</div><h1>Let the evening <em>play itself.</em></h1><p>Choose a few shows you love. Nightscreen plays them fullscreen, one episode after the next, and asks nothing of you.</p><span class="go">Download</span><span>macOS · Linux · Windows</span></div>
+    <div class="art"><div class="cap">Plate 1 — The evening programme</div></div>
+  </div>
+  <div class="ft"><div><div class="no">I.</div><h3>It carries on.</h3></div><div><p>When an episode ends, the next one begins. A gentle shuffle remembers what you have seen, resumes where you stopped and passes over the openings. A sleep timer sees you out.</p></div></div>
+  <div class="ft"><div><div class="no">II.</div><h3>Channels, plainly.</h3></div><div><p>Gather shows into groups that suit the hour, and move between them from the panel, your phone, or the tray.</p><div class="ex"><span class="on">Everything</span><span>Comfy</span><span>Action</span><span>Movie night</span></div></div></div>
+  <div class="ft"><div><div class="no">III.</div><h3>A remote in your pocket.</h3></div><div><p>Open a single address on your phone for pause, skip, volume and next show. There is nothing to install.</p></div></div>
+  <div class="ft"><div><div class="no">IV.</div><h3>Your own, privately.</h3></div><div><p>It runs on your computer and plays your own folders first. No account, no cloud. Add a PIN if the network is shared.</p></div></div>
+  <div class="foot"><div class="wm">Night<i style="color:var(--clay)">screen</i></div><span>Uses mpv · Open source</span><span>Made for slow evenings</span></div>
+</div>
+</body>
+</html>
