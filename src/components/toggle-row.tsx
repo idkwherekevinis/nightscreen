@@ -24,7 +24,7 @@ export function ToggleRow(props: {
       role="switch"
       aria-checked={props.checked}
       disabled={props.disabled}
-      className="flex w-full min-w-0 items-center justify-between gap-4 py-1.5 text-left transition-colors hover:bg-white/5 disabled:cursor-not-allowed disabled:opacity-50 motion-reduce:transition-none"
+      className="flex w-full min-w-0 items-center justify-between gap-4 rounded-lg py-1.5 text-left hover:bg-[var(--ns-hover)] disabled:cursor-not-allowed disabled:opacity-50"
       onClick={() => props.onChange(!props.checked)}
     >
       <span className="min-w-0 break-words text-sm font-medium text-[var(--ns-ink)]">

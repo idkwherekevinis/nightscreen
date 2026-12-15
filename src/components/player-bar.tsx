@@ -52,7 +52,7 @@ export function ProgressBar({ playback }: { playback: PlaybackState | null }) {
   const known = position != null && duration != null && duration > 0
   return (
     <div
-      className="h-1.5 w-full overflow-hidden bg-[var(--ns-line)]"
+      className="ns-progress"
       role="progressbar"
       aria-label="Episode progress"
       aria-valuemin={0}
@@ -60,10 +60,7 @@ export function ProgressBar({ playback }: { playback: PlaybackState | null }) {
       aria-valuenow={known ? Math.round(Math.min(position, duration)) : undefined}
       aria-valuetext={known ? `${formatClock(position)} of ${formatClock(duration)}` : "Unknown"}
     >
-      <div
-        className="h-full bg-[var(--ns-hot)] transition-[width] duration-700 motion-reduce:transition-none"
-        style={{ width: `${progress}%` }}
-      />
+      <div style={{ transform: `scaleX(${progress / 100})` }} />
     </div>
   )
 }
@@ -213,7 +210,7 @@ export function PlayerBar({
             title={`${skip.label} (S in mpv)`}
             disabled={pending}
             onClick={() => send("skip")}
-            className="ns-key ns-key-hot ml-1 h-10 gap-1.5 px-3 text-xs uppercase [&_svg]:size-4"
+            className="ns-key ns-key-hl ml-1 h-10 gap-1.5 px-4 text-sm [&_svg]:size-4"
           >
             <ChevronsRight aria-hidden /> {skip.label}
           </button>
@@ -239,7 +236,7 @@ function IconButton(props: {
       onClick={props.onClick}
       className={[
         "ns-key size-10 [&_svg]:size-4",
-        props.primary ? "ns-key-hot" : "",
+        props.primary ? "ns-key-hl" : "",
       ].join(" ")}
     >
       {props.children}

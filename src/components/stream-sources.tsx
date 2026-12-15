@@ -181,7 +181,7 @@ export function StreamSources() {
   return (
     <div className="ns-panel space-y-5 p-5 md:p-6">
       <div>
-        <h3 className="font-display text-3xl uppercase leading-none text-[var(--ns-ink)]">Stream sources</h3>
+        <h3 className="ns-title">Stream sources</h3>
         <p className="text-sm text-[var(--ns-muted)]">
           Your own folders are checked first: a file there plays at once, with no
           addon and no Stremio. Addons are asked only when no file matches.
@@ -190,7 +190,7 @@ export function StreamSources() {
 
       {!data && !error ? (
         <p className="flex items-center gap-2 text-sm text-[var(--ns-muted)]" role="status">
-          <LoaderCircle className="size-4 animate-spin motion-reduce:animate-none" /> Loading sources…
+          <LoaderCircle className="size-4" /> Loading sources…
         </p>
       ) : null}
 
@@ -296,7 +296,7 @@ export function StreamSources() {
               autoCorrect="off"
             />
             <Button type="submit" disabled={busy || !folderDraft.trim()}>
-              {busy ? <LoaderCircle className="animate-spin" /> : <FolderPlus />}
+              {busy ? <LoaderCircle /> : <FolderPlus />}
               Add a folder
             </Button>
           </form>
@@ -309,7 +309,7 @@ export function StreamSources() {
                 disabled={busy}
                 onClick={() => void run(() => call("POST", { rescan: true }))}
               >
-                <RefreshCw className={busy ? "animate-spin motion-reduce:animate-none" : undefined} />
+                <RefreshCw className={busy ? "opacity-60" : undefined} />
                 Rescan
               </Button>
               {localOnly !== null ? (
@@ -414,7 +414,7 @@ export function StreamSources() {
               disabled={busy}
             />
             <Button type="submit" disabled={busy || !draft.trim()}>
-              {busy ? <LoaderCircle className="animate-spin" /> : <Plus />}
+              {busy ? <LoaderCircle /> : <Plus />}
               Add
             </Button>
           </form>

@@ -63,7 +63,7 @@ export function ShowSettings({
   return (
     <div
       id={id}
-      className="grid w-full basis-full gap-4 border-2 border-dashed border-[var(--ns-line)] bg-[var(--ns-panel-2)] p-3 sm:grid-cols-3"
+      className="grid w-full basis-full gap-4 border border-[var(--ns-line)] rounded-xl bg-[var(--ns-panel-2)] p-3 sm:grid-cols-3"
     >
       {!isFilm ? (
         <>

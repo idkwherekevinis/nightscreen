@@ -174,7 +174,7 @@ export function Discover({
                       {hit.score != null ? ` · ${hit.score}` : ""}
                     </span>
                   </span>
-                  <span className="text-xs text-[var(--ns-hot)]">{already ? "Added" : "Add"}</span>
+                  <span className="text-xs text-[var(--ns-link)]">{already ? "Added" : "Add"}</span>
                 </button>
               </li>
             )

@@ -18,6 +18,7 @@ import { NotThisOne } from "@/components/not-this-one"
 import { ProgressBar, currentSkip, formatClock } from "@/components/player-bar"
 import { PosterArt } from "@/components/poster-art"
 import { SleepTimer } from "@/components/sleep-timer"
+import { ThemeToggle } from "@/components/theme-toggle"
 import { usePoll } from "@/hooks/use-poll"
 import type { AppStore } from "@/lib/types"
 import type { PlaybackState } from "@/lib/mpv-ipc"
@@ -151,15 +152,15 @@ export function Remote({ initial }: { initial: AppStore }) {
     : null
 
   return (
-    <div className="relative min-h-dvh overflow-hidden">
-      <div className="pointer-events-none absolute inset-0 ns-atmosphere" aria-hidden />
-      <div className="pointer-events-none absolute inset-0 ns-grain" aria-hidden />
+    <div className="relative min-h-dvh">
       <p className="sr-only" aria-live="polite">
         {np ? `Now playing ${np.showName}, ${np.label}` : ""}
       </p>
       <main className="relative z-10 mx-auto flex min-h-dvh w-full max-w-md flex-col gap-6 px-4 pb-8 pt-6 sm:px-5">
         <header className="flex flex-wrap items-center justify-between gap-3">
-          <span className="ns-wordmark text-3xl">Nightscreen</span>
+          <span className="ns-wordmark text-3xl">
+            Night<i>screen</i>
+          </span>
           <span className={`ns-signal ${onAir ? "ns-signal-live" : ""}`} aria-live="polite">
             {onAir ? (mock ? "On air · mock" : "On air") : "Standby"}
           </span>
@@ -167,7 +168,7 @@ export function Remote({ initial }: { initial: AppStore }) {
 
         {lostConnection ? (
           <p
-            className="border-2 border-[var(--ns-warn)] bg-[var(--ns-panel-2)] px-3 py-2 text-center text-sm text-[var(--ns-warn)]"
+            className="rounded-xl border border-[var(--ns-warn)] bg-[var(--ns-panel)] px-3 py-2 text-center text-sm text-[var(--ns-warn)]"
             role="status"
           >
             Lost connection, retrying…
@@ -175,7 +176,7 @@ export function Remote({ initial }: { initial: AppStore }) {
         ) : null}
 
         <section className="ns-panel flex gap-4 p-4">
-          <div className="ns-poster relative aspect-[2/3] w-24 shrink-0 overflow-hidden">
+          <div className="ns-poster ns-hero-poster relative aspect-[2/3] w-24 shrink-0 !outline-offset-4 !outline-[3px]">
             <PosterArt
               src={np?.poster}
               name={np?.showName ?? "Night Screen"}
@@ -184,20 +185,20 @@ export function Remote({ initial }: { initial: AppStore }) {
             />
           </div>
           <div className="min-w-0 flex-1 space-y-1">
-            <p className="ns-kicker">
+            <p className="ns-kicker pb-1">
               {np ? (shown?.paused ? "Paused" : "Now playing") : "Nothing playing"}
               {channels.length > 0 ? (
-                <span className="text-[var(--ns-muted)]"> · {channelLabel(channel)}</span>
+                <span> · {channelLabel(channel)}</span>
               ) : null}
             </p>
-            <h1 className="line-clamp-2 break-words font-display text-2xl leading-none min-[360px]:text-3xl text-[var(--ns-ink)]">
+            <h1 className="line-clamp-2 break-words font-display text-2xl leading-tight min-[360px]:text-3xl">
               {np?.showName ?? "Ready when you are"}
             </h1>
             {np && (
               <p className="line-clamp-2 break-words text-sm text-[var(--ns-muted)]">
                 {np.label}
                 {npShow?.kind === "movie" ? null : ` · ${np.episodeName}`}
-                {npInOrder ? <span className="text-[var(--ns-hot)]"> · in order</span> : null}
+                {npInOrder ? <span className="text-[var(--ns-link)]"> · in order</span> : null}
               </p>
             )}
           </div>
@@ -206,7 +207,7 @@ export function Remote({ initial }: { initial: AppStore }) {
         {channels.length > 0 ? (
           <section aria-label="Channel" className="flex items-end gap-3">
             <div className="min-w-0 flex-1 space-y-1">
-              <label htmlFor="remote-channel" className="ns-kicker block text-[var(--ns-muted)]">
+              <label htmlFor="remote-channel" className="ns-kicker block">
                 Channel
               </label>
               <select
@@ -294,7 +295,7 @@ export function Remote({ initial }: { initial: AppStore }) {
 
         <section className="grid grid-cols-2 gap-3" aria-label="Episodes">
           <RemoteButton
-            label={advance ?? "Start with the next episode"}
+            label={advance ?? "Start with the next title"}
             wide
             disabled={pending || (!onAir && noneEnabled)}
             onClick={() => tv("next")}
@@ -304,12 +305,12 @@ export function Remote({ initial }: { initial: AppStore }) {
             <span className="hidden min-[400px]:inline">{advance ?? "Next episode"}</span>
           </RemoteButton>
           <RemoteButton
-            label={onAir ? "New show" : "Start with a new show"}
+            label={onAir ? "New title" : "Start with a new title"}
             wide
             disabled={pending || (!onAir && noneEnabled)}
             onClick={() => tv("skip-show")}
           >
-            <Shuffle className="size-5 shrink-0" /> New show
+            <Shuffle className="size-5 shrink-0" /> New title
           </RemoteButton>
         </section>
 
@@ -358,8 +359,8 @@ export function Remote({ initial }: { initial: AppStore }) {
         {noneEnabled && !onAir ? (
           <p className="-mt-2 text-center text-xs text-[var(--ns-muted)]">
             {channel
-              ? `No show in ${channel.name} is on. Pick another channel, or turn one on in the full panel.`
-              : "Turn on a show in the full panel to start."}
+              ? `Nothing in ${channel.name} is on. Pick another channel, or turn a title on in the full panel.`
+              : "Turn on a title in the full panel to start."}
           </p>
         ) : null}
 
@@ -373,12 +374,12 @@ export function Remote({ initial }: { initial: AppStore }) {
           </p>
         ) : null}
 
-        <Link
-          href="/"
-          className="mt-auto py-3 text-center text-sm text-[var(--ns-muted)] underline-offset-4 hover:underline"
-        >
-          Open the full panel
-        </Link>
+        <div className="mt-auto flex flex-col items-center gap-3 pt-3">
+          <Link href="/" className="py-2 text-sm text-[var(--ns-muted)] underline-offset-4 hover:underline">
+            Open the full panel
+          </Link>
+          <ThemeToggle />
+        </div>
       </main>
     </div>
   )
@@ -401,8 +402,8 @@ function RemoteButton(props: {
       onClick={props.onClick}
       className={[
         "ns-key gap-2 text-sm",
-        props.wide ? "h-14 whitespace-nowrap px-3" : "aspect-square",
-        props.primary ? "ns-key-hot" : "",
+        props.wide ? "h-14 whitespace-nowrap px-3" : "aspect-square !rounded-3xl",
+        props.primary ? "ns-key-hl" : "",
       ].join(" ")}
     >
       {props.children}

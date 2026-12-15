@@ -16,7 +16,7 @@ export function initials(name: string | undefined): string {
 
 /**
  * Poster art that fills its (relative, sized) parent. Falls back to the show's
- * initials in the pixel face when there's no image or the image fails to load.
+ * initials in the display face when there's no image or the image fails to load.
  */
 export function PosterArt({
   src,

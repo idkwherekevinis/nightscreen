@@ -4,7 +4,7 @@ import { isAllowedHost } from "@/lib/lan"
 
 /** Reachable without the PIN: the PIN page itself and the files it needs. */
 const PUBLIC_PATH =
-  /^\/(?:unlock(?:\/|$)|api\/unlock(?:\/|$)|_next\/static\/|_next\/image(?:\/|$)|favicon\.ico$|icon-[0-9]+\.png$|manifest\.webmanifest$)/
+  /^\/(?:unlock(?:\/|$)|api\/unlock(?:\/|$)|_next\/static\/|_next\/image(?:\/|$)|favicon\.ico$|icon-[0-9]+\.png$|grain-(?:light|dark)\.png$|manifest\.webmanifest$)/
 
 /**
  * Every request must name a host this machine answers to (stops DNS

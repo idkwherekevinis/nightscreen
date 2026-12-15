@@ -110,7 +110,7 @@ export function NotThisOne({
   }
 
   const choices = isFilm ? CHOICES.filter((c) => c.action !== "never") : CHOICES
-  const keyClass = "ns-key min-h-14 gap-2 px-2 text-xs whitespace-normal text-center leading-tight"
+  const keyClass = "ns-key min-h-14 gap-2 rounded-2xl px-2 text-xs whitespace-normal text-center leading-tight"
 
   return (
     <div
@@ -126,7 +126,7 @@ export function NotThisOne({
         <button
           ref={trigger}
           type="button"
-          className={`ns-key h-14 w-full gap-2 whitespace-nowrap px-3 text-sm ${open ? "border-[var(--ns-hot)]" : ""}`}
+          className={`ns-key h-14 w-full gap-2 whitespace-nowrap px-3 text-sm ${open ? "border-[var(--ns-hl)]" : ""}`}
           aria-expanded={open}
           aria-controls={groupId}
           disabled={busy}
@@ -160,7 +160,7 @@ export function NotThisOne({
                 key={action}
                 ref={index === 0 ? first : undefined}
                 type="button"
-                className={`${keyClass} flex-col ${action === "skip" ? "ns-key-hot" : ""}`}
+                className={`${keyClass} flex-col ${action === "skip" ? "ns-key-hl" : ""}`}
                 title={hint}
                 disabled={busy}
                 onClick={() => choose(action)}

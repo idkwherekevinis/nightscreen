@@ -4,6 +4,7 @@ import { useId, useState, useTransition } from "react"
 import { LockKeyhole } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import { ThemeToggle } from "@/components/theme-toggle"
 import { safeNextPath } from "@/lib/locked"
 
 export function UnlockForm({ next }: { next: string }) {
@@ -16,7 +17,7 @@ export function UnlockForm({ next }: { next: string }) {
     <main className="relative mx-auto flex min-h-dvh w-full max-w-sm flex-col justify-center gap-6 px-6">
       <div className="space-y-2">
         <p className="ns-kicker">Nightscreen</p>
-        <h1 className="ns-wordmark text-5xl">Enter the PIN</h1>
+        <h1 className="ns-wordmark text-4xl">Enter the PIN</h1>
         <p className="text-sm text-[var(--ns-muted)]">
           This Nightscreen asks for a PIN before anyone can control it.
         </p>
@@ -69,6 +70,7 @@ export function UnlockForm({ next }: { next: string }) {
           </p>
         ) : null}
       </form>
+      <ThemeToggle />
     </main>
   )
 }

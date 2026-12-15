@@ -121,13 +121,7 @@ export function SleepTimer({
                 if (!selected) choose(choice.value)
               }}
               onKeyDown={(e) => onKeyDown(e, index)}
-              className={`border-2 text-xs transition-colors motion-reduce:transition-none disabled:cursor-not-allowed disabled:border-dashed disabled:text-[var(--ns-line-strong)] ${
-                compact ? "min-h-11 px-4" : "px-3 py-1"
-              } ${
-                selected
-                  ? "border-[var(--ns-hot)] bg-[var(--ns-hot)] text-[var(--ns-on-hot)]"
-                  : "border-[var(--input)] text-[var(--ns-ink)] hover:bg-white/5"
-              }`}
+              className={`ns-chip ${compact ? "min-h-11 px-4" : ""}`}
             >
               {choice.label}
             </button>

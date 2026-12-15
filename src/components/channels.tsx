@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react"
+import { useEffect, useId, useRef, useState, type CSSProperties, type KeyboardEvent } from "react"
 import { Pencil, Plus, SkipForward, Trash2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -107,57 +107,59 @@ export function Channels({
   const editingChannel = editing && editing !== "new" ? channels.find((c) => c.id === editing) : undefined
 
   return (
-    <section aria-labelledby={headingId} className="mb-6 space-y-3 border-b-2 border-dashed border-[var(--ns-line)] pb-5">
-      <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-        <p id={headingId} className="ns-kicker">
-          Channel
-        </p>
-        <p className="text-xs text-[var(--ns-muted)]" role="status">
-          {fromElsewhere ? `Next pick from ${channelLabel(active)}` : null}
-        </p>
+    <section aria-labelledby={headingId} className="space-y-3">
+      <p id={headingId} className="ns-kicker ml-4">
+        Channels
+      </p>
+
+      <div
+        role="radiogroup"
+        aria-labelledby={headingId}
+        className="ns-channels"
+        style={{ "--i": Math.max(checkedIndex, 0) } as CSSProperties}
+      >
+        <span className="ns-glide" aria-hidden />
+        {options.map((channel, index) => {
+          const checked = index === checkedIndex
+          const on = enabledInChannel(store, channel)
+          const label = channelLabel(channel)
+          return (
+            <button
+              key={channel?.id ?? "everything"}
+              ref={(el) => {
+                chips.current[index] = el
+              }}
+              type="button"
+              role="radio"
+              aria-checked={checked}
+              tabIndex={checked ? 0 : -1}
+              data-empty={on === 0}
+              disabled={busy}
+              className="ns-channel"
+              title={
+                on === 0
+                  ? channel
+                    ? `No show in ${label} is turned on`
+                    : "No show is turned on"
+                  : `${on} show${on === 1 ? "" : "s"} on`
+              }
+              onClick={() => pick(channel?.id ?? null)}
+              onKeyDown={(e) => onChipKey(e, index)}
+            >
+              <span className="min-w-0 truncate">{label}</span>
+              <span className="ns-channel-count">
+                {on}
+                <span className="sr-only"> on</span>
+              </span>
+            </button>
+          )
+        })}
       </div>
 
-      <div className="flex flex-wrap items-center gap-2">
-        <div role="radiogroup" aria-labelledby={headingId} className="flex flex-wrap gap-2">
-          {options.map((channel, index) => {
-            const checked = index === checkedIndex
-            const on = enabledInChannel(store, channel)
-            const label = channelLabel(channel)
-            return (
-              <button
-                key={channel?.id ?? "everything"}
-                ref={(el) => {
-                  chips.current[index] = el
-                }}
-                type="button"
-                role="radio"
-                aria-checked={checked}
-                tabIndex={checked ? 0 : -1}
-                data-empty={on === 0}
-                disabled={busy}
-                className="ns-chip"
-                title={
-                  on === 0
-                    ? channel
-                      ? `No show in ${label} is turned on`
-                      : "No show is turned on"
-                    : `${on} show${on === 1 ? "" : "s"} on`
-                }
-                onClick={() => pick(channel?.id ?? null)}
-                onKeyDown={(e) => onChipKey(e, index)}
-              >
-                <span className="max-w-[14rem] truncate">{label}</span>
-                <span className="ns-chip-count">
-                  {on}
-                  <span className="sr-only"> on</span>
-                </span>
-              </button>
-            )
-          })}
-        </div>
-        <button
-          type="button"
-          className="ns-chip ns-chip-action"
+      <div className="flex flex-col items-start gap-1">
+        <Button
+          size="sm"
+          variant="ghost"
           aria-expanded={editing === "new"}
           disabled={busy || (channels.length >= MAX_CHANNELS && editing !== "new")}
           title={channels.length >= MAX_CHANNELS ? `Up to ${MAX_CHANNELS} channels` : undefined}
@@ -166,12 +168,12 @@ export function Channels({
             setManaging(false)
           }}
         >
-          <Plus className="size-3.5" aria-hidden /> New channel
-        </button>
+          <Plus aria-hidden /> New channel
+        </Button>
         {channels.length > 0 ? (
-          <button
-            type="button"
-            className="ns-chip ns-chip-action"
+          <Button
+            size="sm"
+            variant="ghost"
             aria-expanded={managing}
             disabled={busy}
             onClick={() => {
@@ -180,8 +182,8 @@ export function Channels({
               setConfirmDelete(null)
             }}
           >
-            <Pencil className="size-3.5" aria-hidden /> Edit channels
-          </button>
+            <Pencil aria-hidden /> Edit channels
+          </Button>
         ) : null}
         {fromElsewhere ? (
           <Button size="sm" variant="outline" disabled={busy} onClick={() => pick(active?.id ?? null, true)}>
@@ -189,28 +191,33 @@ export function Channels({
           </Button>
         ) : null}
       </div>
+      <p className="ml-4 text-xs text-[var(--ns-muted)]" role="status">
+        {fromElsewhere ? `Next pick from ${channelLabel(active)}` : null}
+      </p>
 
       {editing === "new" ? (
-        <ChannelForm
-          store={store}
-          busy={busy}
-          onCancel={() => setEditing(null)}
-          onSave={async (body) => {
-            const failed = await attempt(() => send("/api/channels", "POST", body))
-            if (!failed) setEditing(null)
-            return failed
-          }}
-        />
+        <div className="ns-flyout ns-panel p-4">
+          <ChannelForm
+            store={store}
+            busy={busy}
+            onCancel={() => setEditing(null)}
+            onSave={async (body) => {
+              const failed = await attempt(() => send("/api/channels", "POST", body))
+              if (!failed) setEditing(null)
+              return failed
+            }}
+          />
+        </div>
       ) : null}
 
       {managing ? (
-        <ul className="ns-results" aria-label="Your channels">
+        <ul className="ns-flyout ns-panel overflow-hidden" aria-label="Your channels">
           {channels.map((channel) => {
             const overrides = describeChannelOverrides(channel)
             const count = channel.showIds.length
             if (editingChannel?.id === channel.id) {
               return (
-                <li key={channel.id} className="border-b border-dashed border-[var(--ns-line)] p-2 last:border-b-0">
+                <li key={channel.id} className="border-b border-[var(--ns-line)] p-2 last:border-b-0">
                   <ChannelForm
                     store={store}
                     channel={channel}
@@ -229,12 +236,12 @@ export function Channels({
             return (
               <li
                 key={channel.id}
-                className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-dashed border-[var(--ns-line)] px-3 py-2 text-sm last:border-b-0"
+                className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-[var(--ns-line)] px-3 py-2 text-sm last:border-b-0"
               >
                 <div className="min-w-0 flex-1">
                   <p className="truncate font-medium text-[var(--ns-ink)]">
                     {channel.name}
-                    {active?.id === channel.id ? <span className="text-[var(--ns-hot)]"> · on</span> : null}
+                    {active?.id === channel.id ? <span className="text-[var(--ns-link)]"> · on</span> : null}
                   </p>
                   <p className="text-xs text-[var(--ns-muted)]">
                     {count} show{count === 1 ? "" : "s"}
@@ -367,7 +374,7 @@ function ChannelForm({
 
   return (
     <form
-      className="space-y-4 border-2 border-dashed border-[var(--ns-line)] bg-[var(--ns-panel-2)] p-3"
+      className="space-y-4 rounded-xl border border-[var(--ns-line)] bg-[var(--ns-panel-2)] p-3"
       aria-label={channel ? `Edit ${channel.name}` : "New channel"}
       onSubmit={(e) => {
         e.preventDefault()
@@ -426,7 +433,7 @@ function ChannelForm({
                     <input
                       id={id}
                       type="checkbox"
-                      className="size-4 shrink-0 accent-[var(--ns-hot)]"
+                      className="size-4 shrink-0 accent-[var(--ns-hl)]"
                       checked={picked.has(show.imdbId)}
                       onChange={(e) => toggle(show.imdbId, e.target.checked)}
                     />
@@ -442,7 +449,7 @@ function ChannelForm({
       </fieldset>
 
       <details className="group" open={hasOverrides || undefined}>
-        <summary className="cursor-pointer text-sm font-medium text-[var(--ns-ink)] hover:text-[var(--ns-hot)]">
+        <summary className="cursor-pointer text-sm font-medium text-[var(--ns-ink)] hover:text-[var(--ns-link)]">
           Channel settings
           <span className="font-normal text-[var(--ns-muted)]"> · a show&apos;s own settings still win</span>
         </summary>

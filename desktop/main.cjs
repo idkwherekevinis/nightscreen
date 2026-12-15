@@ -15,6 +15,7 @@ const {
   clipboard,
   dialog,
   nativeImage,
+  nativeTheme,
   screen,
   session,
   shell,
@@ -568,7 +569,8 @@ function showWindow() {
     minHeight: 560,
     title: APP_NAME,
     icon: appIcon(),
-    backgroundColor: "#09080b",
+    // The panel's own paper and ink, so the window never flashes black.
+    backgroundColor: nativeTheme.shouldUseDarkColors ? "#15161f" : "#f3ead6",
     autoHideMenuBar: true,
     show: false,
     webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false },

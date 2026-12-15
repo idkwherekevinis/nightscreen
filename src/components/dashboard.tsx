@@ -3,44 +3,23 @@
 import { useCallback, useEffect, useId, useRef, useState, useTransition } from "react"
 import dynamic from "next/dynamic"
 import Link from "next/link"
-import {
-  Check,
-  Copy,
-  LoaderCircle,
-  Radio,
-  SkipForward,
-  Square,
-  Play,
-  Trash2,
-  Shuffle,
-  SlidersHorizontal,
-  RotateCcw,
-  Smartphone,
-  Star,
-  TriangleAlert,
-  WifiOff,
-} from "lucide-react"
+import { Check, Copy, Radio, Smartphone, TriangleAlert, WifiOff } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { Switch } from "@/components/ui/switch"
-import { Badge } from "@/components/ui/badge"
-import { Separator } from "@/components/ui/separator"
 import { Channels } from "@/components/channels"
 import { Discover } from "@/components/discover"
-import { NotThisOne } from "@/components/not-this-one"
-import { PlayerBar } from "@/components/player-bar"
-import { ShowSettings } from "@/components/show-settings"
-import { SleepTimer } from "@/components/sleep-timer"
+import { Hero } from "@/components/hero"
+import { Shelf } from "@/components/shelf"
 import { SystemCheck } from "@/components/system-check"
+import { ThemeToggle } from "@/components/theme-toggle"
 import { ToggleRow } from "@/components/toggle-row"
-import { PosterArt } from "@/components/poster-art"
 import { usePoll } from "@/hooks/use-poll"
-import { nextLabel } from "@/lib/labels"
 import { goToUnlockIfLocked } from "@/lib/locked"
-import { activeChannel, channelsForShow, enabledInChannel } from "@/lib/channels"
+import { activeChannel, enabledInChannel } from "@/lib/channels"
 import type { HealthReport } from "@/lib/health"
-import { effectiveOrder, type SettingsPatch } from "@/lib/show-settings"
+import { enter, useOnChange } from "@/lib/motion"
+import type { SettingsPatch } from "@/lib/show-settings"
 import type { AllowlistedShow, AppStore, PlaybackPolicy } from "@/lib/types"
 
 // Below the fold: load after the first paint.
@@ -49,7 +28,7 @@ const StreamSources = dynamic(
   {
     loading: () => (
       <div className="ns-panel p-5 md:p-6" aria-hidden>
-        <p className="font-display text-3xl uppercase leading-none text-[var(--ns-ink)]">
+        <p className="ns-title">
           Stream sources
         </p>
         <p className="mt-2 text-sm text-[var(--ns-muted)]">Loading sources…</p>
@@ -95,8 +74,6 @@ export function Dashboard({
   const [statusFails, setStatusFails] = useState(0)
   const [setupFailures, setSetupFailures] = useState(0)
   const [pending, startTransition] = useTransition()
-  // The shelf row whose settings are open (one at a time keeps the list short).
-  const [settingsFor, setSettingsFor] = useState<string | null>(null)
   const searchInput = useRef<HTMLInputElement>(null)
   const lastStatusText = useRef<string | null>(null)
   const trimmedQuery = query.trim()
@@ -227,9 +204,6 @@ export function Dashboard({
   const reportError = (err: Error) => setActionError(err.message)
 
   const np = store.runtime.nowPlaying
-  const npShow = np ? store.shows.find((s) => s.id === np.showId) : undefined
-  // Only worth saying when it isn't the usual shuffle.
-  const npInOrder = !!npShow && npShow.kind !== "movie" && effectiveOrder(npShow, store.policy) === "inOrder"
   const onAir = store.runtime.running
   const mock = store.policy.mockLaunch
   const channel = activeChannel(store)
@@ -241,235 +215,116 @@ export function Dashboard({
   const noResults =
     searchActive && !searching && !searchError && searchedFor === trimmedQuery && results.length === 0
 
+  const options = [null, ...(store.channels ?? [])]
+  const channelIndex = Math.max(0, options.findIndex((c) => c?.id === channel?.id))
+  const stage = useRef<HTMLDivElement>(null)
+  const lastIndex = useRef(channelIndex)
+  // Switching channel: the content slides in the direction the list moved.
+  useOnChange(channel?.id ?? "", () => {
+    const dir = channelIndex >= lastIndex.current ? 1 : -1
+    lastIndex.current = channelIndex
+    enter(stage.current, { y: dir * 22, duration: 380 })
+  })
+
   return (
-    <div className="relative min-h-full overflow-hidden">
-      <div className="pointer-events-none absolute inset-0 ns-atmosphere" aria-hidden />
-      <div className="pointer-events-none absolute inset-0 ns-grain" aria-hidden />
-
-      <p className="sr-only" aria-live="polite">
-        {np ? `Now playing ${np.showName}, ${np.label}` : ""}
-      </p>
-
-      <header className="relative z-10 mx-auto flex w-full max-w-6xl flex-wrap items-end justify-between gap-6 px-5 pb-2 pt-10 sm:px-6 md:px-10 md:pt-14">
-        <div className="min-w-0 space-y-3">
-          <p className="ns-kicker motion-safe:animate-in motion-safe:fade-in motion-safe:duration-700">
-            Anime TV · in the background
-          </p>
-          <h1 className="ns-wordmark text-5xl sm:text-6xl md:text-8xl">Nightscreen</h1>
-          <p className="max-w-md text-sm text-[var(--ns-muted)] md:text-base">
-            Pick your shows once. Nightscreen plays them one after another in
-            mpv, hops between them, and keeps going while you get on with your day.
-          </p>
+    <div className="ns-shell">
+      <aside className="ns-side flex flex-col gap-8 px-7 pb-8 pt-10 lg:pt-12">
+        <div className="flex items-center gap-3">
+          <Logo />
+          <span className="ns-wordmark text-[1.6rem]">
+            Night<i>screen</i>
+          </span>
         </div>
-        <div
-          className={`ns-signal shrink-0 ${onAir ? "ns-signal-live" : ""}`}
-          aria-live="polite"
-        >
-          <Radio className="size-4" aria-hidden />
-          {onAir ? (mock ? "On air · mock" : "On air") : "Standby"}
+        {store.channels?.length || store.shows.length > 0 ? (
+          <Channels store={store} onStore={setStore} onError={setActionError} />
+        ) : null}
+        <div className="space-y-5 lg:mt-auto">
+          <PhoneRemote urls={remoteUrls} />
+          <ThemeToggle />
         </div>
-      </header>
+      </aside>
 
-      {lostConnection ? (
-        <div className="relative z-10 mx-auto w-full max-w-6xl px-5 pt-4 sm:px-6 md:px-10">
+      <main className="min-w-0 px-5 pb-16 pt-8 sm:px-8 lg:px-14 lg:pt-12 [&>*+*]:mt-14">
+        <p className="sr-only" aria-live="polite">
+          {np ? `Now playing ${np.showName}, ${np.label}` : ""}
+        </p>
+
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <p className="ns-kicker">Movies and shows, in the background</p>
+          <div className={`ns-signal ${onAir ? "ns-signal-live" : ""}`} aria-live="polite">
+            <Radio className="size-4" aria-hidden />
+            {onAir ? (mock ? "On air · mock" : "On air") : "Standby"}
+          </div>
+        </div>
+
+        {lostConnection ? (
           <p
-            className="flex items-center gap-2 border-2 border-[var(--ns-warn)] bg-[var(--ns-panel-2)] px-3 py-2 text-sm text-[var(--ns-warn)]"
+            className="!mt-4 flex items-center gap-2 rounded-xl border border-[var(--ns-warn)] bg-[var(--ns-panel)] px-3 py-2 text-sm text-[var(--ns-warn)]"
             role="status"
           >
             <WifiOff className="size-4 shrink-0" aria-hidden />
             Lost connection, retrying…
           </p>
-        </div>
-      ) : null}
+        ) : null}
 
-      <main className="relative z-10 mx-auto grid w-full max-w-6xl grid-cols-1 gap-10 px-5 py-8 sm:px-6 md:px-10 md:py-12 lg:grid-cols-[1.15fr_0.85fr] [&>*]:min-w-0">
-        <section className="space-y-6">
-          <div className="ns-stage motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-2 motion-safe:duration-700">
-            {setupFailures > 0 ? (
-              <p
-                className="mb-5 flex flex-wrap items-center gap-x-2 gap-y-1 border-2 border-[var(--ns-warn)] px-3 py-2 text-sm text-[var(--ns-ink)]"
-                role="status"
-              >
-                <TriangleAlert className="size-4 shrink-0 text-[var(--ns-warn)]" aria-hidden />
-                <span>
-                  {setupFailures} thing{setupFailures === 1 ? "" : "s"} need
-                  {setupFailures === 1 ? "s" : ""} fixing before episodes can play.
-                </span>
-                <a href="#setup" className="font-bold underline underline-offset-2 hover:text-[var(--ns-hot)]">
-                  See Setup
-                </a>
-              </p>
-            ) : null}
+        {setupFailures > 0 ? (
+          <p
+            className="!mt-4 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-xl border border-[var(--ns-warn)] bg-[var(--ns-panel)] px-3 py-2 text-sm"
+            role="status"
+          >
+            <TriangleAlert className="size-4 shrink-0 text-[var(--ns-warn)]" aria-hidden />
+            <span>
+              {setupFailures} thing{setupFailures === 1 ? "" : "s"} need
+              {setupFailures === 1 ? "s" : ""} fixing before anything can play.
+            </span>
+            <a href="#setup" className="font-medium underline underline-offset-2">
+              See Setup
+            </a>
+          </p>
+        ) : null}
 
-            {store.channels?.length || store.shows.length > 0 ? (
-              <Channels store={store} onStore={setStore} onError={setActionError} />
-            ) : null}
+        <div ref={stage} className="!mt-8 space-y-14">
+          <Hero
+            store={store}
+            channel={channel}
+            enabledCount={enabledCount}
+            pending={pending}
+            startTransition={startTransition}
+            onAction={runAction}
+            onStore={setStore}
+            onRefresh={refreshStatus}
+            onError={setActionError}
+          />
 
-            {np ? (
-              <div className="flex flex-col gap-5 sm:flex-row sm:items-stretch">
-                <div className="ns-poster relative aspect-[2/3] w-full max-w-[160px] shrink-0 overflow-hidden">
-                  <PosterArt
-                    src={np.poster}
-                    name={np.showName}
-                    sizes="160px"
-                    priority
-                    textClass="text-6xl"
-                  />
-                </div>
-                <div className="flex min-w-0 flex-1 flex-col justify-between gap-4">
-                  <div className="min-w-0">
-                    <p className="ns-kicker">Now playing</p>
-                    <h2 className="mt-3 break-words font-display text-4xl leading-[0.95] text-[var(--ns-ink)] md:text-5xl">
-                      <span className="ns-mark">{np.showName}</span>
-                    </h2>
-                    <p className="mt-3 break-words text-sm text-[var(--ns-muted)]">
-                      {np.label}
-                      {npShow?.kind === "movie" ? null : ` · ${np.episodeName}`}
-                      {npInOrder ? <span className="text-[var(--ns-hot)]"> · in order</span> : null}
-                    </p>
-                  </div>
-                  <PlayerBar
-                    key={`${np.episodeId}-${np.startedAt}`}
-                    active={onAir}
-                    mock={mock}
-                    skips={np.skips}
-                    onError={setActionError}
-                  />
-                  <div className="flex flex-wrap items-center gap-3 text-sm text-[var(--ns-muted)]">
-                    <Badge variant="secondary" className="rounded-sm">
-                      Next in <Countdown at={np.advanceAt} />
-                    </Badge>
-                    <span>
-                      {store.runtime.bingeRemaining > 0
-                        ? `${store.runtime.bingeRemaining} more before a new show`
-                        : "A new show is next"}
-                    </span>
-                  </div>
-                </div>
-              </div>
-            ) : (
-              <div className="space-y-3 py-6">
-                <p className="ns-kicker">Waiting</p>
-                <h2 className="font-display text-4xl leading-none text-[var(--ns-ink)] md:text-5xl">
-                  Nothing <span className="ns-mark">queued</span> yet
-                </h2>
-                <p className="max-w-sm text-[var(--ns-muted)]">
-                  {enabledCount > 0
-                    ? `${enabledCount} show${enabledCount === 1 ? "" : "s"} ${channel ? `in ${channel.name}` : "on your shelf"}. Hit Start TV mode and one opens fullscreen in mpv.`
-                    : channel
-                      ? `No show in ${channel.name} is turned on. Edit the channel, turn one of its shows on, or pick Everything.`
-                      : store.shows.length > 0
-                      ? "Turn on a show on your shelf, then hit Start TV mode. Nightscreen plays a pick fullscreen in mpv and moves on by itself."
-                      : "Add a show to your shelf, then hit Start TV mode. Nightscreen plays a pick fullscreen in mpv and moves on by itself."}
-                </p>
-              </div>
-            )}
+          {errorText ? (
+            <p className="break-words text-center text-sm text-[var(--ns-warn)]" role="alert">
+              {errorText}
+            </p>
+          ) : store.runtime.notice ? (
+            <p className="break-words text-center text-sm text-[var(--ns-muted)]" role="status">
+              {store.runtime.notice}
+            </p>
+          ) : null}
 
-            <div className="mt-8 flex flex-wrap gap-2">
-              {!onAir ? (
-                <Button
-                  size="lg"
-                  disabled={pending || enabledCount === 0}
-                  aria-describedby={enabledCount === 0 ? "start-hint" : undefined}
-                  onClick={() => runAction("start")}
-                >
-                  {pending ? <LoaderCircle className="animate-spin motion-reduce:animate-none" /> : <Play />}
-                  Start TV mode
-                </Button>
-              ) : (
-                <Button
-                  size="lg"
-                  variant="secondary"
-                  disabled={pending}
-                  onClick={() => runAction("stop")}
-                >
-                  <Square />
-                  Stop
-                </Button>
-              )}
-              <Button
-                size="lg"
-                variant="outline"
-                disabled={pending || (!onAir && enabledCount === 0)}
-                onClick={() => runAction("next")}
-              >
-                <SkipForward />
-                {onAir ? nextLabel(npShow) : "Start with next"}
-              </Button>
-              <Button
-                size="lg"
-                variant="outline"
-                disabled={pending || (!onAir && enabledCount === 0)}
-                onClick={() => runAction("skip-show")}
-              >
-                <Shuffle />
-                {onAir ? "New show" : "Start with a new show"}
-              </Button>
-              <Button
-                size="lg"
-                variant="ghost"
-                disabled={pending || !np}
-                onClick={() => runAction("replay")}
-              >
-                <RotateCcw />
-                Reopen in mpv
-              </Button>
-            </div>
-            {onAir && np ? (
-              <div className="mt-3">
-                <NotThisOne
-                  episodeId={np.episodeId}
-                  launchId={np.launchId}
-                  isFilm={npShow?.kind === "movie"}
-                  disabled={pending}
-                  startTransition={startTransition}
-                  onStore={setStore}
-                  onRefresh={refreshStatus}
-                  onError={setActionError}
-                />
-              </div>
-            ) : null}
-            {!onAir && enabledCount === 0 ? (
-              <p id="start-hint" className="mt-3 text-sm text-[var(--ns-muted)]">
-                {channel ? `Turn on a show in ${channel.name}, or pick another channel, to start.` : "Turn on a show to start."}
-              </p>
-            ) : null}
-
-            {errorText ? (
-              <p className="mt-4 break-words text-sm text-[var(--ns-warn)]" role="alert">
-                {errorText}
-              </p>
-            ) : store.runtime.notice ? (
-              <p className="mt-4 break-words text-sm text-[var(--ns-muted)]" role="status">
-                {store.runtime.notice}
-              </p>
-            ) : null}
-
-            <div className="mt-6">
-              <SleepTimer
-                sleep={store.runtime.sleep}
-                running={onAir}
-                onStore={setStore}
-                onError={setActionError}
-              />
-            </div>
-
-            <PhoneRemote urls={remoteUrls} />
-          </div>
-
-          <div className="ns-panel space-y-5 p-5 md:p-6">
-            <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-              <div>
-                <h3 className="font-display text-3xl uppercase leading-none text-[var(--ns-ink)]">Shelf</h3>
-                <p className="text-sm text-[var(--ns-muted)]">
-                  Only shows that are on enter the shuffle.
-                </p>
-              </div>
-              <span className="text-sm text-[var(--ns-muted)]">
-                {shelfOnCount} of {store.shows.length} on
+          <section aria-labelledby="shelf-heading">
+            <div className="flex flex-wrap items-baseline gap-x-3">
+              <h2 id="shelf-heading" className="ns-kicker">
+                The shelf
+              </h2>
+              <span className="ns-kicker text-[var(--ns-moss-text)]">
+                · {channel ? `${channel.name} · ${enabledCount} on` : `All titles · ${shelfOnCount} of ${store.shows.length} on`}
               </span>
             </div>
+            <Shelf store={store} channel={channel} onPatch={patchShow} onRemove={removeShow} onError={reportError} />
+          </section>
+        </div>
 
+        <section className="mx-auto max-w-3xl">
+          <div className="ns-panel space-y-5 p-5 md:p-6">
+            <div>
+              <h2 className="ns-title">Add to your shelf</h2>
+              <p className="text-sm text-[var(--ns-muted)]">Search, or browse by type, genre and sort.</p>
+            </div>
             <ShelfTransfer
               onShows={(shows, channels) =>
                 setStore((prev) => ({ ...prev, shows, ...(channels ? { channels } : {}) }))
@@ -522,7 +377,7 @@ export function Dashboard({
                               {hit.releaseInfo ? ` · ${hit.releaseInfo}` : ""}
                             </span>
                           </span>
-                          <span className="text-xs text-[var(--ns-hot)]">
+                          <span className="text-xs text-[var(--ns-link)]">
                             {already ? "Added" : "Add"}
                           </span>
                         </button>
@@ -538,120 +393,15 @@ export function Dashboard({
               disabled={pending}
               onAdd={(imdbId) => void addShow(imdbId)}
             />
-
-            <Separator />
-
-            {store.shows.length === 0 ? (
-              <p className="text-sm text-[var(--ns-muted)]">
-                Your shelf is empty. Search above or pick from Discover.
-              </p>
-            ) : (
-              <ul className="space-y-3">
-                {store.shows.map((show) => {
-                  const favorite = show.weight > 1
-                  const settingsOpen = settingsFor === show.id
-                  const settingsId = `show-settings-${show.id}`
-                  const tags = channelsForShow(store.channels, show)
-                  return (
-                    <li key={show.id} className="ns-show-row flex-wrap">
-                      <div className="relative size-14 shrink-0 overflow-hidden bg-[var(--ns-panel-2)]">
-                        <PosterArt src={show.poster} name={show.name} sizes="56px" textClass="text-xl" />
-                      </div>
-                      <div className="min-w-[8rem] flex-1" title={`IMDb ${show.imdbId}`}>
-                        <p className="line-clamp-2 break-words font-medium text-[var(--ns-ink)]">{show.name}</p>
-                        <p className="text-xs text-[var(--ns-muted)]">
-                          {show.kind === "movie"
-                            ? "Film"
-                            : `${show.episodeCount} episode${show.episodeCount === 1 ? "" : "s"}`}
-                          {favorite ? " · favorite" : ""}
-                          {describeShowSettings(show)}
-                        </p>
-                        {tags.length > 0 ? (
-                          <ul className="mt-1 flex flex-wrap gap-1" aria-label="Channels">
-                            {tags.map((tag) => (
-                              <li
-                                key={tag.id}
-                                className={`ns-tag ${tag.id === channel?.id ? "ns-tag-hot" : ""}`}
-                                title={tag.name}
-                              >
-                                {tag.name}
-                              </li>
-                            ))}
-                          </ul>
-                        ) : null}
-                      </div>
-                      <div className="ml-auto flex shrink-0 items-center gap-1 sm:gap-3">
-                        <Button
-                          size="icon"
-                          variant="ghost"
-                          aria-expanded={settingsOpen}
-                          aria-controls={settingsOpen ? settingsId : undefined}
-                          aria-label={`Settings for ${show.name}`}
-                          title="Seasons, order, episodes in a row"
-                          onClick={() => setSettingsFor(settingsOpen ? null : show.id)}
-                        >
-                          <SlidersHorizontal className={settingsOpen ? "text-[var(--ns-hot)]" : undefined} />
-                        </Button>
-                        <Button
-                          size="icon"
-                          variant="ghost"
-                          aria-pressed={favorite}
-                          aria-label={`Favorite ${show.name}`}
-                          title={favorite ? "Favorite: plays about 3× as often" : "Play more often"}
-                          onClick={() => {
-                            void patchShow(show.id, { weight: favorite ? 1 : 3 }).catch(reportError)
-                          }}
-                        >
-                          <Star
-                            className={
-                              favorite
-                                ? "fill-[var(--ns-amber)] text-[var(--ns-amber)]"
-                                : "text-[var(--ns-muted)]"
-                            }
-                          />
-                        </Button>
-                        <Switch
-                          checked={show.enabled}
-                          onCheckedChange={(enabled) => {
-                            void patchShow(show.id, { enabled }).catch(reportError)
-                          }}
-                          aria-label={`Play ${show.name}`}
-                        />
-                        <Button
-                          size="icon"
-                          variant="ghost"
-                          aria-label={`Remove ${show.name}`}
-                          onClick={() => {
-                            void removeShow(show.id).catch(reportError)
-                          }}
-                        >
-                          <Trash2 />
-                        </Button>
-                      </div>
-                      {settingsOpen ? (
-                        <ShowSettings
-                          id={settingsId}
-                          show={show}
-                          policy={store.policy}
-                          onPatch={(patch) => patchShow(show.id, patch)}
-                          onError={reportError}
-                        />
-                      ) : null}
-                    </li>
-                  )
-                })}
-              </ul>
-            )}
           </div>
         </section>
 
-        {/* Below lg the aside dissolves into the grid so Setup can come first. */}
-        <aside className="contents lg:block lg:space-y-6">
-          <SystemCheck onReport={onSetupReport} className="order-first lg:order-none" />
-
+        <div className="grid gap-8 xl:grid-cols-2 [&>*]:min-w-0 [&>*+*]:mt-0">
+          <div className="space-y-8">
+            <SystemCheck onReport={onSetupReport} />
           <div className="ns-panel space-y-5 p-5 md:p-6">
             <div>
-              <h3 className="font-display text-3xl uppercase leading-none text-[var(--ns-ink)]">Behavior</h3>
+              <h3 className="ns-title">Behavior</h3>
               <p className="text-sm text-[var(--ns-muted)]">
                 How Nightscreen picks episodes and moves between shows. The next
                 show loads while you watch, so hops stay quick.
@@ -837,7 +587,7 @@ export function Dashboard({
               }}
             />
 
-            <div className="space-y-3 border-t-2 border-dashed border-[var(--ns-line)] pt-4">
+            <div className="space-y-3 border-t border-[var(--ns-line)] pt-4">
               <p className="ns-kicker text-[var(--ns-muted)]">Developer</p>
               <ToggleRow
                 id="mock-launch"
@@ -854,13 +604,14 @@ export function Dashboard({
               </p>
             </div>
           </div>
-
-          <StreamSources />
+          </div>
+          <div className="space-y-8">
+            <StreamSources />
 
           <LanAccess />
 
           <div className="ns-panel space-y-4 p-5 md:p-6">
-            <h3 className="font-display text-3xl uppercase leading-none text-[var(--ns-ink)]">Recent</h3>
+            <h3 className="ns-title">Recent</h3>
             {store.runtime.recentLaunches.length === 0 ? (
               <p className="text-sm text-[var(--ns-muted)]">Nothing has played yet.</p>
             ) : (
@@ -890,18 +641,22 @@ export function Dashboard({
               </ul>
             )}
           </div>
-        </aside>
+          </div>
+        </div>
       </main>
     </div>
   )
 }
 
-/** Time left until `at`, ticking each second. Renders "—" until mounted. */
-function Countdown({ at }: { at: string }) {
-  const [now, setNow] = useState<number | null>(null)
-  usePoll(() => setNow(Date.now()), 1000)
-  if (now == null) return <>—</>
-  return <span className="tabular-nums">{formatDuration(Math.max(0, Date.parse(at) - now))}</span>
+function Logo() {
+  return (
+    <svg width="40" height="40" viewBox="0 0 100 100" aria-hidden="true" className="shrink-0">
+      <rect x="6" y="10" width="88" height="80" fill="#3f9e6a" stroke="var(--ns-ink)" strokeWidth="4" />
+      <circle cx="52" cy="44" r="22" fill="#ff9bb8" />
+      <circle cx="62" cy="38" r="19" fill="#3f9e6a" />
+      <path d="M18 76 L44 62 L56 72 L82 56" fill="none" stroke="#ffcf3f" strokeWidth="8" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  )
 }
 
 /** Where to point a phone, with a copy button for each address. */
@@ -928,10 +683,10 @@ function PhoneRemote({ urls }: { urls: string[] }) {
   }
 
   return (
-    <div className="mt-6 space-y-2 border-t-2 border-dashed border-[var(--ns-line)] pt-5 text-sm text-[var(--ns-muted)]">
+    <div className="mt-6 space-y-2 border-t border-[var(--ns-line)] pt-5 text-sm text-[var(--ns-muted)]">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <Smartphone className="size-4" aria-hidden />
-        <Link href="/remote" className="py-1 text-[var(--ns-ink)] underline underline-offset-4 hover:text-[var(--ns-hot)]">
+        <Link href="/remote" className="py-1 text-[var(--ns-ink)] underline underline-offset-4 hover:text-[var(--ns-link)]">
           Phone remote
         </Link>
         {urls.length > 0 ? (
@@ -952,7 +707,7 @@ function PhoneRemote({ urls }: { urls: string[] }) {
                 title="Copy"
                 onClick={() => void copy(url)}
               >
-                {copied === url ? <Check className="text-[var(--ns-hot)]" /> : <Copy />}
+                {copied === url ? <Check className="text-[var(--ns-link)]" /> : <Copy />}
               </Button>
             </li>
           ))}
@@ -1024,30 +779,6 @@ function PolicyField(props: {
       </p>
     </div>
   )
-}
-
-/** A short note on a shelf row when the show has its own settings. */
-function describeShowSettings(show: AllowlistedShow): string {
-  if (show.kind === "movie") return ""
-  const parts: string[] = []
-  if (show.seasons?.length) parts.push(`seasons ${show.seasons.join(", ")}`)
-  else if (show.fromSeason !== undefined || show.toSeason !== undefined) {
-    const { fromSeason: from, toSeason: to } = show
-    // With no first season, season 0 (specials) plays too: "up to", not "1-".
-    if (from === undefined) parts.push(`seasons up to ${to}`)
-    else parts.push(to === undefined ? `seasons ${from}+` : from === to ? `season ${from}` : `seasons ${from}-${to}`)
-  }
-  if (show.order) parts.push(show.order === "inOrder" ? "in order" : "random")
-  if (show.bingeCount) parts.push(`${show.bingeCount} in a row`)
-  if (show.excludedEpisodes?.length) parts.push(`${show.excludedEpisodes.length} never`)
-  return parts.length > 0 ? ` · ${parts.join(" · ")}` : ""
-}
-
-function formatDuration(ms: number) {
-  const totalSec = Math.ceil(ms / 1000)
-  const m = Math.floor(totalSec / 60)
-  const s = totalSec % 60
-  return `${m}:${String(s).padStart(2, "0")}`
 }
 
 function formatTime(iso: string) {
