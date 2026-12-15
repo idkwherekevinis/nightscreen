@@ -2,9 +2,11 @@ import {
   ACCESS_COOKIE,
   TOKEN_HEADER,
   accessCookieValue,
-  accessPin,
   hasInternalToken,
   pinMatches,
+  pinRequired,
+  readAccess,
+  type PinCredential,
   reserveAttempt,
   resetFailures,
 } from "@/lib/access"
@@ -15,7 +17,7 @@ export const dynamic = "force-dynamic"
 
 const ONE_YEAR = 365 * 24 * 60 * 60
 
-function unlocked(pin: string): Response {
+function unlocked(pin: PinCredential): Response {
   const headers = new Headers({ "Content-Type": "application/json" })
   headers.append(
     "Set-Cookie",
@@ -27,8 +29,9 @@ function unlocked(pin: string): Response {
 export async function POST(request: Request) {
   const blocked = rejectCrossSite(request)
   if (blocked) return blocked
-  const pin = accessPin()
-  if (!pin) return Response.json({ ok: true })
+  if (!pinRequired()) return Response.json({ ok: true })
+  const { pin } = readAccess()
+  if (!pin) return Response.json({ error: "Set a PIN in the Nightscreen window first" }, { status: 403 })
 
   // The desktop window and scripts already hold the token, so they can never
   // be locked out by someone else's wrong guesses.

@@ -46,6 +46,9 @@ Security
   with a growing wait after five wrong tries; the desktop app and the `anime`
   command can't be locked out. (Counted for all devices together: Next gives
   no trustworthy per-device address.)
+- **done** Wi-Fi access is off by default (loopback only). Turning it on in
+  the settings needs a PIN, stored as a salted scrypt hash; only the desktop
+  window can change it, so a phone can't switch it on or reset the PIN.
 - **done** Requests must name a host Nightscreen knows (localhost, its LAN
   addresses, `<hostname>.local`), which stops DNS-rebinding attacks.
 - **done** Addon URLs: http only for local addons on request, no private or

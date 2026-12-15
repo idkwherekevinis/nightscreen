@@ -102,7 +102,7 @@ The first run installs a systemd user service (`nightscreen.service`) pointed at
 - **Resume** — Stop (or the sleep timer, or closing the player) remembers where the episode was, and the next Start picks it up a few seconds earlier. Points in the first minute or last two minutes are skipped, and anything older than three days starts fresh.
 - **Sleep timer** — stop after this episode, or after 30 minutes, 1 hour or 2 hours. It's on the panel and the phone remote, and survives a restart of the app.
 - **Phone remote** — open `http://<laptop-ip>:3847/remote` on your phone (the panel shows the address) for big buttons: pause/play, skip back 10 s or ahead 30 s, volume, skip intro (while one is on screen), next episode, new show, not this one, start and stop, and a channel switcher once you have channels. It talks to mpv over its IPC socket. You can add it to your home screen.
-- **PIN lock** — the panel listens on your home network, so anyone on the same Wi-Fi can open it. Set `NIGHTSCREEN_PIN` (in `.env.local`) and every page and API asks for that PIN once per device. The `anime` command and the mpv wrapper get through with a private token the server keeps in `data/.internal-token`. After five wrong tries, each further try waits longer (1 minute, doubling up to an hour), counted for all devices together. The desktop app and the `anime` command are never locked out.
+- **Phone remote and PIN** — Nightscreen listens on this computer only until you turn on **Phone remote** in the settings. Turning it on needs a PIN (stored as a salted hash, never shown again), and every other device on your Wi-Fi must enter it once. Only the desktop window on the computer can change the setting or the PIN. The desktop app restarts its server to apply a change; with the `anime` command, restart it. The `anime` command and the mpv wrapper get through with a private token the server keeps in `data/.internal-token`. After five wrong tries, each further try waits longer (1 minute, doubling up to an hour), counted for all devices together.
 - **Stay awake** — the laptop doesn't sleep while TV mode is on (see *How playback differs by system*).
 
 ## Channels
@@ -165,7 +165,6 @@ Copy `.env.example` to `.env.local` and adjust:
 | `NIGHTSCREEN_MPV_SOCKET` | `$XDG_RUNTIME_DIR/nightscreen-mpv.sock` (Windows: `\\.\pipe\nightscreen-mpv`) | mpv IPC socket used by the remote |
 | `NIGHTSCREEN_MPV` | found on PATH | Full path to the mpv program, when it isn't found by itself |
 | `NIGHTSCREEN_STREMIO` | found on PATH | Full path to the Stremio program, when it isn't found by itself |
-| `NIGHTSCREEN_PIN` | — | When set, phones and browsers have to enter this PIN before they can use the panel or the remote |
 | `NIGHTSCREEN_ALLOWED_HOSTS` | — | Comma-separated extra host names the server answers to, such as a Tailscale name or a reverse proxy (`*.example.net` wildcards work). `localhost`, the computer's LAN addresses and its name (also with `.local`, `.lan`, `.home` or `.home.arpa`) always work |
 | `NIGHTSCREEN_ALLOW_LOCAL_ADDONS` | `0` | `1` lets you add addons on `http://` and on private-network addresses (an addon you run yourself). Addons set in `NIGHTSCREEN_STREAM_ADDONS` or `NIGHTSCREEN_TORRENTIO_URL` may always be local |
 | `NIGHTSCREEN_DATA_DIR` | `./data` | Where the shelf, settings and log are kept (the desktop app uses your user folder, see above) |
@@ -177,9 +176,9 @@ Copy `.env.example` to `.env.local` and adjust:
 
 | Command | What it does |
 | --- | --- |
-| `npm run dev` | Dev server on `0.0.0.0:3847` |
+| `npm run dev` | Dev server on port 3847 (`127.0.0.1`, or `0.0.0.0` with Phone remote on) |
 | `npm run build` | Production build |
-| `npm start` | Production server on `0.0.0.0:3847` |
+| `npm start` | Production server on port 3847 (`127.0.0.1`, or `0.0.0.0` with Phone remote on) |
 | `npm test` | Unit tests (vitest) |
 | `npm run lint` | ESLint |
 | `npm run typecheck` | Generates Next's route types, then runs `tsc` |
@@ -215,13 +214,13 @@ The panel's Setup card (and `GET /api/health`) checks most of this for you and s
 
 **Where do the skip times come from?** From [AniSkip](https://aniskip.com/), a free community database of opening, ending and recap timestamps, looked up by MyAnimeList id. Nightscreen maps the show's IMDb id to MyAnimeList with [Kometa's Anime-IDs list](https://github.com/Kometa-Team/Anime-IDs) (downloaded at most once a day into `data/cache/`). Shows without that mapping, or episodes nobody has timed yet, play without skips, and a release cut differently from the one that was timed can skip at the wrong moment, which is why *Show a skip prompt* is the default. Set **Skip openings and endings** to *Off* under Behavior and neither is asked.
 
-**Is it safe on public Wi-Fi?** It's made for a home network. Anyone on the same network can open the panel unless you set `NIGHTSCREEN_PIN`. On public or shared Wi-Fi, set a PIN, or better, don't run it there. Don't put it on the internet; use a VPN such as Tailscale to reach it from elsewhere.
+**Is it safe on public Wi-Fi?** It's made for a home network. Nightscreen only listens on your Wi-Fi when you turn on Phone remote, and then asks for a PIN. On public or shared Wi-Fi, leave it off. Don't put it on the internet; use a VPN such as Tailscale to reach it from elsewhere.
 
 **Does it work without Stremio?** Yes, with your own files: add a folder under Stream sources and turn the addons off (see [Play your own files](#play-your-own-files)). Stremio's streaming server is only needed to turn addon results into something mpv can play.
 
 ## Security
 
-The server listens on your local network (port 3847) so the phone remote can reach it. Anyone on the same Wi-Fi can use the panel and the remote, start and stop playback and change your shelf, unless `NIGHTSCREEN_PIN` is set. To report a security problem, see [SECURITY.md](SECURITY.md).
+The server listens on this computer only (port 3847) until you turn on Phone remote, which needs a PIN. With it on, anyone on your Wi-Fi who knows the PIN can use the panel and the remote, start and stop playback and change your shelf. To report a security problem, see [SECURITY.md](SECURITY.md).
 
 ## Contributing
 

@@ -16,8 +16,8 @@ const eslintConfig = defineConfig([
     "dist-desktop/**",
   ]),
   {
-    // The Electron main process is plain CommonJS.
-    files: ["desktop/**/*.cjs"],
+    // The Electron main process and the launch scripts are plain CommonJS.
+    files: ["desktop/**/*.cjs", "scripts/**/*.cjs"],
     rules: { "@typescript-eslint/no-require-imports": "off" },
   },
 ]);

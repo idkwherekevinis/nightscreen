@@ -10,7 +10,7 @@ Say what you found, how to reproduce it and which version or commit you used. Yo
 
 Nightscreen runs on your computer and listens on your **home network** (port 3847) so a phone can act as a remote. The threat model is:
 
-- **People on the same network.** Without `NIGHTSCREEN_PIN`, anyone on the same Wi-Fi can use the panel and the remote. With a PIN, every page and API asks for it once per device, and repeated wrong guesses are slowed down.
+- **People on the same network.** By default Nightscreen listens on this computer only. With Phone remote turned on in the settings (which needs a PIN), every page and API asks for the PIN once per device, and repeated wrong guesses are slowed down.
 - **Web pages you visit.** A site in your browser must not be able to control Nightscreen. Cross-site requests and unknown host names (DNS rebinding) are refused.
 - **Addons you add.** Addon URLs are checked: no private or cloud metadata addresses unless you allow local addons, and addon keys are kept out of the API and logs.
 

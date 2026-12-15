@@ -36,7 +36,7 @@ tell() {
     body="${body%\}},\"launchId\":\"${LAUNCH_ID}\"}"
   fi
   local headers=(-H 'Content-Type: application/json')
-  # Lets the callback through when the app has a PIN set (NIGHTSCREEN_PIN).
+  # Lets the callback through when Wi-Fi access (and so a PIN) is on.
   # The token goes in a file curl reads (-H @file), never on the command
   # line, where any user could see it in the process list.
   if [[ -r "$TOKEN_FILE" ]]; then
