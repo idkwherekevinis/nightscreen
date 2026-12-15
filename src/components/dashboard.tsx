@@ -63,6 +63,7 @@ const ShelfTransfer = dynamic(
 type SearchHit = {
   id: string
   imdb_id?: string
+  type: "series" | "movie"
   name: string
   poster?: string
   releaseInfo?: string
@@ -512,13 +513,13 @@ export function Dashboard({
             />
 
             <div className="space-y-2">
-              <Label htmlFor="search">Add a show</Label>
+              <Label htmlFor="search">Add a show or film</Label>
               <Input
                 id="search"
                 ref={searchInput}
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="Search anime title…"
+                placeholder="Search shows and films…"
                 autoComplete="off"
               />
               {searchActive && searching ? (
@@ -551,12 +552,11 @@ export function Dashboard({
                         >
                           <span className="min-w-0 flex-1 truncate text-left">
                             {hit.name}
-                            {hit.releaseInfo ? (
-                              <span className="text-[var(--ns-muted)]">
-                                {" "}
-                                · {hit.releaseInfo}
-                              </span>
-                            ) : null}
+                            <span className="text-[var(--ns-muted)]">
+                              {" "}
+                              · {hit.type === "movie" ? "Film" : "Show"}
+                              {hit.releaseInfo ? ` · ${hit.releaseInfo}` : ""}
+                            </span>
                           </span>
                           <span className="text-xs text-[var(--ns-hot)]">
                             {already ? "Added" : "Add"}

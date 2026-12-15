@@ -1,4 +1,4 @@
-import { searchSeries } from "@/lib/cinemeta"
+import { searchTitles } from "@/lib/cinemeta"
 
 export const runtime = "nodejs"
 export const dynamic = "force-dynamic"
@@ -11,7 +11,7 @@ export async function GET(request: Request) {
   }
 
   try {
-    const results = await searchSeries(q)
+    const results = await searchTitles(q)
     return Response.json({ results })
   } catch (err) {
     const message = err instanceof Error ? err.message : "Search failed"
