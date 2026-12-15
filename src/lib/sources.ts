@@ -22,14 +22,8 @@ export function builtInSources(): StreamSource[] {
     "https://torrentio.strem.fun"
   const rows: StreamSource[] = [
     { url: torrentio, name: "Torrentio", enabled: true },
-    // Anime trackers first, which suits dual-audio and fansub releases.
     {
-      url: "https://torrentio.strem.fun/providers=nyaasi,tokyotosho,anidex,nyaapantsu,magnetdl,1337x,thepiratebay,torrentgalaxy,eztv",
-      name: "Torrentio (anime trackers)",
-      enabled: true,
-    },
-    {
-      url: "https://torrentio.strem.fun/providers=yts,eztv,rarbg,1337x,thepiratebay,kickasstorrents,torrentgalaxy,magnetdl,horriblesubs,nyaasi,tokyotosho,anidex",
+      url: "https://torrentio.strem.fun/providers=yts,eztv,rarbg,1337x,thepiratebay,kickasstorrents,torrentgalaxy,magnetdl",
       name: "Torrentio (general trackers)",
       enabled: true,
     },

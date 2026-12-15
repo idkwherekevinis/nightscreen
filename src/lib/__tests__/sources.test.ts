@@ -41,6 +41,14 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
+describe("builtInSources", () => {
+  it("covers general shows and films, with no anime-only tracker lists", () => {
+    const urls = builtInSources().map((s) => s.url)
+    expect(urls.length).toBeGreaterThan(0)
+    for (const url of urls) expect(url).not.toMatch(/nyaa|tokyotosho|anidex|horriblesubs/i)
+  })
+})
+
 describe("normalizeAddonUrl", () => {
   it("turns install and manifest links into a base URL", () => {
     expect(normalizeAddonUrl("https://addon.example/manifest.json")).toBe(
