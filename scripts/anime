@@ -21,7 +21,7 @@ SERVICE="nightscreen.service"
 UNIT_SRC="${ROOT}/scripts/nightscreen.service"
 UNIT_DST="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/${SERVICE}"
 
-# Talk to the local server. With NIGHTSCREEN_PIN set, the server keeps a token
+# Talk to the local server. The server keeps a token
 # in data/.internal-token that lets this script through without the PIN.
 # The token goes to curl on stdin (--config -), not as an argument, because
 # arguments show up in `ps` for every user on the machine.
@@ -200,8 +200,8 @@ server_off() {
     fuser -k "${PORT}/tcp" >/dev/null 2>&1 || true
   fi
   pkill -f "${ROOT}/node_modules/.bin/next" >/dev/null 2>&1 || true
-  pkill -f "next dev --hostname 0.0.0.0 --port ${PORT}" >/dev/null 2>&1 || true
-  pkill -f "next start --hostname 0.0.0.0 --port ${PORT}" >/dev/null 2>&1 || true
+  pkill -f "next dev --hostname [0-9.]+ --port ${PORT}" >/dev/null 2>&1 || true
+  pkill -f "next start --hostname [0-9.]+ --port ${PORT}" >/dev/null 2>&1 || true
 
   local i
   for i in $(seq 1 20); do

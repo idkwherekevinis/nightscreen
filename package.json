@@ -6,9 +6,9 @@
     "node": ">=20.9"
   },
   "scripts": {
-    "dev": "next dev --hostname 0.0.0.0 --port 3847",
+    "dev": "node scripts/serve.cjs dev",
     "build": "next build",
-    "start": "next start --hostname 0.0.0.0 --port 3847",
+    "start": "node scripts/serve.cjs start",
     "lint": "eslint",
     "test": "vitest run",
     "anime": "./scripts/anime",

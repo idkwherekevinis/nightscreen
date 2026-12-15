@@ -8,9 +8,10 @@ const PUBLIC_PATH =
 
 /**
  * Every request must name a host this machine answers to (stops DNS
- * rebinding, see lib/lan.ts). With NIGHTSCREEN_PIN set, every page and API
- * also needs the PIN cookie (or the internal token the mpv wrapper and the
- * desktop app send). Without a PIN, a known host is all it takes.
+ * rebinding, see lib/lan.ts). While this process listens beyond loopback,
+ * every page and API also needs the PIN cookie (or the internal token the
+ * mpv wrapper and the desktop app send). Bound to loopback, a known host is
+ * all it takes.
  */
 export function proxy(request: NextRequest) {
   if (!isAllowedHost(request.headers.get("host"))) {

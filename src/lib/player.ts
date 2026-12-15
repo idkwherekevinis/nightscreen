@@ -3,7 +3,7 @@ import fs from "fs"
 import os from "os"
 import path from "path"
 import { promisify } from "util"
-import { accessPin, internalToken } from "@/lib/access"
+import { internalToken } from "@/lib/access"
 import { lookupAnimeIds, type AnimeIdsHints } from "@/lib/anime-ids"
 import { getSkipTimes, mpvSkipArgs, type SkipTime } from "@/lib/aniskip"
 import { isPlayableLocalFile } from "@/lib/local-library"
@@ -521,8 +521,8 @@ function launchMpv(
   const extraEnv = launchId ? { NIGHTSCREEN_LAUNCH_ID: launchId } : undefined
   const run: RunOptions = { unit: MPV_UNIT, extraEnv, retryIf: opts?.shouldLaunch ?? (() => true) }
   if (useWrapper) {
-    // The wrapper reads this token to report the end of an episode when a PIN is set.
-    if (accessPin()) internalToken()
+    // The wrapper reads this token to report the end of an episode.
+    internalToken()
     trackPlayer(runUser("bash", [MPV_WRAPPER, ...mpvArgs], run), true)
   } else if (watchHere) {
     launchWatched(mpvBin, mpvArgs, launchId)
@@ -573,8 +573,8 @@ export function exitReport(
 
 async function reportExit(report: ExitReport): Promise<void> {
   const headers: Record<string, string> = { "Content-Type": "application/json" }
-  // Lets the report through when a PIN is set.
-  if (accessPin()) headers["X-Nightscreen-Token"] = internalToken()
+  // Lets the report through when Wi-Fi access is on.
+  headers["X-Nightscreen-Token"] = internalToken()
   try {
     await fetch(`http://127.0.0.1:${appPort()}/api/tv`, {
       method: "POST",

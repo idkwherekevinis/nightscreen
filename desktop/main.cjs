@@ -50,6 +50,7 @@ const RESOURCES = app.isPackaged ? process.resourcesPath : path.join(__dirname, 
 const DEV_SERVER_DIR = path.join(RESOURCES, "dist-desktop", "server")
 const APP_ROOT = app.isPackaged ? path.join(RESOURCES, "app-root") : RESOURCES
 const ICONS = path.join(__dirname, "icons")
+const { lanEnabled, bindHost } = require(path.join(APP_ROOT, "scripts", "bind-host.cjs"))
 /**
  * Your shelf, settings and log: ~/.config/Nightscreen/data on Linux,
  * ~/Library/Application Support/Nightscreen/data on macOS and
@@ -80,6 +81,9 @@ let serverLog = null
 /** @type {number[]} */
 let restarts = []
 let port = DEFAULT_PORT
+/** True when the running server listens on the Wi-Fi, not just on this computer. */
+let boundLan = false
+let rebinding = false
 let booted = false
 let quitting = false
 let shutdownStarted = false
@@ -196,11 +200,16 @@ function serverStamp() {
   return `${app.getVersion()}-${fs.statSync(path.join(RESOURCES, "server.tar.gz")).size}`
 }
 
-/** @returns {{ pid: number, port: number, stamp: string } | null} */
+/** @returns {{ pid: number, port: number, stamp: string, lan: boolean } | null} */
 function readServerInfo() {
   try {
     const info = JSON.parse(fs.readFileSync(SERVER_INFO, "utf8"))
-    if (Number.isInteger(info?.pid) && Number.isInteger(info?.port) && typeof info?.stamp === "string") {
+    if (
+      Number.isInteger(info?.pid) &&
+      Number.isInteger(info?.port) &&
+      typeof info?.stamp === "string" &&
+      typeof info?.lan === "boolean"
+    ) {
       return info
     }
   } catch {
@@ -213,7 +222,7 @@ function readServerInfo() {
 function writeServerInfo(pid) {
   try {
     fs.mkdirSync(RUNTIME_DIR, { recursive: true })
-    fs.writeFileSync(SERVER_INFO, JSON.stringify({ pid, port, stamp: serverStamp() }))
+    fs.writeFileSync(SERVER_INFO, JSON.stringify({ pid, port, stamp: serverStamp(), lan: boundLan }))
   } catch {
     // Only used to recognise our own server next time.
   }
@@ -233,13 +242,13 @@ function processAlive(pid) {
 /**
  * Our server dies with the app, so one that is still up belongs to another
  * program (the `anime` service, an older Nightscreen left running). Use it
- * only if server.json says this very build started it on that port, its
- * process is alive, and it answers with our token; anything else may be
- * another version, so start our own next to it.
- * @param {{ pid: number, port: number, stamp: string } | null} info
+ * only if server.json says this very build started it on that port with the
+ * current Wi-Fi setting, its process is alive, and it answers with our token;
+ * anything else may be another version, so start our own next to it.
+ * @param {{ pid: number, port: number, stamp: string, lan: boolean } | null} info
  */
 async function canReuse(info) {
-  if (!info || info.stamp !== serverStamp() || !processAlive(info.pid)) return false
+  if (!info || info.stamp !== serverStamp() || info.lan !== lanEnabled(DATA_DIR) || !processAlive(info.pid)) return false
   try {
     const res = await api("/api/status", { signal: AbortSignal.timeout(1500) }, info.port)
     if (!res.ok) return false
@@ -303,12 +312,6 @@ async function pickPort(preferred) {
 // ---- Running the server -----------------------------------------------------
 
 async function startServer() {
-  const previous = readServerInfo()
-  if (previous && (await canReuse(previous))) {
-    port = previous.port
-    adoptedPid = previous.pid
-    return
-  }
   serverDir = app.isPackaged ? unpackServer(serverStamp()) : DEV_SERVER_DIR
   if (!fs.existsSync(path.join(serverDir, "server.js"))) {
     throw new Error(
@@ -317,6 +320,13 @@ async function startServer() {
   }
   fs.mkdirSync(DATA_DIR, { recursive: true })
   serverLog = fs.createWriteStream(path.join(DATA_DIR, "server.log"), { flags: "a" })
+  const previous = readServerInfo()
+  if (previous && (await canReuse(previous))) {
+    port = previous.port
+    boundLan = previous.lan
+    adoptedPid = previous.pid
+    return
+  }
   await launchServer(DEFAULT_PORT)
   const expected = previous?.port ?? DEFAULT_PORT
   if (port !== expected) notifyPortChanged(expected)
@@ -335,6 +345,7 @@ function logLine(line) {
 async function launchServer(preferredPort) {
   port = await pickPort(preferredPort)
   serverReady = false
+  boundLan = lanEnabled(DATA_DIR)
   const child = utilityProcess.fork(path.join(serverDir, "server.js"), [], {
     cwd: serverDir,
     stdio: "pipe",
@@ -344,7 +355,8 @@ async function launchServer(preferredPort) {
       PATH: serverPath(),
       NODE_ENV: "production",
       PORT: String(port),
-      HOSTNAME: "0.0.0.0",
+      HOSTNAME: bindHost(DATA_DIR),
+      NIGHTSCREEN_BIND_HOST: bindHost(DATA_DIR),
       NIGHTSCREEN_PORT: String(port),
       NIGHTSCREEN_DATA_DIR: DATA_DIR,
       NIGHTSCREEN_APP_ROOT: APP_ROOT,
@@ -446,6 +458,20 @@ function stopServer() {
 }
 
 /**
+ * The Wi-Fi setting changed: stop the server, wait for it to let go of the
+ * port, and start it again listening on the new address.
+ */
+async function rebindServer() {
+  const old = server
+  const pid = adoptedPid
+  logLine(`Wi-Fi access changed, restarting the server`)
+  stopServer()
+  if (old) await new Promise((resolve) => old.once("exit", resolve))
+  else for (let i = 0; i < 50 && processAlive(pid); i++) await sleep(100)
+  await recoverServer(0)
+}
+
+/**
  * Apps opened from the macOS Dock or Finder get a bare PATH, so add the usual
  * Homebrew folders for mpv. Elsewhere PATH is left as it is.
  */
@@ -457,6 +483,7 @@ function serverPath() {
 }
 
 function remoteUrls() {
+  if (!boundLan) return []
   return lanAddresses().map((ip) => `http://${ip}:${port}/remote`)
 }
 
@@ -677,6 +704,12 @@ function trayChannels() {
 }
 
 async function pollStatus() {
+  if (serverReady && !rebinding && lanEnabled(DATA_DIR) !== boundLan) {
+    rebinding = true
+    void rebindServer().finally(() => {
+      rebinding = false
+    })
+  }
   try {
     const res = await api("/api/status")
     if (res.ok) lastStatus = await res.json()
@@ -756,7 +789,7 @@ function refreshTray() {
       label: "Phone remote",
       submenu: remotes.length
         ? remotes.map((url) => ({ label: `Copy ${url}`, click: () => clipboard.writeText(url) }))
-        : [{ label: "Not on a network", enabled: false }],
+        : [{ label: boundLan ? "Not on a network" : "Wi-Fi access is off", enabled: false }],
     },
     {
       label: "Start at login",
