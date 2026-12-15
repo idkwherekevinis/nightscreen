@@ -57,6 +57,7 @@
     },
     "files": [
       "main.cjs",
+      "supervise.cjs",
       "icons/**",
       "package.json",
       "!**/node_modules/**"
