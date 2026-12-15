@@ -7,8 +7,8 @@ import { RichText } from "@/components/rich-text"
 import type { HealthCheck, HealthReport } from "@/lib/health"
 
 const ICONS = {
-  ok: <CircleCheck className="size-4 shrink-0 text-[var(--ns-hot)]" aria-label="ready" />,
-  warn: <CircleAlert className="size-4 shrink-0 text-[var(--ns-amber)]" aria-label="warning" />,
+  ok: <CircleCheck className="size-4 shrink-0 text-[var(--ns-link)]" aria-label="ready" />,
+  warn: <CircleAlert className="size-4 shrink-0 text-[var(--ns-star)]" aria-label="warning" />,
   fail: <CircleX className="size-4 shrink-0 text-[var(--ns-warn)]" aria-label="problem" />,
 } satisfies Record<HealthCheck["status"], React.ReactNode>
 
@@ -70,7 +70,7 @@ export function SystemCheck({
     <div id="setup" className={`ns-panel scroll-mt-6 space-y-3 p-5 md:p-6 ${className}`}>
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <h3 className="font-display text-3xl uppercase leading-none text-[var(--ns-ink)]">Setup</h3>
+          <h3 className="ns-title">Setup</h3>
           <p className="text-sm text-[var(--ns-muted)]" role="status">
             {summary}
           </p>
@@ -82,7 +82,7 @@ export function SystemCheck({
           disabled={loading}
           onClick={() => void load()}
         >
-          {loading ? <LoaderCircle className="animate-spin" /> : <RefreshCw />}
+          {loading ? <LoaderCircle /> : <RefreshCw />}
         </Button>
       </div>
 

@@ -71,7 +71,7 @@ export function ShelfTransfer({
           disabled={busy}
           onClick={() => input.current?.click()}
         >
-          {busy ? <LoaderCircle className="animate-spin" /> : <Upload />} Import shelf
+          {busy ? <LoaderCircle /> : <Upload />} Import shelf
         </Button>
         <input
           ref={input}

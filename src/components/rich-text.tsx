@@ -28,7 +28,7 @@ export function RichText({ text }: { text: string }) {
             href={part}
             target="_blank"
             rel="noreferrer"
-            className="text-[var(--ns-ink)] underline [overflow-wrap:anywhere] underline-offset-2 hover:text-[var(--ns-hot)]"
+            className="text-[var(--ns-ink)] underline [overflow-wrap:anywhere] underline-offset-2 hover:text-[var(--ns-link)]"
           >
             {part}
           </a>
