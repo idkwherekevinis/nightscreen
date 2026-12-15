@@ -800,9 +800,24 @@ export function Dashboard({
                   }).catch(reportError)
                 }}
               >
-                <option value="original">Original (Japanese)</option>
+                <option value="original">Original language</option>
                 <option value="dub">English dub when there is one</option>
               </select>
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="original-audio">Original audio language</Label>
+              <Input
+                id="original-audio"
+                key={store.policy.originalAudio}
+                defaultValue={store.policy.originalAudio}
+                placeholder="Each file's default, or e.g. jpn,ja"
+                onBlur={(e) => {
+                  const originalAudio = e.target.value
+                  if (originalAudio === store.policy.originalAudio) return
+                  void savePolicy({ originalAudio }).catch(reportError)
+                }}
+              />
             </div>
 
             <ToggleRow

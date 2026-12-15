@@ -4,6 +4,7 @@ const logged: { message: string; extra: unknown }[] = []
 vi.mock("@/lib/log", () => ({
   logEvent: (_scope: string, message: string, extra?: unknown) => logged.push({ message, extra }),
 }))
+vi.mock("@/lib/anime-ids", () => ({ lookupAnimeIds: async () => null }))
 vi.mock("@/lib/store", () => ({ readStore: async () => ({}) }))
 vi.mock("@/lib/playback-prefs", () => ({ currentPrefs: async () => ({ audioPreference: "original" }) }))
 

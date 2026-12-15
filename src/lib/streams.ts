@@ -13,6 +13,7 @@ export type AddonStream = {
 }
 
 import path from "path"
+import { lookupAnimeIds } from "@/lib/anime-ids"
 import { episodesFromMeta, getSeriesMeta } from "@/lib/cinemeta"
 import {
   assignScan,
@@ -145,12 +146,14 @@ async function fetchFromAddon(
 }
 
 /**
- * Prefer a clean 1080p release over cams and giant packs. With the original
- * audio, favor subbed releases; with dub, favor English and dual audio.
+ * Prefer a clean 1080p release over cams and giant packs. With dub, favor
+ * English and dual audio. For anime with the original audio, favor subbed
+ * releases (fansub group tags mean nothing on other titles).
  */
 export function scoreStream(
   stream: AddonStream,
   audio: "original" | "dub" = "original",
+  anime = false,
 ): number {
   const blob = `${stream.name ?? ""} ${stream.title ?? ""} ${stream.behaviorHints?.filename ?? ""}`
   const text = blob.toLowerCase()
@@ -160,7 +163,7 @@ export function scoreStream(
   else if (/720p/.test(text)) score += 55
   else if (/480p/.test(text)) score += 15
   if (/\b(cam|hdcam|telesync|hdts|\bts\b)\b/.test(text)) score -= 500
-  const subbed = /\b(subsplease|erai-raws|horriblesubs|judas|subs|softsub|eng-?subs|english sub)\b/.test(text)
+  const subbed = anime && /\b(subsplease|erai-raws|horriblesubs|judas|subs|softsub|eng-?subs|english sub)\b/.test(text)
   const dubbed = /\b(dub(bed)?|dual[ .-]?audio|multi[ .-]?audio|eng(lish)?[ .-]?dub)\b/.test(text)
   if (audio === "dub") {
     if (dubbed) score += 60
@@ -178,9 +181,10 @@ export function scoreStream(
 export function rankStreams(
   streams: AddonStream[],
   audio: "original" | "dub" = "original",
+  anime = false,
 ): AddonStream[] {
   return streams
-    .map((stream, index) => ({ stream, index, score: scoreStream(stream, audio) }))
+    .map((stream, index) => ({ stream, index, score: scoreStream(stream, audio, anime) }))
     .sort((a, b) => b.score - a.score || a.index - b.index)
     .map((row) => row.stream)
 }
@@ -215,7 +219,8 @@ export async function fetchSeriesStreams(
       merged.push(stream)
     }
   }
-  const ranked = rankStreams(merged, audio)
+  const anime = await isAnime(imdbId)
+  const ranked = rankStreams(merged, audio, anime)
   logEvent("stream", "ranked", {
     imdbId,
     kind,
@@ -223,11 +228,15 @@ export async function fetchSeriesStreams(
     episode,
     count: ranked.length,
     top: ranked.slice(0, 5).map((stream) => ({
-      score: scoreStream(stream, audio),
+      score: scoreStream(stream, audio, anime),
       label: streamLabel(stream),
     })),
   })
   return ranked
+}
+
+async function isAnime(imdbId: string): Promise<boolean> {
+  return (await lookupAnimeIds(imdbId)) !== null
 }
 
 /** First stream in the merged list = "top". */
@@ -389,11 +398,11 @@ async function matchedIn(
 }
 
 /** Best file first: the same quality and audio preferences as addon streams, then the bigger file. */
-function rankLocal(hits: MatchedFile[], audio: "original" | "dub"): MatchedFile[] {
+function rankLocal(hits: MatchedFile[], audio: "original" | "dub", anime: boolean): MatchedFile[] {
   return hits
     .map((hit, index) => {
       const filename = path.basename(hit.file.path)
-      const score = scoreStream({ title: filename, behaviorHints: { filename } }, audio)
+      const score = scoreStream({ title: filename, behaviorHints: { filename } }, audio, anime)
       return { hit, index, score }
     })
     .sort((a, b) => b.score - a.score || b.hit.file.size - a.hit.file.size || a.index - b.index)
@@ -426,7 +435,7 @@ export async function findLocalStream(
       await filesForEpisode(show, matched, season, episode, () => cinemetaEpisodes(imdbId))
     ).filter((hit) => isPlayableLocalFile(hit.file.path))
     if (hits.length === 0) continue
-    const best = rankLocal(hits, audio)[0]!
+    const best = rankLocal(hits, audio, await isAnime(imdbId))[0]!
     const label = path.basename(best.file.path)
     logEvent("stream", "local file", { imdbId, season, episode, file: best.file.path })
     return { path: best.file.path, label, folder }
