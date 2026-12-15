@@ -15,8 +15,14 @@ beforeEach(() => {
 afterEach(() => {
   process.chdir(cwd)
   fs.rmSync(dir, { recursive: true, force: true })
-  vi.unstubAllEnvs()
 })
+
+/** Wi-Fi access on with the PIN 2468; returns the unlock route. */
+async function lanOn() {
+  const { hashPin, writeAccess } = await import("@/lib/access")
+  writeAccess({ lan: true, pin: hashPin("2468") })
+  return import("@/app/api/unlock/route")
+}
 
 function post(body: unknown, headers: Record<string, string> = {}) {
   return new Request("http://tv.local:3847/api/unlock", {
@@ -28,20 +34,18 @@ function post(body: unknown, headers: Record<string, string> = {}) {
 
 describe("POST /api/unlock", () => {
   it("sets the access cookie for the right PIN", async () => {
-    vi.stubEnv("NIGHTSCREEN_PIN", "2468")
-    const { POST } = await import("@/app/api/unlock/route")
-    const { accessCookieValue } = await import("@/lib/access")
+    const { POST } = await lanOn()
+    const { accessCookieValue, readAccess } = await import("@/lib/access")
     const res = await POST(post({ pin: "2468" }))
     expect(res.status).toBe(200)
     const cookie = res.headers.get("set-cookie") ?? ""
-    expect(cookie).toContain(`ns_access=${accessCookieValue("2468")}`)
+    expect(cookie).toContain(`ns_access=${accessCookieValue(readAccess().pin!)}`)
     expect(cookie).toContain("HttpOnly")
     expect(cookie).toContain("SameSite=Strict")
   })
 
   it("refuses a wrong PIN, then slows down", async () => {
-    vi.stubEnv("NIGHTSCREEN_PIN", "2468")
-    const { POST } = await import("@/app/api/unlock/route")
+    const { POST } = await lanOn()
     for (let i = 0; i < 5; i++) {
       const res = await POST(post({ pin: "0000" }))
       expect(res.status).toBe(401)
@@ -53,15 +57,13 @@ describe("POST /api/unlock", () => {
   })
 
   it("refuses a request from another site", async () => {
-    vi.stubEnv("NIGHTSCREEN_PIN", "2468")
-    const { POST } = await import("@/app/api/unlock/route")
+    const { POST } = await lanOn()
     const res = await POST(post({ pin: "2468" }, { Origin: "https://evil.example" }))
     expect(res.status).toBe(403)
   })
 
   it("counts concurrent tries before their bodies arrive", async () => {
-    vi.stubEnv("NIGHTSCREEN_PIN", "2468")
-    const { POST } = await import("@/app/api/unlock/route")
+    const { POST } = await lanOn()
     // Each request holds its body open until all of them have been checked.
     const releases: (() => void)[] = []
     const requests = Array.from({ length: 50 }, () => {
@@ -89,8 +91,7 @@ describe("POST /api/unlock", () => {
   })
 
   it("never locks out the desktop app or scripts holding the internal token", async () => {
-    vi.stubEnv("NIGHTSCREEN_PIN", "2468")
-    const { POST } = await import("@/app/api/unlock/route")
+    const { POST } = await lanOn()
     const { internalToken } = await import("@/lib/access")
     for (let i = 0; i < 6; i++) await POST(post({ pin: "0000" }))
     expect((await POST(post({ pin: "2468" }))).status).toBe(429)
@@ -100,16 +101,14 @@ describe("POST /api/unlock", () => {
   })
 
   it("clears the count after the right PIN", async () => {
-    vi.stubEnv("NIGHTSCREEN_PIN", "2468")
-    const { POST } = await import("@/app/api/unlock/route")
+    const { POST } = await lanOn()
     for (let i = 0; i < 4; i++) await POST(post({ pin: "0000" }))
     expect((await POST(post({ pin: "2468" }))).status).toBe(200)
     for (let i = 0; i < 5; i++) expect((await POST(post({ pin: "0000" }))).status).toBe(401)
   })
 
   it("refuses a body over 64 KB", async () => {
-    vi.stubEnv("NIGHTSCREEN_PIN", "2468")
-    const { POST } = await import("@/app/api/unlock/route")
+    const { POST } = await lanOn()
     const res = await POST(post({ pin: "2468", pad: "x".repeat(70 * 1024) }))
     expect(res.status).toBe(413)
   })

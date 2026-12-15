@@ -55,6 +55,9 @@ const StreamSources = dynamic(
     ),
   },
 )
+const LanAccess = dynamic(() => import("@/components/lan-access").then((m) => m.LanAccess), {
+  loading: () => <div className="h-8" aria-hidden />,
+})
 const ShelfTransfer = dynamic(
   () => import("@/components/shelf-transfer").then((m) => m.ShelfTransfer),
   { loading: () => <div className="h-8" aria-hidden /> },
@@ -932,6 +935,8 @@ export function Dashboard({
           </div>
 
           <StreamSources />
+
+          <LanAccess />
 
           <div className="ns-panel space-y-4 p-5 md:p-6">
             <h3 className="font-display text-3xl uppercase leading-none text-[var(--ns-ink)]">Recent</h3>

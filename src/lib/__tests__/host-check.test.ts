@@ -32,6 +32,7 @@ vi.mock("os", async (importOriginal) => {
 const { hostnameFromHeader, isAllowedHost, lanAddresses, resetHostCache } = await import("@/lib/lan")
 const { NextRequest } = await import("next/server")
 const { proxy, config } = await import("@/proxy")
+const { hashPin, writeAccess } = await import("@/lib/access")
 
 beforeEach(() => resetHostCache())
 afterEach(() => vi.unstubAllEnvs())
@@ -97,15 +98,15 @@ describe("proxy", () => {
     }
   })
 
-  it("lets a known host through when no PIN is set", () => {
-    vi.stubEnv("NIGHTSCREEN_PIN", "")
+  it("lets a known host through when Wi-Fi access is off", () => {
+    writeAccess({ lan: false, pin: null })
     const res = proxy(req("/api/status", { host: "192.168.1.20:3847" }))
     expect(res.status).toBe(200)
     expect(res.headers.get("x-middleware-next")).toBe("1")
   })
 
   it("still asks for the PIN on a known host, except on the PIN page", () => {
-    vi.stubEnv("NIGHTSCREEN_PIN", "246810")
+    writeAccess({ lan: true, pin: hashPin("246810") })
     expect(proxy(req("/api/status", { host: "tv.local:3847" })).status).toBe(401)
     expect(proxy(req("/remote", { host: "tv.local:3847" })).status).toBe(307)
     expect(proxy(req("/unlock", { host: "tv.local:3847" })).headers.get("x-middleware-next")).toBe("1")

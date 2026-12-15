@@ -1,4 +1,4 @@
-import { createHmac, randomBytes, timingSafeEqual } from "crypto"
+import { createHmac, randomBytes, scryptSync, timingSafeEqual } from "crypto"
 import fs from "fs"
 import path from "path"
 import { dataPath } from "@/lib/paths"
@@ -10,20 +10,62 @@ export const TOKEN_HEADER = "x-nightscreen-token"
 
 const TOKEN_PATH = dataPath(".internal-token")
 
-/** Shorter PINs still work, but a warning says they're easy to guess. */
-const RECOMMENDED_PIN_LENGTH = 6
-let warnedShortPin = false
+const ACCESS_PATH = dataPath("access.json")
 
-/** The PIN from NIGHTSCREEN_PIN, or null when access is open (the default). */
-export function accessPin(): string | null {
-  const pin = process.env.NIGHTSCREEN_PIN?.trim()
-  if (pin && pin.length < RECOMMENDED_PIN_LENGTH && !warnedShortPin) {
-    warnedShortPin = true
-    console.warn(
-      `[nightscreen] NIGHTSCREEN_PIN is shorter than ${RECOMMENDED_PIN_LENGTH} characters; a longer one is much harder to guess.`,
-    )
+/** A PIN is stored only as a salted scrypt hash. */
+export type PinCredential = { salt: string; hash: string }
+
+/**
+ * Whether other devices on the network may reach the panel, and the PIN they
+ * need. The default is closed: loopback only, no PIN.
+ */
+export type AccessConfig = { lan: boolean; pin: PinCredential | null }
+
+export const MIN_PIN_LENGTH = 4
+export const MAX_PIN_LENGTH = 64
+
+const HEX = /^[a-f0-9]+$/
+
+function isCredential(value: unknown): value is PinCredential {
+  const c = value as Partial<PinCredential> | null
+  return (
+    !!c && typeof c.salt === "string" && HEX.test(c.salt) && typeof c.hash === "string" && HEX.test(c.hash)
+  )
+}
+
+/** Read from disk each time: the server and the proxy don't share memory. */
+export function readAccess(): AccessConfig {
+  try {
+    const raw = JSON.parse(fs.readFileSync(ACCESS_PATH, "utf8")) as Partial<AccessConfig> | null
+    const pin = isCredential(raw?.pin) ? raw.pin : null
+    // Wi-Fi access without a PIN is never valid, even in a hand-edited file.
+    return { lan: raw?.lan === true && pin !== null, pin }
+  } catch {
+    return { lan: false, pin: null }
   }
-  return pin ? pin : null
+}
+
+export function writeAccess(config: AccessConfig) {
+  fs.mkdirSync(path.dirname(ACCESS_PATH), { recursive: true })
+  const tmp = `${ACCESS_PATH}.${process.pid}.tmp`
+  fs.writeFileSync(tmp, JSON.stringify(config), { mode: 0o600 })
+  fs.renameSync(tmp, ACCESS_PATH)
+}
+
+/** The wrong shape for a PIN, as a message for the person typing it; null when fine. */
+export function pinProblem(pin: string): string | null {
+  return pin.length < MIN_PIN_LENGTH || pin.length > MAX_PIN_LENGTH
+    ? `Use a PIN of ${MIN_PIN_LENGTH} to ${MAX_PIN_LENGTH} characters`
+    : null
+}
+
+function scryptHex(pin: string, salt: string): string {
+  return scryptSync(pin, Buffer.from(salt, "hex"), 32).toString("hex")
+}
+
+export function hashPin(pin: string): PinCredential {
+  const salt = randomBytes(16).toString("hex")
+  return { salt, hash: scryptHex(pin, salt) }
 }
 
 let cachedToken: string | null = null
@@ -51,8 +93,11 @@ export function internalToken(): string {
   return token
 }
 
-export function accessCookieValue(pin: string): string {
-  return createHmac("sha256", internalToken()).update(`nightscreen-pin:${pin}`).digest("hex")
+/** Changing the PIN changes this, which signs every device out. */
+export function accessCookieValue(pin: PinCredential): string {
+  return createHmac("sha256", internalToken())
+    .update(`nightscreen-pin:${pin.salt}:${pin.hash}`)
+    .digest("hex")
 }
 
 function same(a: string, b: string): boolean {
@@ -61,8 +106,8 @@ function same(a: string, b: string): boolean {
   return left.length === right.length && timingSafeEqual(left, right)
 }
 
-export function pinMatches(attempt: string, pin: string): boolean {
-  return same(accessCookieValue(attempt.trim()), accessCookieValue(pin))
+export function pinMatches(attempt: string, pin: PinCredential): boolean {
+  return same(scryptHex(attempt.trim(), pin.salt), pin.hash)
 }
 
 /** True when the header carries the internal token (desktop app, scripts). */
@@ -71,13 +116,18 @@ export function hasInternalToken(token: string | null | undefined): boolean {
   return !!token && same(token, internalToken())
 }
 
-/** True when no PIN is set, or the request carries the cookie or the internal token. */
+/**
+ * True when Wi-Fi access is off (the server then listens on loopback only, so
+ * every request is local), or the request carries the PIN cookie or the
+ * internal token.
+ */
 export function hasAccess(input: { cookie?: string | null; token?: string | null }): boolean {
-  const pin = accessPin()
-  if (!pin) return true
+  const { lan, pin } = readAccess()
+  if (!lan || !pin) return true
   if (hasInternalToken(input.token)) return true
   return !!input.cookie && same(input.cookie, accessCookieValue(pin))
 }
+
 
 // ---- Wrong-PIN slowdown ------------------------------------------------------
 //
