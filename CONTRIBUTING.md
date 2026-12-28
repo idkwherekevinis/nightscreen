@@ -39,7 +39,7 @@ Tests live in `src/lib/__tests__/`. Route tests import the route handler and cal
 - TypeScript, no semicolons, double quotes. ESLint has the final word.
 - Keep platform differences in `src/lib/platform.ts`.
 - Routes that change state call `rejectCrossSite` first.
-- New settings and env vars go in `.env.example` and the README's Configuration table.
+- New settings and env vars go in `.env.example` and the Configuration table in `docs/REFERENCE.md`.
 - Words in the UI and docs: short sentences, plain English, no hype.
 - Don't add stream addons to the built-in defaults, and don't change `data/default-shelf.json`.
 
