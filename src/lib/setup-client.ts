@@ -10,6 +10,13 @@ import {
   type TailscaleInstallResponse,
 } from "./setup-contract"
 
+export class SetupAuthError extends Error {
+  constructor(message = "Nightscreen PIN required to unlock setup.") {
+    super(message)
+    this.name = "SetupAuthError"
+  }
+}
+
 export type SetupAction = "stremio/start" | "stremio/restart" | "stremio/stop" | "update"
 
 export function setupClient(hostname: string) {
@@ -18,6 +25,15 @@ export function setupClient(hostname: string) {
 
   async function request<T extends object>(path: string, init: RequestInit): Promise<T> {
     const response = await fetch(`${base}/${path}`, { cache: "no-store", redirect: "error", ...init })
+    if (response.status === 401) {
+      const body = await response.json().catch(() => null)
+      const message = typeof body?.error === "string"
+        ? body.error
+        : typeof body?.error?.message === "string"
+          ? body.error.message
+          : undefined
+      throw new SetupAuthError(message)
+    }
     const body: T | SetupError = await response.json()
     if ("error" in body) throw new Error(body.error.message)
     const failedAction = "log" in body && "state" in body && body.state === "error"

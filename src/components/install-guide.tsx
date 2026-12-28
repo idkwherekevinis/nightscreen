@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react"
 import { ToggleRow } from "@/components/toggle-row"
-import { setupClient, type SetupAction } from "@/lib/setup-client"
+import { SetupAuthError, setupClient, type SetupAction } from "@/lib/setup-client"
 import {
   SETUP_COMMANDS,
   type ActionResponse,
@@ -81,7 +81,7 @@ type Task = SetupAction | "tailscale" | "autostart"
 function InstallDialog({ onClose }: { onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const [client] = useState(() => setupClient(location.hostname))
-  const [status, setStatus] = useState<SetupStatus | "checking" | "offline">("checking")
+  const [status, setStatus] = useState<SetupStatus | "checking" | "locked" | "offline">("checking")
   const [override, setOverride] = useState<SetupOs>()
   const [autoToken, setAutoToken] = useState<string | null>()
   const [manualToken, setManualToken] = useState(() => {
@@ -117,10 +117,15 @@ function InstallDialog({ onClose }: { onClose: () => void }) {
     let timer: ReturnType<typeof setTimeout>
     async function poll() {
       const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(10000)])
-      const next = await client.status(signal).catch(() => null)
-      if (controller.signal.aborted) return
-      setStatus(next ?? "offline")
-      if (next?.tailscale.state === "logged_in") setStep(null)
+      try {
+        const next = await client.status(signal)
+        if (controller.signal.aborted) return
+        setStatus(next)
+        if (next.tailscale.state === "logged_in") setStep(null)
+      } catch (err) {
+        if (controller.signal.aborted) return
+        setStatus(err instanceof SetupAuthError ? "locked" : "offline")
+      }
       timer = setTimeout(poll, 5000)
     }
     void poll()
@@ -146,6 +151,7 @@ function InstallDialog({ onClose }: { onClose: () => void }) {
         setResult(await client.action(task, token))
       }
     } catch (err) {
+      if (err instanceof SetupAuthError) setStatus("locked")
       setError(err instanceof Error ? err.message : "Couldn't reach Nightscreen.")
     } finally {
       setPending(null)
@@ -165,6 +171,7 @@ function InstallDialog({ onClose }: { onClose: () => void }) {
       </div>
       <div role="status">
         {live ? <StatusStrip status={live} /> : status === "checking" ? "Checking local setup…" :
+          status === "locked" ? "Setup is locked while Wi-Fi access is on. Enter your Nightscreen PIN to unlock local setup controls." :
           "Nightscreen is offline. Run a command below on this computer to get started."}
       </div>
       <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Operating system">

@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest"
-import { setupClient } from "../setup-client"
+import { SetupAuthError, setupClient } from "../setup-client"
 
 const send = vi.fn<typeof fetch>()
 const signal = new AbortController().signal
@@ -63,3 +63,8 @@ it.each(["update", "stremio/start", "stremio/restart", "stremio/stop"] as const)
     }))
   },
 )
+
+it("throws SetupAuthError on HTTP 401 when PIN lock is active", async () => {
+  vi.stubGlobal("fetch", send.mockResolvedValue(Response.json({ error: "PIN required" }, { status: 401 })))
+  await expect(setupClient("localhost").status(signal)).rejects.toBeInstanceOf(SetupAuthError)
+})
