@@ -20,11 +20,12 @@ Upgrade reminders emitted by this project's installed Next.js CLI during `next d
 
 Nightscreen is a long-running local Next.js server plus an Electron tray app. It spawns mpv, keeps timers and writes to its data folder, so treat it as a desktop program, not a serverless site.
 
+- **Product purpose:** Nightscreen is strictly for ambient background noise, aesthetics, and vibes on a second screen — not an active watch tracker or airing-season planner. Keep UI and features low-friction and hands-off.
 - `data/default-shelf.json` is the owner's shelf and stays the default for new installs. Don't replace or trim it.
 - Don't add stream addons to the built-in defaults. Stream sources are the user's choice.
 - Platform-specific code (Linux, macOS, Windows differences: finding programs, mpv IPC paths, keep-awake, launching) goes in `src/lib/platform.ts`, with tests in `src/lib/__tests__/platform.test.ts`.
 - API routes that change state call `rejectCrossSite` from `src/lib/request-guard.ts` first. Route tests mock `@/lib/store` and other `src/lib` modules, as in `src/lib/__tests__/policy-route.test.ts`.
-- New environment variables go in `.env.example` (one-line comment) and the Configuration table in `README.md`.
+- New environment variables go in `.env.example` (one-line comment) and the Configuration table in `docs/REFERENCE.md`.
 - Before committing, run `npm test`, `npm run lint` and `npm run typecheck`. Use `NIGHTSCREEN_MOCK=1` to work without mpv or Stremio.
 
 Where the data folder (shelf, settings, `.internal-token`, `nightscreen.log`) lives:
