@@ -641,36 +641,18 @@ body,
   padding: 1.75rem 0.75rem 1rem;
   margin: 0 -0.75rem;
   scrollbar-width: thin;
-  /* Fade the right edge to whatever is behind, so a cut-off poster reads as
-     "more this way" in either theme. */
-  --ns-fade: 4rem;
-  mask-image: linear-gradient(to right, #000 calc(100% - var(--ns-fade)), transparent);
 }
 
-@property --ns-fade {
-  syntax: "<length>";
-  inherits: false;
-  initial-value: 0px;
-}
-
-/* Where the browser can follow the scroll, fade only while there is more to
-   the right: none when the row fits, none once scrolled to the end. */
-@supports (animation-timeline: scroll()) {
-  .ns-shelf {
-    --ns-fade: 0px;
-    animation: ns-shelf-end linear both;
-    animation-timeline: scroll(self inline);
-    animation-range: calc(100% - 4rem) 100%;
-  }
-}
-
-@keyframes ns-shelf-end {
-  from {
-    --ns-fade: 4rem;
-  }
-  to {
-    --ns-fade: 0px;
-  }
+/* Over the shelf's right edge: the cut-off poster fades into the page, so it
+   reads as "more this way" in either theme. */
+.ns-shelf-fade {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  right: -0.75rem;
+  width: 48px;
+  pointer-events: none;
+  background: linear-gradient(to right, transparent, var(--ns-bg));
 }
 
 .ns-track {
