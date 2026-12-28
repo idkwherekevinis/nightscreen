@@ -18,7 +18,7 @@ irm https://raw.githubusercontent.com/idkwherekevinis/stremio-anime-tv/main/scri
 
 From a checkout: `bash scripts/setup.sh`, or on Windows `powershell -ExecutionPolicy Bypass -File scripts\setup.ps1`.
 
-The first run prints a **pairing token** once. It is stored in `data/.setup-token`. The local page can read it from `GET /api/setup/token`; a page on nightscreen.wherekevin.is has to be given it before it can change anything.
+The first run prints a **pairing token** once. It is stored in `data/.setup-token`. The local page can read it from `GET /api/setup/token`; a page on nightscreen.wherekevin.is has to be given it before it can change anything. With Wi-Fi access on, the setup routes also need the PIN, same as every other route, because their localhost check reads the Host header and a device on the network can fake it.
 
 macOS needs [Homebrew](https://brew.sh). Linux uses `pacman` (and `sudo` when you aren't root). Windows uses winget, or Chocolatey if winget isn't there. Docker is used for the streaming server only when it is installed and running; otherwise the script downloads Stremio's standalone `server.js` and runs it with Node.
 

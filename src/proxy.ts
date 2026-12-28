@@ -3,10 +3,11 @@ import { ACCESS_COOKIE, TOKEN_HEADER, hasAccess } from "@/lib/access"
 import { isAllowedHost } from "@/lib/lan"
 
 /** Reachable without the PIN: the PIN page itself and the files it needs.
- * Setup routes check localhost and, for changes, the pairing token themselves,
- * so a hosted page that has the token can call them. */
+ * Setup routes are not on this list: their localhost check reads the Host
+ * header, which a device on the network can fake, so bound wide they need the
+ * PIN like everything else. On loopback the PIN isn't required anyway. */
 const PUBLIC_PATH =
-  /^\/(?:unlock(?:\/|$)|api\/unlock(?:\/|$)|api\/setup(?:\/|$)|_next\/static\/|_next\/image(?:\/|$)|favicon\.ico$|icon-[0-9]+\.png$|grain-(?:light|dark)\.png$|manifest\.webmanifest$)/
+  /^\/(?:unlock(?:\/|$)|api\/unlock(?:\/|$)|_next\/static\/|_next\/image(?:\/|$)|favicon\.ico$|icon-[0-9]+\.png$|grain-(?:light|dark)\.png$|manifest\.webmanifest$)/
 
 /**
  * Every request must name a host this machine answers to (stops DNS
