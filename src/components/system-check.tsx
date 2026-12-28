@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react"
 import { CircleAlert, CircleCheck, CircleX, LoaderCircle, RefreshCw } from "lucide-react"
 import { Button } from "@/components/ui/button"
+import { InstallGuide } from "@/components/install-guide"
 import { RichText } from "@/components/rich-text"
 import type { HealthCheck, HealthReport } from "@/lib/health"
 
@@ -107,6 +108,8 @@ export function SystemCheck({
           ))}
         </ul>
       ) : null}
+
+      <InstallGuide />
 
       {report ? (
         <button
