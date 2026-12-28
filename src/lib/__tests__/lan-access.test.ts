@@ -76,6 +76,9 @@ describe("Wi-Fi access on, PIN set", () => {
       () => request("/api/status"),
       // Host is not the remote address. Bound wide, this still needs the PIN.
       () => request("/api/status", { host: "127.0.0.1:3847" }),
+      // Setup trusts a loopback Host, which a phone can fake. The PIN still applies.
+      () => request("/api/setup/token", { host: "localhost:3847" }),
+      () => request("/api/setup/update", { method: "POST", body: {}, host: "127.0.0.1:3847" }),
     ]) {
       const res = proxy(make())
       expect(passes(res)).toBe(false)
