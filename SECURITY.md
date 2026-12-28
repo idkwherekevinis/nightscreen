@@ -2,7 +2,7 @@
 
 ## Reporting a problem
 
-Please report security problems privately through GitHub: **Security → Report a vulnerability** on the repository ([direct link](https://github.com/idkwherekevinis/stremio-anime-tv/security/advisories/new)). Don't open a public issue.
+Please report security problems privately through GitHub: **Security → Report a vulnerability** on the repository ([direct link](https://github.com/idkwherekevinis/nightscreen/security/advisories/new)). Don't open a public issue.
 
 Say what you found, how to reproduce it and which version or commit you used. You should hear back within a week. Fixes go into the next release, and you'll be credited unless you'd rather not be.
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Nightscreen one-command setup for macOS (Homebrew) and Arch / CachyOS (pacman).
 #
-#   curl -fsSL https://raw.githubusercontent.com/idkwherekevinis/stremio-anime-tv/main/scripts/setup.sh | bash
+#   curl -fsSL https://raw.githubusercontent.com/idkwherekevinis/nightscreen/main/scripts/setup.sh | bash
 #   bash scripts/setup.sh          (from a checkout)
 #
 # Installs what is missing (git, Node.js, mpv), installs npm dependencies,
@@ -12,7 +12,7 @@
 # NIGHTSCREEN_DRY_RUN=1 prints what it would do and changes nothing (for CI).
 set -euo pipefail
 
-REPO_URL="https://github.com/idkwherekevinis/stremio-anime-tv.git"
+REPO_URL="https://github.com/idkwherekevinis/nightscreen.git"
 CLONE_DIR="${NIGHTSCREEN_DIR:-$HOME/code/personal/stremio-anime-tv}"
 PORT="${NIGHTSCREEN_PORT:-3847}"
 APP_URL="http://localhost:${PORT}"

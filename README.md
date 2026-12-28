@@ -27,7 +27,7 @@ You keep a shelf of comfort shows and mood channels. Nightscreen picks what to p
 
 You need [mpv](https://mpv.io/): Linux package manager, `brew install mpv` on macOS, or a build from [mpv.io/installation](https://mpv.io/installation/) on Windows. Stremio is only needed for addons. Only add stream addons and sources you're allowed to use.
 
-**Desktop app.** Grab a build from [GitHub Releases](https://github.com/idkwherekevinis/stremio-anime-tv/releases) when one is published, or from the **Desktop build** workflow artifacts. To build on your machine:
+**Desktop app.** Grab a build from [GitHub Releases](https://github.com/idkwherekevinis/nightscreen/releases) when one is published, or from the **Desktop build** workflow artifacts. To build on your machine:
 
 ```bash
 npm install
@@ -39,7 +39,7 @@ The app sits in the tray with Start TV, Next, channels, and Stop. Closing the wi
 **From source** ([Node.js](https://nodejs.org/) >=20.9):
 
 ```bash
-git clone https://github.com/idkwherekevinis/stremio-anime-tv.git
+git clone https://github.com/idkwherekevinis/nightscreen.git
 cd stremio-anime-tv
 npm install
 npm run dev
@@ -54,10 +54,10 @@ The desktop app stores the shelf in your user folder (`~/.config/Nightscreen/dat
 **One-command setup.** One command installs what's missing, starts Stremio's streaming server, starts Nightscreen and opens it. Details: [docs/SETUP.md](docs/SETUP.md).
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/idkwherekevinis/stremio-anime-tv/main/scripts/setup.sh | bash
+curl -fsSL https://raw.githubusercontent.com/idkwherekevinis/nightscreen/main/scripts/setup.sh | bash
 ```
 
-On Windows, in PowerShell: `irm https://raw.githubusercontent.com/idkwherekevinis/stremio-anime-tv/main/scripts/setup.ps1 | iex`
+On Windows, in PowerShell: `irm https://raw.githubusercontent.com/idkwherekevinis/nightscreen/main/scripts/setup.ps1 | iex`
 
 ## Checks
 

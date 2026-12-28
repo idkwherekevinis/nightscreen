@@ -58,7 +58,7 @@ To try the app from a checkout without packaging: `npm run desktop:prepare && np
 ## Quick start (from source)
 
 ```bash
-git clone https://github.com/idkwherekevinis/stremio-anime-tv.git ~/code/stremio-anime-tv
+git clone https://github.com/idkwherekevinis/nightscreen.git ~/code/stremio-anime-tv
 cd ~/code/stremio-anime-tv
 npm install
 npm run dev
@@ -248,7 +248,7 @@ The panel's Setup card (and `GET /api/health`) checks most of this for you and s
 | The AppImage won't open on Ubuntu 24.04 | It needs FUSE 2: `sudo apt install libfuse2t64`. Or install the `.deb` instead. |
 | Windows or macOS won't open the app the first time | The builds aren't signed. See the SmartScreen and Gatekeeper steps under [Desktop app](#desktop-app). |
 | The phone can't reach the remote | Put the phone on the same Wi-Fi as the computer (not a guest network). On Windows, allow Nightscreen on private networks when the firewall asks; on macOS, allow incoming connections. Use the address the panel shows. To reach it by a Tailscale name or through a reverse proxy, add that name to `NIGHTSCREEN_ALLOWED_HOSTS`. |
-| Something else | Look in the log (above) and [open an issue](https://github.com/idkwherekevinis/stremio-anime-tv/issues/new/choose). |
+| Something else | Look in the log (above) and [open an issue](https://github.com/idkwherekevinis/nightscreen/issues/new/choose). |
 
 ## FAQ
 

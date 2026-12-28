@@ -5,7 +5,7 @@
   "description": "Anime TV from your shelf, playing in the background",
   "main": "main.cjs",
   "author": "idkwherekevinis",
-  "homepage": "https://github.com/idkwherekevinis/stremio-anime-tv",
+  "homepage": "https://github.com/idkwherekevinis/nightscreen",
   "private": true,
   "desktopName": "nightscreen.desktop"
 }
