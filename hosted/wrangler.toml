@@ -1,0 +1,6 @@
+name = "nightscreen-hosted"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+account_id = "18c214d400f2332439a059c54b981c11"
+workers_dev = false
+routes = [{ pattern = "nightscreen.wherekevin.is", custom_domain = true }]
