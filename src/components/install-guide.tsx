@@ -202,6 +202,9 @@ function InstallDialog({ onClose }: { onClose: () => void }) {
         <details>
           <summary className="cursor-pointer py-1 text-xs text-[var(--ns-muted)]">From a checkout</summary>
           <Command label="Run in the project folder" command={fromCheckout} />
+          <p className="text-xs text-[var(--ns-muted)]">
+            Then open <code className="font-mono">localhost:3847</code>.
+          </p>
         </details>
       </div>
       {autoToken === null && (

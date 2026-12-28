@@ -272,7 +272,8 @@ function Developer({ mock, savePolicy }: { mock: boolean; savePolicy: SavePolicy
       <p className="text-xs text-[var(--ns-muted)]">
         Mock launches log each pick instead of opening it. From a terminal:{" "}
         <code className="font-mono text-[var(--ns-ink)]">anime</code> or{" "}
-        <code className="font-mono text-[var(--ns-ink)]">anime --setup</code>.
+        <code className="font-mono text-[var(--ns-ink)]">anime --setup</code>. Then open{" "}
+        <code className="font-mono text-[var(--ns-ink)]">localhost:3847</code>.
       </p>
     </div>
   )

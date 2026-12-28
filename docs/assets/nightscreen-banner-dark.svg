@@ -374,9 +374,9 @@
   </g>
   <text x="236" y="138" fill="#ECEEF2" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="64" font-weight="700" letter-spacing="-2.2">nightscreen</text>
   <text x="238" y="176" fill="#8E939E" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="18.5" font-weight="400" letter-spacing="-0.1">ambient anime tv — background noise, aesthetics, and vibes.</text>
-  <g transform="translate(956, 127)" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="13">
-    <rect x="0" y="0" width="172" height="34" rx="8" fill="#1F2126" stroke="#2B2E36" stroke-width="1"/>
+  <g transform="translate(886, 127)" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="13">
+    <rect x="0" y="0" width="242" height="34" rx="8" fill="#1F2126" stroke="#2B2E36" stroke-width="1"/>
     <circle cx="18" cy="17" r="4" fill="#E6A95C"/>
-    <text x="32" y="21.5" fill="#D2D6E0">localhost:3847</text>
+    <text x="32" y="21.5" fill="#D2D6E0">nightscreen.wherekevin.is</text>
   </g>
 </svg>

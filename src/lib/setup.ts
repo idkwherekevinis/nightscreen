@@ -78,7 +78,7 @@ export function withCors(request: Request, response: Response): Response {
  */
 export function rejectNonLocal(request: Request): Response | null {
   if (!isLoopbackHost(request.headers.get("host"))) {
-    return setupError("localhost_only", "Setup is only available on this computer, at localhost.", 403)
+    return setupError("localhost_only", "Setup is only available on this computer.", 403)
   }
   const origin = request.headers.get("origin")
   if (origin && !allowedSetupOrigin(origin) && !sameOrigin(request, origin)) {
