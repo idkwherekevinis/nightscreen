@@ -7,7 +7,7 @@ Thanks for helping. Bug reports, fixes and small features are welcome. For anyth
 You need Node.js 20 or newer. mpv and Stremio are only needed to actually play something.
 
 ```bash
-git clone https://github.com/idkwherekevinis/stremio-anime-tv.git
+git clone https://github.com/idkwherekevinis/nightscreen.git
 cd stremio-anime-tv
 npm install
 NIGHTSCREEN_MOCK=1 npm run dev

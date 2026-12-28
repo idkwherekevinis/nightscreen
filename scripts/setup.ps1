@@ -1,6 +1,6 @@
 # Nightscreen one-command setup for Windows.
 #
-#   irm https://raw.githubusercontent.com/idkwherekevinis/stremio-anime-tv/main/scripts/setup.ps1 | iex
+#   irm https://raw.githubusercontent.com/idkwherekevinis/nightscreen/main/scripts/setup.ps1 | iex
 #   powershell -ExecutionPolicy Bypass -File scripts\setup.ps1     (from a checkout)
 #
 # Installs what is missing (Git, Node.js, mpv) with winget, or Chocolatey if
@@ -12,7 +12,7 @@
 # $env:NIGHTSCREEN_DRY_RUN = "1" prints what it would do and changes nothing (for CI).
 
 $ErrorActionPreference = "Stop"
-$RepoUrl = "https://github.com/idkwherekevinis/stremio-anime-tv.git"
+$RepoUrl = "https://github.com/idkwherekevinis/nightscreen.git"
 $CloneDir = if ($env:NIGHTSCREEN_DIR) { $env:NIGHTSCREEN_DIR } else { Join-Path $HOME "code\personal\stremio-anime-tv" }
 $Port = if ($env:NIGHTSCREEN_PORT) { $env:NIGHTSCREEN_PORT } else { "3847" }
 $AppUrl = "http://localhost:$Port"

@@ -7,13 +7,13 @@ One command installs what is missing, starts Stremio's streaming server with `NO
 macOS or Arch / CachyOS:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/idkwherekevinis/stremio-anime-tv/main/scripts/setup.sh | bash
+curl -fsSL https://raw.githubusercontent.com/idkwherekevinis/nightscreen/main/scripts/setup.sh | bash
 ```
 
 Windows (PowerShell):
 
 ```powershell
-irm https://raw.githubusercontent.com/idkwherekevinis/stremio-anime-tv/main/scripts/setup.ps1 | iex
+irm https://raw.githubusercontent.com/idkwherekevinis/nightscreen/main/scripts/setup.ps1 | iex
 ```
 
 From a checkout: `bash scripts/setup.sh`, or on Windows `powershell -ExecutionPolicy Bypass -File scripts\setup.ps1`.

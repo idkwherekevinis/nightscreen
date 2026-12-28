@@ -5,8 +5,8 @@ body:
   - type: markdown
     attributes:
       value: |
-        Thanks for reporting. Please check [Troubleshooting](https://github.com/idkwherekevinis/stremio-anime-tv#troubleshooting) first.
-        For a security problem, don't open an issue: see [SECURITY.md](https://github.com/idkwherekevinis/stremio-anime-tv/blob/main/SECURITY.md).
+        Thanks for reporting. Please check [Troubleshooting](https://github.com/idkwherekevinis/nightscreen#troubleshooting) first.
+        For a security problem, don't open an issue: see [SECURITY.md](https://github.com/idkwherekevinis/nightscreen/blob/main/SECURITY.md).
   - type: textarea
     id: what
     attributes:
