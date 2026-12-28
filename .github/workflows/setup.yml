@@ -1,0 +1,39 @@
+name: Setup scripts
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  arch:
+    name: Setup dry run (Arch Linux)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    container:
+      image: archlinux:latest
+    steps:
+      - name: Install tools
+        run: pacman -Sy --noconfirm --needed git curl nodejs npm shellcheck
+      - name: Check out
+        uses: actions/checkout@v4
+      - name: Shellcheck
+        run: shellcheck scripts/setup.sh
+      - name: Dry run
+        run: NIGHTSCREEN_DRY_RUN=1 bash scripts/setup.sh
+
+  windows:
+    name: Setup dry run (Windows)
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+      - name: Dry run
+        shell: powershell
+        env:
+          NIGHTSCREEN_DRY_RUN: "1"
+        run: ./scripts/setup.ps1

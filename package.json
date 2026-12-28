@@ -13,6 +13,8 @@
     "test": "vitest run",
     "anime": "./scripts/anime",
     "anime:setup": "./scripts/anime --setup",
+    "setup": "bash scripts/setup.sh",
+    "setup:windows": "powershell -ExecutionPolicy Bypass -File scripts/setup.ps1",
     "anime:stop": "./scripts/anime --stop",
     "desktop": "electron desktop",
     "desktop:prepare": "node desktop/prepare.mjs",

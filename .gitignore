@@ -50,3 +50,4 @@ next-env.d.ts
 /data/nightscreen.log
 .firecrawl/
 /dist-desktop/
+/data/.setup-token

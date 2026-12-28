@@ -1,0 +1,69 @@
+# Setup
+
+## Quick setup
+
+One command installs what is missing, starts Stremio's streaming server with `NO_CORS=1`, starts Nightscreen at [http://localhost:3847](http://localhost:3847) and opens it. It takes no options, and running it again skips steps that are already done.
+
+macOS or Arch / CachyOS:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/idkwherekevinis/stremio-anime-tv/main/scripts/setup.sh | bash
+```
+
+Windows (PowerShell):
+
+```powershell
+irm https://raw.githubusercontent.com/idkwherekevinis/stremio-anime-tv/main/scripts/setup.ps1 | iex
+```
+
+From a checkout: `bash scripts/setup.sh`, or on Windows `powershell -ExecutionPolicy Bypass -File scripts\setup.ps1`.
+
+The first run prints a **pairing token** once. It is stored in `data/.setup-token`. The local page can read it from `GET /api/setup/token`; a page on nightscreen.wherekevin.is has to be given it before it can change anything.
+
+macOS needs [Homebrew](https://brew.sh). Linux uses `pacman` (and `sudo` when you aren't root). Windows uses winget, or Chocolatey if winget isn't there. Docker is used for the streaming server only when it is installed and running; otherwise the script downloads Stremio's standalone `server.js` and runs it with Node.
+
+Tailscale and starting at login are not part of this command. They are actions on the local setup API below.
+
+`NIGHTSCREEN_DRY_RUN=1` prints the steps without changing anything. It is for CI, not a user option.
+
+## Setup API
+
+All of these answer only when the request's host is `localhost`, `127.0.0.1` or `::1`.
+
+Browser origins that get CORS headers, and Chrome's Private Network Access preflight (`Access-Control-Allow-Private-Network: true`):
+
+- `http://localhost:<port>`
+- `http://127.0.0.1:<port>`
+- `https://nightscreen.wherekevin.is`
+
+No other origin is allowed, and the response never uses `*`.
+
+Every mutating call (`PUT` or `POST`) must send the pairing token in `X-Nightscreen-Setup-Token`.
+
+Errors are `{ "error": { "code": "...", "message": "..." } }`.
+
+Types are in `src/lib/setup-contract.ts`.
+
+| Method | Path | Body | Response |
+| --- | --- | --- | --- |
+| GET | `/api/setup/status` | | `{ os, stremio: { running, url, cors }, autostart: { enabled, supported }, tailscale: { installed, loggedIn, state, hostname?, url? } }` |
+| GET | `/api/setup/commands` | | `{ macos, linux, windows }`, each `{ oneLiner, fromCheckout }` |
+| GET | `/api/setup/token` | | `{ token }`, only for the local page (same origin, or no Origin) |
+| PUT | `/api/setup/autostart` | `{ enabled }` | `{ autostart: { enabled, supported } }` |
+| POST | `/api/setup/tailscale/install` | | `{ state, nextStep, authUrl? }` |
+| POST | `/api/setup/stremio/start` | | `{ state, log }` |
+| POST | `/api/setup/stremio/stop` | | `{ state, log }` |
+| POST | `/api/setup/stremio/restart` | | `{ state, log }` |
+| POST | `/api/setup/update` | | `{ state, log }` |
+
+`os` is `macos`, `linux` or `windows`.
+
+`tailscale.state` is `not_installed`, `installed`, `needs_privilege`, `needs_login`, `logged_in` or `error`.
+
+`POST /api/setup/tailscale/install` returns `state` as `installed`, `needs_privilege`, `needs_login`, `logged_in` or `error`. `needs_privilege` means sudo or an administrator prompt is required, and `nextStep` is the command to run. `authUrl` is the Tailscale login link, when `tailscale up` prints one. The server never finishes the login.
+
+Autostart uses a launchd agent on macOS (`~/Library/LaunchAgents/is.wherekevin.nightscreen.plist`), the existing systemd user unit on Linux, and a Task Scheduler logon task named `Nightscreen` on Windows.
+
+`POST /api/setup/update` runs `git pull --ff-only`, `npm ci` and `npm run build`, then restarts the server.
+
+Action `state` is `ok`, `running` or `error`. Poll `GET /api/setup/status` to see the result.

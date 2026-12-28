@@ -51,6 +51,16 @@ To try the app from a checkout without packaging: `npm run desktop:prepare && np
 - Nightscreen only checks and stops its own mpv, never another mpv window you have open.
 - The `anime` command and the systemd service are Linux only. On macOS and Windows, use the desktop app (or `npm run dev` / `npm start`).
 
+## Quick setup
+
+One command installs what's missing, starts Stremio's streaming server, starts Nightscreen and opens it. Details: [docs/SETUP.md](docs/SETUP.md).
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/idkwherekevinis/stremio-anime-tv/main/scripts/setup.sh | bash
+```
+
+On Windows, in PowerShell: `irm https://raw.githubusercontent.com/idkwherekevinis/stremio-anime-tv/main/scripts/setup.ps1 | iex`
+
 ## Quick start (from source)
 
 ```bash
