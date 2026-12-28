@@ -123,7 +123,7 @@ export async function runHealthCheck(probes: HealthProbes = realProbes): Promise
       label: "Mock launches",
       status: "warn",
       detail: "Mock launches are on, so nothing actually plays.",
-      fix: "Turn off Mock launches under Behavior.",
+      fix: "Turn off Mock launches in Settings, under Developer.",
     })
   }
 

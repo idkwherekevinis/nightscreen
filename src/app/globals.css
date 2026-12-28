@@ -68,6 +68,7 @@
   --ns-on-hl: #1d1a16;
   --ns-moss: #3f9e6a;
   --ns-moss-text: #256b46;
+  --ns-wordmark: #257c50;
   --ns-blue: #2f5fd0;
   --ns-blue-text: #2a55bd;
   --ns-pink: #ff9bb8;
@@ -83,13 +84,14 @@
 [data-theme="dark"] {
   color-scheme: dark;
   --ns-bg: #15161f;
-  --ns-panel-2: #1c1d2b;
-  --ns-panel: #252842;
+  --ns-panel-2: #1a1b27;
+  --ns-panel: #1e2030;
   --ns-ink: #f2eee6;
   --ns-muted: #b9b8cd;
-  --ns-line: #3b3e5c;
+  --ns-line: #454862;
   --ns-line-strong: #6a6e96;
   --ns-moss-text: #5cc58b;
+  --ns-wordmark: #75dba3;
   --ns-blue-text: #9bb2ff;
   --ns-link: #5cc58b;
   --ns-warn: #ff8a6b;
@@ -211,7 +213,7 @@ body,
 .ns-wordmark i {
   font-style: normal;
   font-weight: 300;
-  color: var(--ns-moss-text);
+  color: var(--ns-wordmark);
 }
 
 /* A highlighter stripe behind a word. */
@@ -713,6 +715,86 @@ body,
 
 .ns-item[data-off="true"] .ns-poster {
   filter: grayscale(0.85);
+}
+
+/* ---- Drawers: Settings, Add titles, Phone remote ------------------------ */
+
+.ns-drawer {
+  position: fixed;
+  max-width: 100vw;
+  padding: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--ns-line);
+  background-color: var(--ns-bg);
+  background-image: var(--ns-tex);
+  color: var(--ns-ink);
+}
+
+.ns-drawer::backdrop {
+  background: rgb(0 0 0 / 0.45);
+}
+
+.ns-drawer-sheet {
+  inset: 0 0 0 auto;
+  margin: 0;
+  width: min(44rem, 100vw);
+  height: 100dvh;
+  max-height: 100dvh;
+  border-width: 0 0 0 1px;
+}
+
+.ns-drawer-sheet[open] {
+  animation: ns-sheet-in 320ms var(--ns-ease);
+}
+
+@keyframes ns-sheet-in {
+  from {
+    transform: translateX(2.5rem);
+    opacity: 0;
+  }
+}
+
+.ns-drawer-card {
+  inset: 0;
+  margin: auto;
+  width: min(32rem, 94vw);
+  max-height: 90dvh;
+  border-radius: 1.25rem;
+  box-shadow: var(--ns-soft);
+}
+
+.ns-drawer-body {
+  display: flex;
+  flex-direction: column;
+  gap: 2rem;
+  padding: 2rem 1.25rem;
+}
+
+@media (min-width: 640px) {
+  .ns-drawer-body {
+    padding: 2.5rem;
+  }
+}
+
+/* Quiet rows at the foot of the sidebar. */
+.ns-side-link {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.35rem 0;
+  color: var(--ns-ink);
+  font-size: 0.95rem;
+}
+
+.ns-side-link:hover {
+  color: var(--ns-link);
+}
+
+.ns-side-link svg {
+  width: 1.05rem;
+  height: 1.05rem;
+  color: var(--ns-muted);
 }
 
 }

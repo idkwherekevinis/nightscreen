@@ -72,7 +72,7 @@ export function Shelf({
   if (store.shows.length === 0) {
     return (
       <p className="text-center text-sm text-[var(--ns-muted)]">
-        Your shelf is empty. Search above or pick from Discover.
+        Your shelf is empty. Use Add titles to search or browse.
       </p>
     )
   }
@@ -114,7 +114,7 @@ export function Shelf({
         </div>
       </div>
 
-      <div ref={detail} aria-live="polite" className="mx-auto min-h-24 max-w-3xl text-center">
+      <div ref={detail} aria-live="polite" className="mx-auto max-w-3xl text-center">
         {selected ? (
           <ShowControls
             key={selected.id}
@@ -130,12 +130,7 @@ export function Shelf({
             }}
             onError={onError}
           />
-        ) : (
-          <p className="pt-3 text-sm text-[var(--ns-muted)]">
-            Pick a poster to turn it on or off, favorite it or change its settings. Only titles that are on enter the
-            shuffle.
-          </p>
-        )}
+        ) : null}
       </div>
     </div>
   )
