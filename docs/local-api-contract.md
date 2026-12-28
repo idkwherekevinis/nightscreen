@@ -126,9 +126,11 @@ error format:
 
     { "error": { "code": "not_found", "message": "Show not found" } }
 
+A rate-limited error also includes `retryAfterSeconds` inside the `error` object.
+
 | Status | Code | Meaning |
 | --- | --- | --- |
-| 400 | code_mismatch | Pairing confirm: wrong code (flat body, section 4) |
+| 400 | code_mismatch | Pairing confirm: wrong code |
 | 400 | bad_request | Invalid JSON, field, action or missing/invalid idempotency key |
 | 401 | pairing_required | No pairing token |
 | 401 | pairing_invalid | Unknown token or token issued to another origin |
@@ -143,13 +145,13 @@ error format:
 | 409 | idempotency_conflict | Idempotency key reused for a different request |
 | 409 | request_in_progress | The same idempotent request is still running |
 | 409 | request_cancelled | The client already resolved this key as not received |
-| 410 | code_expired | Pairing confirm: code expired, replaced, cancelled or already used (flat body, section 4) |
+| 410 | code_expired | Pairing confirm: code expired, replaced, cancelled or already used |
 | 413 | payload_too_large | Body exceeds the limit |
 | 415 | unsupported_media_type | Write without JSON content type |
 | 422 | unprocessable | Addon manifest check failed |
 | 421 | host_not_allowed | Existing DNS-rebinding host check |
 | 426 | api_incompatible | Client API version isn't supported; details contain VersionResponse |
-| 429 | rate_limited | Pairing limit; flat body with retryAfterSeconds, plus Retry-After |
+| 429 | rate_limited | Pairing limit; error.retryAfterSeconds plus Retry-After header |
 | 500 | internal_error | Unexpected server error; don't expose exception details |
 | 500 | setup_failed | Setup action failed; details contain {state, log} when available |
 | 502 | upstream_failed | Catalog request or screen command failed |
@@ -256,24 +258,23 @@ this attempt.
   malformed body with 400 bad_request. A well-formed string of the wrong length or with
   other characters counts as a wrong code.
 - Compare codes in constant time.
-- Wrong code: **400 { "error": "code_mismatch" }**. After 5 failed attempts, invalidate
+- Wrong code: **400 { "error": { "code": "code_mismatch", "message": "That code didn't match." } }**. After 5 failed attempts, invalidate
   the code and set the local state to cancelled. The fifth failure returns the 429 body below with retryAfterSeconds: 60. Later confirmations of that id return 410.
 - Rate limit: also allow at most 10 confirmation attempts per 10 minutes across all
   pairing attempts, counting successful and failed ones. This prevents repeated starts
   from giving unlimited guesses. While limited, return
-  **429 { "error": "rate_limited", "retryAfterSeconds": <seconds> }** and a Retry-After
+  **429 { "error": { "code": "rate_limited", "message": "Too many attempts.", "retryAfterSeconds": <seconds> } }** and a Retry-After
   header, without checking the code.
 - Expired, replaced, cancelled, invalidated, already used, unknown, or from another
-  origin: **410 { "error": "code_expired" }**.
+  origin: **410 { "error": { "code": "code_expired", "message": "This pairing code is no longer valid." } }**.
 - On a match, consume the code atomically before returning, so only one of two concurrent
   confirmations can succeed. Generate a 32-byte token and store only its SHA-256 hash,
   the origin and creation time in data/.hosted-pairings.json, mode 0600, written
   atomically. Set the local state to paired.
 - Return 200 **{ "token": "<64 hex characters>", "expiresAt": null }**.
 
-The pairing start and confirm endpoints use these flat error bodies for code mismatches,
-rate limits and expired codes, matching Nami's states. Other errors use the standard
-nested body in section 2. None of these pairing errors removes a different saved token.
+All pairing errors use the standard body in section 2. None of them removes a different
+saved token.
 
 If the confirmation response is lost, the user starts pairing again. Don't store pairing
 responses in write receipts.

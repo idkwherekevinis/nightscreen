@@ -61,6 +61,7 @@ export interface LocalApiError {
   error: {
     code: LocalApiErrorCode
     message: string
+    retryAfterSeconds?: number
     details?: unknown
   }
 }
@@ -85,9 +86,8 @@ export interface PairingConfirmRequest {
   code: string
 }
 export type PairingError =
-  | { error: "code_mismatch" }
-  | { error: "rate_limited"; retryAfterSeconds: number }
-  | { error: "code_expired" }
+  | { error: LocalApiError["error"] & { code: "code_mismatch" | "code_expired" } }
+  | { error: LocalApiError["error"] & { code: "rate_limited"; retryAfterSeconds: number } }
 
 /** Local dashboard only. Never expose this response to the hosted origin. */
 export interface PendingPairingQuery {
