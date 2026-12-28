@@ -1,6 +1,15 @@
 // nightscreen.wherekevin.is: hands the browser to the Nightscreen running on
 // this machine. The local server trusts this origin for CORS (src/lib/setup.ts).
 const LOCAL = "http://localhost:3847"
+// The install scripts, served from main so the one-liners never go stale.
+const SCRIPTS = {
+  "/setup.sh": "https://raw.githubusercontent.com/idkwherekevinis/nightscreen/main/scripts/setup.sh",
+  "/setup.ps1": "https://raw.githubusercontent.com/idkwherekevinis/nightscreen/main/scripts/setup.ps1",
+}
+const SECURITY = {
+  "x-content-type-options": "nosniff",
+  "referrer-policy": "no-referrer",
+}
 
 const page = (path) => `<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
@@ -17,9 +26,9 @@ code,pre{font:13px ui-monospace,monospace}pre{padding:.75rem;border:1px solid #8
 <div id="off">
 <p>Nightscreen isn't running on this computer. Start it, or install it with one command.</p>
 <p>macOS or Arch / CachyOS:</p>
-<pre>curl -fsSL https://raw.githubusercontent.com/idkwherekevinis/nightscreen/main/scripts/setup.sh | bash</pre>
+<pre>curl -fsSL https://nightscreen.wherekevin.is/setup.sh | bash</pre>
 <p>Windows (PowerShell):</p>
-<pre>irm https://raw.githubusercontent.com/idkwherekevinis/nightscreen/main/scripts/setup.ps1 | iex</pre>
+<pre>irm https://nightscreen.wherekevin.is/setup.ps1 | iex</pre>
 <p><a href="${LOCAL}${path}">Try ${LOCAL.replace("http://", "")} anyway</a> · <a href="https://github.com/idkwherekevinis/nightscreen">GitHub</a></p>
 </div>
 <script>
@@ -32,18 +41,37 @@ fetch(${JSON.stringify(LOCAL + "/api/setup/status")}, { mode: "cors", targetAddr
 </script>
 </body></html>`
 
+async function script(source) {
+  const upstream = await fetch(source, { cf: { cacheTtl: 300, cacheEverything: true } })
+  if (!upstream.ok) {
+    return new Response("Couldn't fetch the install script. Try again in a minute.\n", {
+      status: 502,
+      headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store", ...SECURITY },
+    })
+  }
+  return new Response(upstream.body, {
+    headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "public, max-age=300", ...SECURITY },
+  })
+}
+
 export default {
   fetch(req) {
     const url = new URL(req.url)
-    const path = url.pathname.startsWith("/remote") ? "/remote" : "/"
-    return new Response(page(path), {
+    if (url.pathname in SCRIPTS) return script(SCRIPTS[url.pathname])
+    const isRemote = url.pathname === "/remote" || url.pathname.startsWith("/remote/")
+    if (url.pathname !== "/" && !isRemote) {
+      return new Response("Not found\n", {
+        status: 404,
+        headers: { "content-type": "text/plain; charset=utf-8", ...SECURITY },
+      })
+    }
+    return new Response(page(isRemote ? "/remote" : "/"), {
       headers: {
         "content-type": "text/html; charset=utf-8",
         "cache-control": "no-store",
         "x-frame-options": "DENY",
         "content-security-policy": "frame-ancestors 'none'",
-        "referrer-policy": "no-referrer",
-        "x-content-type-options": "nosniff",
+        ...SECURITY,
       },
     })
   },
