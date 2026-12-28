@@ -64,9 +64,11 @@ function StatusStrip({ status }: { status: SetupStatus }) {
   const { stremio, autostart, tailscale } = status
   return (
     <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-[var(--ns-muted)]">
-      <span>Stremio {stremio.running ? "running" : "stopped"} · CORS {stremio.cors ? "on" : "off"}</span>
-      <span>Autostart {!autostart.supported ? "unsupported" : autostart.enabled ? "on" : "off"}</span>
-      <span>Tailscale {tailscale.state.replaceAll("_", " ")} {tailscale.hostname}</span>
+      {!stremio.running && <span>{"Stremio isn't running"}</span>}
+      {autostart.enabled && <span>Starts at login</span>}
+      {tailscale.state !== "not_installed" && (
+        <span>Tailscale {tailscale.state.replaceAll("_", " ")} {tailscale.hostname}</span>
+      )}
       {tailscale.url && /^https?:\/\//.test(tailscale.url) && (
         <a className="text-[var(--ns-link)] underline" href={tailscale.url} target="_blank" rel="noreferrer">
           {tailscale.url}
@@ -197,7 +199,13 @@ function InstallDialog({ onClose }: { onClose: () => void }) {
             : "Run in Terminal (Homebrew required)"}
           command={oneLiner}
         />
-        <Command label="From a checkout" command={fromCheckout} />
+        <details>
+          <summary className="cursor-pointer py-1 text-xs text-[var(--ns-muted)]">From a checkout</summary>
+          <Command label="Run in the project folder" command={fromCheckout} />
+          <p className="text-xs text-[var(--ns-muted)]">
+            Then open <code className="font-mono">localhost:3847</code>.
+          </p>
+        </details>
       </div>
       {autoToken === null && (
         <label className="block space-y-1">

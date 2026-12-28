@@ -71,8 +71,8 @@ export function Shelf({
 
   if (store.shows.length === 0) {
     return (
-      <p className="text-center text-sm text-[var(--ns-muted)]">
-        Your shelf is empty. Search above or pick from Discover.
+      <p className="mt-3 text-sm text-[var(--ns-muted)]">
+        Your shelf is empty. Use Add titles to search or browse.
       </p>
     )
   }
@@ -81,40 +81,43 @@ export function Shelf({
 
   return (
     <div>
-      <div ref={scroller} className="ns-shelf">
-        <div ref={track} className="ns-track" role="list" aria-label="Your shelf">
-          {store.shows.map((show, index) => {
-            const out = !show.enabled || (!!channel && !channelHasShow(channel, show))
-            return (
-              <div key={show.id} role="listitem" className="flex-none">
-                <button
-                  ref={(el) => {
-                    items.current[index] = el
-                  }}
-                  type="button"
-                  className="ns-item"
-                  data-off={out}
-                  aria-current={show.id === selectedId}
-                  tabIndex={index === tabStop ? 0 : -1}
-                  title={show.name}
-                  onFocus={(e) => select(show, e.currentTarget)}
-                  onClick={(e) => select(show, e.currentTarget)}
-                  onKeyDown={(e) => onKey(e, index)}
-                >
-                  <span className="ns-frame">
-                    <span className="ns-poster absolute inset-0">
-                      <PosterArt src={show.poster} name={show.name} sizes="152px" textClass="text-4xl" />
+      <div className="relative">
+        <div ref={scroller} className="ns-shelf">
+          <div ref={track} className="ns-track" role="list" aria-label="Your shelf">
+            {store.shows.map((show, index) => {
+              const out = !show.enabled || (!!channel && !channelHasShow(channel, show))
+              return (
+                <div key={show.id} role="listitem" className="flex-none">
+                  <button
+                    ref={(el) => {
+                      items.current[index] = el
+                    }}
+                    type="button"
+                    className="ns-item"
+                    data-off={out}
+                    aria-current={show.id === selectedId}
+                    tabIndex={index === tabStop ? 0 : -1}
+                    title={show.name}
+                    onFocus={(e) => select(show, e.currentTarget)}
+                    onClick={(e) => select(show, e.currentTarget)}
+                    onKeyDown={(e) => onKey(e, index)}
+                  >
+                    <span className="ns-frame">
+                      <span className="ns-poster absolute inset-0">
+                        <PosterArt src={show.poster} name={show.name} sizes="152px" textClass="text-4xl" />
+                      </span>
                     </span>
-                  </span>
-                  <span className="ns-item-name block">{show.name}</span>
-                </button>
-              </div>
-            )
-          })}
+                    <span className="ns-item-name block">{show.name}</span>
+                  </button>
+                </div>
+              )
+            })}
+          </div>
         </div>
+        <div className="ns-shelf-fade" aria-hidden />
       </div>
 
-      <div ref={detail} aria-live="polite" className="mx-auto min-h-24 max-w-3xl text-center">
+      <div ref={detail} aria-live="polite" className="mx-auto max-w-3xl text-center">
         {selected ? (
           <ShowControls
             key={selected.id}
@@ -130,12 +133,7 @@ export function Shelf({
             }}
             onError={onError}
           />
-        ) : (
-          <p className="pt-3 text-sm text-[var(--ns-muted)]">
-            Pick a poster to turn it on or off, favorite it or change its settings. Only titles that are on enter the
-            shuffle.
-          </p>
-        )}
+        ) : null}
       </div>
     </div>
   )

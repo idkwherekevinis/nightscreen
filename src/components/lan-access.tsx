@@ -49,10 +49,10 @@ export function LanAccess() {
   return (
     <div className="ns-panel space-y-4 p-5 md:p-6">
       <div>
-        <h3 className="ns-title">Phone remote</h3>
+        <h3 className="ns-title">Wi-Fi access</h3>
         <p className="text-sm text-[var(--ns-muted)]">
-          Off, only this computer can open Nightscreen. On, other devices on your Wi-Fi can use the
-          panel and the remote once they enter the PIN.
+          Turn on Wi-Fi access to use the remote on your phone. Enter your PIN on the phone
+          to unlock the remote and dashboard.
         </p>
       </div>
       <ToggleRow
@@ -85,11 +85,7 @@ export function LanAccess() {
       </form>
       {access?.lan && access.addresses.length > 0 ? (
         <p className="text-xs text-[var(--ns-muted)]">
-          On your phone, open{" "}
-          <code className="font-mono text-[var(--ns-ink)]">
-            http://{access.addresses[0]}:{typeof window === "undefined" ? "" : window.location.port}/remote
-          </code>
-          . The desktop app applies a change in a few seconds; with the{" "}
+          The desktop app applies a change in a few seconds; with the{" "}
           <code className="font-mono text-[var(--ns-ink)]">anime</code> command, restart it.
         </p>
       ) : null}
