@@ -4,12 +4,12 @@ import { useState, useTransition } from "react"
 import Link from "next/link"
 import {
   ChevronsRight,
-  FastForward,
+  RotateCw,
   Monitor,
   MonitorOff,
   Pause,
   Play,
-  Rewind,
+  RotateCcw,
   Shuffle,
   SkipForward,
   Square,
@@ -146,31 +146,26 @@ export function Remote({ initial }: { initial: AppStore }) {
     })
   }
 
-  const np = store.runtime.nowPlaying
+  const np = onAir ? store.runtime.nowPlaying : null
   const npShow = np ? store.shows.find((s) => s.id === np.showId) : undefined
   const npInOrder = !!npShow && npShow.kind !== "movie" && effectiveOrder(npShow, store.policy) === "inOrder"
   const mock = store.policy.mockLaunch
   // A stale answer from before Stop doesn't count.
-  const hasPlayer = onAir && playback != null
-  const shown = hasPlayer ? playback : null
+  const shown = np ? playback : null
   // Inside an opening, ending or recap of this episode (see scripts/mpv-skip.lua).
-  const skip = hasPlayer && np?.playerStarted ? currentSkip(np.skips, shown?.position) : null
+  const skip = shown && np?.playerStarted ? currentSkip(np.skips, shown.position) : null
   const lostConnection = statusFails >= FAILS_BEFORE_LOST
   const problem = error ?? store.runtime.lastError ?? null
   const notice = problem ? null : (store.runtime.notice ?? null)
   const channels = store.channels ?? []
   const channel = activeChannel(store)
   // Start picks from the shows that are on in the active channel.
-  const noneEnabled = enabledInChannel(store, channel) === 0
+  const count = enabledInChannel(store, channel)
+  const noneEnabled = count === 0
   // A film isn't an episode, so the skip-ahead control doesn't call it one.
-  const advance = onAir ? nextLabel(npShow) : null
+  const advance = nextLabel(npShow)
   // What's on came from another channel: the next pick won't.
   const fromElsewhere = onAir && !!channel && !!npShow && !channelHasShow(channel, npShow)
-  const hint = !hasPlayer && !problem && !notice && !(noneEnabled && !onAir)
-    ? onAir && mock
-      ? "Mock mode: nothing opens in mpv, so these controls stay off."
-      : "Controls wake up once an episode opens."
-    : null
 
   return (
     <div className="relative min-h-dvh">
@@ -182,9 +177,7 @@ export function Remote({ initial }: { initial: AppStore }) {
           <span className="ns-wordmark text-3xl">
             Night<i>screen</i>
           </span>
-          <span className={`ns-signal ${onAir ? "ns-signal-live" : ""}`} aria-live="polite">
-            {onAir ? (mock ? "On air · mock" : "On air") : "Standby"}
-          </span>
+          <ThemeToggle />
         </header>
 
         {lostConnection ? (
@@ -196,40 +189,54 @@ export function Remote({ initial }: { initial: AppStore }) {
           </p>
         ) : null}
 
-        <section className="ns-panel flex gap-4 p-4">
-          <div className="ns-poster ns-hero-poster relative aspect-[2/3] w-24 shrink-0 !outline-offset-4 !outline-[3px]">
-            <PosterArt
-              src={np?.poster}
-              name={np?.showName ?? "Night Screen"}
-              sizes="96px"
-              textClass="text-4xl"
-            />
-          </div>
-          <div className="min-w-0 flex-1 space-y-1">
-            <p className="ns-kicker pb-1">
-              {np ? (shown?.paused ? "Paused" : "Now playing") : "Nothing playing"}
-              {channels.length > 0 ? (
-                <span> · {channelLabel(channel)}</span>
-              ) : null}
-            </p>
-            <h1 className="line-clamp-2 break-words font-display text-2xl leading-tight min-[360px]:text-3xl">
-              {np?.showName ?? "Ready when you are"}
-            </h1>
-            {np && (
+        {np ? (
+          <section className="ns-panel flex gap-4 p-4">
+            <div className="ns-poster ns-hero-poster relative aspect-[2/3] w-24 shrink-0 !outline-offset-4 !outline-[3px]">
+              <PosterArt
+                src={np.poster}
+                name={np.showName}
+                sizes="96px"
+                textClass="text-4xl"
+              />
+            </div>
+            <div className="min-w-0 flex-1 space-y-1">
+              <p className="ns-kicker pb-1">
+                {shown?.paused ? "Paused" : mock ? "On air · mock" : "Now playing"}
+                {channels.length > 0 ? <span> · {channelLabel(channel)}</span> : null}
+              </p>
+              <h1 className="line-clamp-2 break-words font-display text-2xl leading-tight min-[360px]:text-3xl">
+                {np.showName}
+              </h1>
               <p className="line-clamp-2 break-words text-sm text-[var(--ns-muted)]">
                 {np.label}
                 {npShow?.kind === "movie" ? null : ` · ${np.episodeName}`}
                 {npInOrder ? <span className="text-[var(--ns-link)]"> · in order</span> : null}
               </p>
-            )}
-          </div>
-        </section>
+            </div>
+          </section>
+        ) : null}
+
+        {onAir && !np ? (
+          <p className="ns-kicker" role="status">Starting {channelLabel(channel)}…</p>
+        ) : null}
+
+        {!onAir ? (
+          <section className="mt-[12dvh] border-t border-[var(--ns-line)] pt-6">
+            <p className="ns-kicker">Channel</p>
+            <h1 className="font-display mt-4 break-words text-[clamp(2.5rem,14vw,4rem)] leading-none">
+              {channelLabel(channel)}
+            </h1>
+            <p className="mt-3 text-[var(--ns-muted)]">
+              {count} {count === 1 ? "title" : "titles"}{noneEnabled ? null : " · Ready to play"}
+            </p>
+          </section>
+        ) : null}
 
         {channels.length > 0 ? (
           <section aria-label="Channel" className="flex items-end gap-3">
             <div className="min-w-0 flex-1 space-y-1">
               <label htmlFor="remote-channel" className="ns-kicker block">
-                Channel
+                Switch channel
               </label>
               <select
                 id="remote-channel"
@@ -267,42 +274,46 @@ export function Remote({ initial }: { initial: AppStore }) {
           </p>
         ) : null}
 
-        <section aria-label="Progress" className="space-y-1">
-          <ProgressBar playback={shown} />
-          <div className="flex justify-between text-xs tabular-nums text-[var(--ns-muted)]">
-            <span>{formatClock(shown?.position ?? null)}</span>
-            <span>{formatClock(shown?.duration ?? null)}</span>
-          </div>
-        </section>
+        {shown ? (
+          <section aria-label="Progress" className="space-y-1">
+            <ProgressBar playback={shown} />
+            <div className="flex justify-between text-xs tabular-nums text-[var(--ns-muted)]">
+              <span>{formatClock(shown.position)}</span>
+              <span>{formatClock(shown.duration)}</span>
+            </div>
+          </section>
+        ) : null}
 
-        <section className="grid grid-cols-3 gap-3" aria-label="Playback">
-          <RemoteButton label="Back 10 seconds" disabled={pending || !hasPlayer} onClick={() => player("seek", -10)}>
-            <Rewind className="size-7" />
-          </RemoteButton>
-          <RemoteButton
-            label={shown?.paused ? "Play" : "Pause"}
-            primary
-            disabled={pending || !hasPlayer}
-            onClick={() => player("pause")}
-          >
-            {shown?.paused ? <Play className="size-9" /> : <Pause className="size-9" />}
-          </RemoteButton>
-          <RemoteButton label="Forward 30 seconds" disabled={pending || !hasPlayer} onClick={() => player("seek", 30)}>
-            <FastForward className="size-7" />
-          </RemoteButton>
-          <RemoteButton label="Volume down" disabled={pending || !hasPlayer} onClick={() => player("volume", -5)}>
-            <Volume1 className="size-7" />
-          </RemoteButton>
-          <div
-            className="flex items-center justify-center text-sm tabular-nums text-[var(--ns-muted)]"
-            aria-label="Volume"
-          >
-            {shown?.volume != null ? `${Math.round(shown.volume)}%` : "--%"}
-          </div>
-          <RemoteButton label="Volume up" disabled={pending || !hasPlayer} onClick={() => player("volume", 5)}>
-            <Volume2 className="size-7" />
-          </RemoteButton>
-        </section>
+        {shown ? (
+          <section className="grid grid-cols-3 gap-3" aria-label="Playback">
+            <RemoteButton label="Back 10 seconds" disabled={pending} onClick={() => player("seek", -10)}>
+              <RotateCcw className="size-6" /> 10s
+            </RemoteButton>
+            <RemoteButton
+              label={shown.paused ? "Play" : "Pause"}
+              primary
+              disabled={pending}
+              onClick={() => player("pause")}
+            >
+              {shown.paused ? <Play className="size-9" /> : <Pause className="size-9" />}
+            </RemoteButton>
+            <RemoteButton label="Forward 30 seconds" disabled={pending} onClick={() => player("seek", 30)}>
+              <RotateCw className="size-6" /> 30s
+            </RemoteButton>
+            <RemoteButton label="Volume down" disabled={pending} onClick={() => player("volume", -5)}>
+              <Volume1 className="size-7" />
+            </RemoteButton>
+            <div
+              className="flex items-center justify-center text-sm tabular-nums text-[var(--ns-muted)]"
+              aria-label="Volume"
+            >
+              {shown.volume != null ? `${Math.round(shown.volume)}%` : "Volume"}
+            </div>
+            <RemoteButton label="Volume up" disabled={pending} onClick={() => player("volume", 5)}>
+              <Volume2 className="size-7" />
+            </RemoteButton>
+          </section>
+        ) : null}
 
         {skip ? (
           <RemoteButton label={skip.label} wide primary disabled={pending} onClick={() => player("skip")}>
@@ -310,23 +321,20 @@ export function Remote({ initial }: { initial: AppStore }) {
           </RemoteButton>
         ) : null}
 
-        {hint ? (
-          <p className="-mt-2 text-center text-xs text-[var(--ns-muted)]">{hint}</p>
-        ) : null}
-
-        <section className="grid grid-cols-2 gap-3" aria-label="Episodes">
+        <section className={onAir ? "grid grid-cols-2 gap-3" : "grid gap-3"} aria-label="Titles">
+          {onAir ? (
+            <RemoteButton label={advance} wide disabled={pending} onClick={() => tv("next")}>
+              <SkipForward className="size-5 shrink-0" />
+              <span className="min-[400px]:hidden">{advance === "Up next" ? "Up next" : "Next"}</span>
+              <span className="hidden min-[400px]:inline">{advance}</span>
+            </RemoteButton>
+          ) : (
+            <RemoteButton label="Start TV mode" wide primary disabled={pending || noneEnabled} onClick={() => tv("start")}>
+              <Play className="size-6" /> Start TV mode
+            </RemoteButton>
+          )}
           <RemoteButton
-            label={advance ?? "Start with the next title"}
-            wide
-            disabled={pending || (!onAir && noneEnabled)}
-            onClick={() => tv("next")}
-          >
-            <SkipForward className="size-5 shrink-0" />
-            <span className="min-[400px]:hidden">{advance === "Up next" ? "Up next" : "Next"}</span>
-            <span className="hidden min-[400px]:inline">{advance ?? "Next episode"}</span>
-          </RemoteButton>
-          <RemoteButton
-            label={onAir ? "New title" : "Start with a new title"}
+            label="New title"
             wide
             disabled={pending || (!onAir && noneEnabled)}
             onClick={() => tv("skip-show")}
@@ -335,7 +343,7 @@ export function Remote({ initial }: { initial: AppStore }) {
           </RemoteButton>
         </section>
 
-        {onAir && np ? (
+        {np ? (
           <NotThisOne
             remote
             episodeId={np.episodeId}
@@ -372,17 +380,7 @@ export function Remote({ initial }: { initial: AppStore }) {
           <RemoteButton label="Stop TV mode" wide disabled={pending} onClick={() => tv("stop")}>
             <Square className="size-5" /> Stop
           </RemoteButton>
-        ) : (
-          <RemoteButton
-            label="Start TV mode"
-            wide
-            primary
-            disabled={pending || noneEnabled}
-            onClick={() => tv("start")}
-          >
-            <Play className="size-5" /> Start TV mode
-          </RemoteButton>
-        )}
+        ) : null}
 
         {onAir ? (
           <section className="ns-panel p-4">
@@ -418,7 +416,6 @@ export function Remote({ initial }: { initial: AppStore }) {
           <Link href="/" className="py-2 text-sm text-[var(--ns-muted)] underline-offset-4 hover:underline">
             Open the full panel
           </Link>
-          <ThemeToggle />
         </div>
       </main>
     </div>
@@ -441,8 +438,9 @@ function RemoteButton(props: {
       disabled={props.disabled}
       onClick={props.onClick}
       className={[
-        "ns-key gap-2 text-sm",
-        props.wide ? "h-14 whitespace-nowrap px-3" : "aspect-square !rounded-3xl",
+        "ns-key gap-2",
+        props.wide ? "min-h-14 whitespace-nowrap px-3" : "aspect-square !rounded-3xl",
+        props.primary && props.wide ? "h-18 text-xl" : "text-sm",
         props.primary ? "ns-key-hl" : "",
       ].join(" ")}
     >
