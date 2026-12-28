@@ -1,12 +1,27 @@
 name: Setup scripts
 
+# Run only when the setup scripts or this workflow change, or by hand.
 on:
   pull_request:
+    paths:
+      - scripts/setup.sh
+      - scripts/setup.ps1
+      - .github/workflows/setup.yml
   push:
     branches: [main]
+    paths:
+      - scripts/setup.sh
+      - scripts/setup.ps1
+      - .github/workflows/setup.yml
+  workflow_dispatch:
 
 permissions:
   contents: read
+
+# A new push to the same pull request cancels the run that is still going.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   arch:

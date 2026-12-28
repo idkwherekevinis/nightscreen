@@ -1,9 +1,22 @@
 name: CI
 
+# Skip runs that only change documentation. main has no required status checks.
 on:
   pull_request:
+    paths-ignore:
+      - '*.md'
+      - '**/*.md'
+      - 'docs/**'
   push:
     branches: [main]
+    paths-ignore:
+      - '*.md'
+      - '**/*.md'
+      - 'docs/**'
+  workflow_dispatch:
+  schedule:
+    # Mondays at 04:17 UTC.
+    - cron: '17 4 * * 1'
 
 permissions:
   contents: read
@@ -51,9 +64,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        # macOS costs 10x and Windows 2x, so run them only by hand and weekly.
+        os: ${{ fromJSON((github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && '["ubuntu-latest","windows-latest","macos-latest"]' || '["ubuntu-latest"]') }}
         node: [22]
         include:
+          # The setup scripts still support Node 20.9 and newer.
           - os: ubuntu-latest
             node: 20
     runs-on: ${{ matrix.os }}
