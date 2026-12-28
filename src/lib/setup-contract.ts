@@ -66,18 +66,15 @@ export const SETUP_TOKEN_HEADER = "x-nightscreen-setup-token"
 
 export const SETUP_COMMANDS: SetupCommands = {
   macos: {
-    oneLiner:
-      "curl -fsSL https://raw.githubusercontent.com/idkwherekevinis/nightscreen/main/scripts/setup.sh | bash",
+    oneLiner: "curl -fsSL https://nightscreen.wherekevin.is/setup.sh | bash",
     fromCheckout: "bash scripts/setup.sh",
   },
   linux: {
-    oneLiner:
-      "curl -fsSL https://raw.githubusercontent.com/idkwherekevinis/nightscreen/main/scripts/setup.sh | bash",
+    oneLiner: "curl -fsSL https://nightscreen.wherekevin.is/setup.sh | bash",
     fromCheckout: "bash scripts/setup.sh",
   },
   windows: {
-    oneLiner:
-      "irm https://raw.githubusercontent.com/idkwherekevinis/nightscreen/main/scripts/setup.ps1 | iex",
+    oneLiner: "irm https://nightscreen.wherekevin.is/setup.ps1 | iex",
     fromCheckout: "powershell -ExecutionPolicy Bypass -File scripts\\setup.ps1",
   },
 }
