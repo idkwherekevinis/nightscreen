@@ -13,28 +13,17 @@ Cloudflare serves only static files.
 
 **Today:** GET /api/setup/token returns the shared data/.setup-token only to the local
 origin (or a caller with no Origin). rejectForeignTokenRead in src/lib/setup.ts rejects a
-foreign Origin. The install guide already accepts a manually pasted token into
-localStorage["nightscreen.setup-token"].
+foreign Origin.
 
-**Proposed:** yes. Clicking **Connect** sends
-POST /api/pairing, described below. It mints a separate token for that browser profile and
-origin, and never makes /api/setup/token readable cross-origin.
+**Decided:** no. Kevin chose code-based pairing. Clicking **Connect** calls
+POST /api/pairing/start, which returns only a pairing id and displays a six-character code
+on the computer itself. The user types or pastes that code on the hosted site, and
+POST /api/pairing/confirm exchanges it for a revocable token for that browser (section 4).
+This replaces the one-click and manual-token flows in Nami's earlier states spec.
 
-- Accept only the exact hosted origin and the two development origins in section 5.
-- Require JSON and the X-Nightscreen-API-Version header, which force a CORS preflight.
-- The frontend calls it only from the user's click on **Connect** or **Connect again**.
-  Never call it automatically, including after revocation.
-- If the server is bound beyond loopback, require the existing Wi-Fi PIN in this same call.
-
-Tradeoff: this trusts the hosted site itself. A server cannot verify that a fetch came
-from a user gesture; pressing Connect is enforced by the frontend. XSS or a compromised
-Cloudflare deployment of nightscreen.wherekevin.is could therefore obtain a token. Any
-process on the same computer could also forge Origin, but a process running as the same
-user can already read the data folder. A LAN attacker would still need the PIN. This is
-the simplest option matching Nami's one-click flow. A short code displayed on the local
-screen would add an independent confirmation, but needs another screen and copying.
-Keep that stronger flow as a fallback only if Kevin doesn't accept trusting the hosted
-origin. Restrict the hosted page's scripts with CSP, and never load third-party scripts.
+The hosted site never receives the code through the API. XSS or a compromised hosted
+deployment still can't obtain a token unless the user reads and enters a code from the
+local screen. Keep the hosted page's CSP and don't load third-party scripts.
 
 ### 1.2 Does the Wi-Fi PIN apply to the hosted site on loopback?
 
@@ -43,24 +32,25 @@ X-Nightscreen-Token whenever NIGHTSCREEN_BIND_HOST is beyond loopback, including
 to localhost. The cookie is HttpOnly and SameSite=Strict, so the hosted site can't use it.
 The proxy uses Host checks, which a LAN device can forge.
 
-**Proposed:**
+**Proposed:** the hosted site doesn't ask for the Wi-Fi PIN, whether or not Wi-Fi access
+is on. Entering the code shown on the local screen proves that the user can see that
+screen.
 
 | Server state | Pairing | Later hosted requests |
 | --- | --- | --- |
-| Loopback only | No PIN | Hosted pairing token |
-| Wi-Fi access on (bound wide) | PIN required in POST /api/pairing | Valid hosted pairing token replaces the PIN cookie, only for the endpoints in this contract |
+| Loopback only | Code shown locally | Hosted pairing token |
+| Wi-Fi access on (bound wide) | Code shown locally; no PIN | Valid hosted pairing token, only for the endpoints in this contract |
 
-GET /api/version is public so the site can show the PIN field before connecting. A missing
-PIN returns 401 pin_required; a wrong PIN returns 401 pin_invalid; neither deletes a
-pairing token. PIN attempts use the existing reserveAttempt limiter in src/lib/access.ts:
-five free failures, then a delay starting at 60 seconds and doubling up to one hour.
+The proxy exempts only GET /api/version, POST /api/pairing/start and
+POST /api/pairing/confirm from the PIN check, and only for allowed hosted origins on a
+loopback Host. These exceptions don't grant access to data. Every other hosted API call
+needs a valid hosted pairing token. A LAN device that forges localhost and an allowed
+Origin can at most start a rate-limited pairing and display a code; it can't read the
+code or get a token without it.
 
-Tokens issued before Wi-Fi access was enabled remain valid afterwards; they were issued
-to the same computer's browser. **Changing an existing PIN revokes all hosted pairings**,
-matching the existing sign-out behavior for phone remotes. Setting the first PIN when
-enabling Wi-Fi does not revoke them: they are re-bound to the new PIN by the PUT
-/api/access handler. Store a fingerprint of the PIN credential with each pairing and check
-it on every request.
+The local dashboard, its code overlay and the Wi-Fi phone remote keep the existing PIN
+check. Hosted pairings are independent of the Wi-Fi PIN: changing the PIN signs out phone
+remotes as today, while hosted browsers lose access through DELETE /api/pairing.
 
 Changing Wi-Fi access keeps its current rule: PUT /api/access is allowed only while the
 server is bound to loopback, or by the Electron window with the internal token. A paired
@@ -138,13 +128,11 @@ error format:
 
 | Status | Code | Meaning |
 | --- | --- | --- |
+| 400 | code_mismatch | Pairing confirm: wrong code (flat body, section 4) |
 | 400 | bad_request | Invalid JSON, field, action or missing/invalid idempotency key |
 | 401 | pairing_required | No pairing token |
 | 401 | pairing_invalid | Unknown token or token issued to another origin |
-| 401 | pairing_revoked | Token was revoked, or the PIN changed |
-| 401 | pin_required | Pairing needs the Wi-Fi PIN |
-| 401 | pin_invalid | Wrong PIN during pairing |
-| 403 | pin_not_set | Server is bound wide but has no PIN stored |
+| 401 | pairing_revoked | Token was revoked |
 | 403 | origin_not_allowed | Origin isn't allowed |
 | 403 | localhost_only | Host isn't localhost, 127.0.0.1 or ::1 |
 | 403 | same_origin_only | Local-only endpoint called cross-origin |
@@ -155,12 +143,13 @@ error format:
 | 409 | idempotency_conflict | Idempotency key reused for a different request |
 | 409 | request_in_progress | The same idempotent request is still running |
 | 409 | request_cancelled | The client already resolved this key as not received |
+| 410 | code_expired | Pairing confirm: code expired, replaced, cancelled or already used (flat body, section 4) |
 | 413 | payload_too_large | Body exceeds the limit |
 | 415 | unsupported_media_type | Write without JSON content type |
 | 422 | unprocessable | Addon manifest check failed |
 | 421 | host_not_allowed | Existing DNS-rebinding host check |
 | 426 | api_incompatible | Client API version isn't supported; details contain VersionResponse |
-| 429 | rate_limited | Pairing or PIN limit; Retry-After gives seconds |
+| 429 | rate_limited | Pairing limit; flat body with retryAfterSeconds, plus Retry-After |
 | 500 | internal_error | Unexpected server error; don't expose exception details |
 | 500 | setup_failed | Setup action failed; details contain {state, log} when available |
 | 502 | upstream_failed | Catalog request or screen command failed |
@@ -188,8 +177,7 @@ Returns immediately without probing Stremio, scanning folders or creating files:
       "apiVersion": 1,
       "minApiVersion": 1,
       "os": "linux",
-      "install": "checkout",
-      "pinRequired": false
+      "install": "checkout"
     }
 
 - version is the app package version, for display only.
@@ -234,25 +222,119 @@ header is treated as incompatible (426).
 
 ## 4. Pairing and authentication
 
-### POST /api/pairing (new)
+The server keeps one pairing attempt at a time, in memory shared through globalThis so
+all route bundles see it. Pending codes aren't written to disk or logs; a server restart
+clears them. Increment an opaque string version on every change, including expiry.
+Include a random per-process prefix so a restart also changes the version.
 
-Body: {}, { "pin": "1234" }, { "token": "<existing setup token>" }, or both
-token and pin.
+### POST /api/pairing/start (new, no token)
 
-1. Check Host and exact Origin. This endpoint rejects missing or disallowed origins.
-2. Apply a global limit of 10 pairing requests per 60 seconds; above it return 429
-   rate_limited with Retry-After: 60.
-3. If bound wide, verify pin using pinMatches and the existing PIN limiter. Don't set a
-   cookie.
-4. If token is present, compare it in constant time with data/.setup-token. A wrong manual
-   token returns 401 pairing_invalid.
-5. Generate 32 random bytes. Store only their SHA-256 hash, the origin, creation time and
-   PIN fingerprint in data/.hosted-pairings.json, mode 0600, written atomically.
-6. Return 200 { "token": "<64 hex characters>", "expiresAt": null }.
+Body: {}. Requires JSON, X-Nightscreen-API-Version, a loopback Host and an exact allowed
+origin from section 5. Missing or disallowed origins return 403.
+
+1. Apply a global limit of 5 starts per 10 minutes. Above it, return 429 and leave the
+   current attempt unchanged.
+2. Generate a random 24-byte pairing id and a six-character code using crypto.randomInt.
+   Alphabet: **23456789ABCDEFGHJKMNPQRSTUVWXYZ**. It excludes 0, O, 1, I and L.
+3. Atomically replace any previous attempt, including a pending code. Bind the new attempt
+   to the request's Origin. It expires 120 seconds after creation.
+4. Update the local overlay and, if mpv is open, show the code on the TV.
+5. Return 200 **{ "id": "<random id>", "expiresAt": "<ISO time>" }**. Never return the
+   pairing code or a token from this endpoint.
+
+The frontend calls start only when the user clicks **Connect**, **Connect again** or
+**Get a new code**. Never start automatically, including after revocation or expiry.
+
+### POST /api/pairing/confirm (new, no token)
+
+Body: **{ "id": "<pairing id>", "code": "<entered code>" }**. Same Host, Origin, JSON and
+API-version requirements as start. The Origin must also match the origin that started
+this attempt.
+
+- Normalize the code on both sides by removing whitespace and hyphens and converting to
+  uppercase, so "abc-234", "ABC 234" and a pasted "abc234" are equivalent. Reject a
+  malformed body with 400 bad_request. A well-formed string of the wrong length or with
+  other characters counts as a wrong code.
+- Compare codes in constant time.
+- Wrong code: **400 { "error": "code_mismatch" }**. After 5 failed attempts, invalidate
+  the code and set the local state to cancelled. The fifth failure returns the 429 body below with retryAfterSeconds: 60. Later confirmations of that id return 410.
+- Rate limit: also allow at most 10 confirmation attempts per 10 minutes across all
+  pairing attempts, counting successful and failed ones. This prevents repeated starts
+  from giving unlimited guesses. While limited, return
+  **429 { "error": "rate_limited", "retryAfterSeconds": <seconds> }** and a Retry-After
+  header, without checking the code.
+- Expired, replaced, cancelled, invalidated, already used, unknown, or from another
+  origin: **410 { "error": "code_expired" }**.
+- On a match, consume the code atomically before returning, so only one of two concurrent
+  confirmations can succeed. Generate a 32-byte token and store only its SHA-256 hash,
+  the origin and creation time in data/.hosted-pairings.json, mode 0600, written
+  atomically. Set the local state to paired.
+- Return 200 **{ "token": "<64 hex characters>", "expiresAt": null }**.
+
+The pairing start and confirm endpoints use these flat error bodies for code mismatches,
+rate limits and expired codes, matching Nami's states. Other errors use the standard
+nested body in section 2. None of these pairing errors removes a different saved token.
+
+If the confirmation response is lost, the user starts pairing again. Don't store pairing
+responses in write receipts.
+
+### Where the code appears (local frontend work required)
+
+- **Dashboard overlay:** add a pairing overlay to the local dashboard, shared by the
+  browser at localhost and the Electron window. It shows the six characters as two groups
+  of three, the requesting site (nightscreen.wherekevin.is), a countdown, and **Cancel**.
+  It calls the local-only long poll below. It opens when state becomes pending, updates
+  immediately when a new start replaces the code, and closes on paired. On cancelled or
+  expired it closes as well. Don't render it in the hosted frontend or on /remote.
+- **TV overlay:** reuse showText in src/lib/mpv-ipc.ts to display the same code over an
+  open mpv player for up to 120 seconds. This is best-effort: if mpv isn't running, or
+  the call fails, pairing still proceeds. When pairing ends early, a later mpv message
+  may still be visible briefly; clearing it is optional.
+- This requires a frontend change to the local UI as well as the backend. If neither the
+  local dashboard nor mpv is open, the hosted enter-code screen offers a link to open
+  http://localhost:3847 so the user can read the code.
+
+To show the requesting site, the local-only pending response also includes origin while
+pending.
+
+### GET /api/pairing/pending?since=<version>&wait=25 (local only)
+
+Long poll, not SSE. The initial request omits since and returns immediately. Subsequent
+requests pass the last version. If since differs from the current version, return
+immediately; otherwise hold the request until the state changes or 25 seconds pass, then
+return the current state. wait is in seconds, from 0 to 25, and defaults to 25.
+Invalid values return 400 bad_request. Clean up listeners and timers when the client
+disconnects or the server shuts down.
+
+    {
+      "version": "3f9a1c2e-4",
+      "state": "pending",
+      "code": "ABC234",
+      "expiresAt": "2026-12-28T23:38:00.000Z",
+      "origin": "https://nightscreen.wherekevin.is"
+    }
+
+state is one of idle, pending, paired, cancelled or expired. code, expiresAt and origin
+are present only while pending. The local dashboard starts another long poll immediately
+after each response, with backoff if the server is unreachable. Never include the token.
+
+### DELETE /api/pairing/pending (local only)
+
+**Cancel** on the local overlay, with no body. Invalidates the current pending code, changes state to
+cancelled and wakes waiting long polls. Returns 200 with the same shape as
+GET /api/pairing/pending. If nothing is pending, leaves the state unchanged and returns
+it.
+
+Both /api/pairing/pending methods are local-only: require a loopback Host and the existing
+proxy PIN or internal-token check. Allow only the same origin; reject foreign origins and
+Sec-Fetch-Site cross-site or same-site with 403 same_origin_only. Use rejectCrossSite
+for DELETE. Don't attach cross-origin CORS headers.
+
+### Token storage and authentication
 
 Tokens don't expire on a timer; they last until revoked. Store the token in
 localStorage under nightscreen.hosted-pairing-token, otherwise keep it in memory for
-that tab. Sync tabs with the storage event. Never send either token to Cloudflare.
+that tab. Sync tabs with the storage event. Never send a token to Cloudflare.
 
 A hosted token is accepted only from the origin it was issued to. Read the pairing file
 on each request so revocation and the separate proxy/route bundles see the same state.
@@ -263,12 +345,14 @@ on browser requests and is never returned to the website.
 
 - Hosted caller with a valid token: revoke that browser's token.
 - Local same-origin dashboard, subject to the existing PIN check: revoke all hosted
-  pairings and atomically replace data/.setup-token, invalidating manually copied tokens.
+  pairings, cancel any pending code, and atomically replace data/.setup-token,
+  invalidating previously copied setup tokens.
   Expose this as a "Disconnect hosted browsers" control in the local Settings.
 - Return 200 { "revoked": <number> }.
 - Keep revoked token hashes for 30 days so the next request returns pairing_revoked.
   After that, or for an unknown token, return pairing_invalid. Both lead to state 4.
-- A PIN change revokes hosted tokens the same way.
+
+### GET /api/setup/token (local only)
 
 ### GET /api/setup/token (local only)
 
@@ -318,19 +402,19 @@ carry no credentials. Still check Host first.
 - Disallowed origin or null: **403** origin_not_allowed, without CORS headers.
 - Unsupported method or header: **403** forbidden, with CORS headers for an allowed origin.
 - Unknown API path: **404** not_found, with CORS headers for an allowed origin.
-- Preflight on /api/setup/token from a foreign origin: **403** same_origin_only.
+- Preflight on /api/setup/token or /api/pairing/pending from a foreign origin: **403** same_origin_only.
 
 Actual requests: check Host, then origin. If the origin is an allowed cross-origin one,
 require the hosted token and API version before invoking the handler. Don't fall back to
 the PIN cookie or internal token for cross-origin requests. Public exceptions are
-GET /api/version, POST /api/pairing, and the transitional setup-status read in section 3.
+GET /api/version, POST /api/pairing/start, POST /api/pairing/confirm, and the transitional setup-status read in section 3.
 Reject any other cross-origin request to /api/* with 403. If Origin is absent but
 Sec-Fetch-Site is cross-site or same-site, reject the API request as well.
 
 ## 6. Interrupted writes
 
 Required for every hosted POST, PUT, PATCH and DELETE under the shelf, settings, playback,
-source, access and setup endpoints below. Not used for POST or DELETE /api/pairing, so
+source, access and setup endpoints below. Not used for pairing start, confirm, or DELETE /api/pairing, so
 tokens are never stored in receipts.
 
 1. The client generates an Idempotency-Key (UUID) per user action and keeps it in memory;
@@ -441,7 +525,7 @@ it isn't required for this contract.
 | --- | --- | --- |
 | src/app/page.tsx | Dynamic server component; readStore(), clientStore(), lanAddresses(), PORT | GET /api/status, with remoteUrls |
 | src/app/remote/page.tsx | Dynamic server component; clientStore(await readStore()) | GET /api/status |
-| src/app/unlock/page.tsx | Reads next and sanitizes it with safeNextPath | No hosted unlock page; PIN is part of pairing |
+| src/app/unlock/page.tsx | Reads next and sanitizes it with safeNextPath | No hosted unlock page; hosted users pair with a code |
 | src/app/layout.tsx, src/app/manifest.ts | Static metadata, theme bootstrap; manifest for /remote | Export as static files; keep theme behavior |
 | src/components/poster-art.tsx | next/image with unoptimized; loads posters directly | Same direct image URLs |
 | src/lib/store.ts, client-store.ts, shuffle.ts, sources.ts | JSON data, defaults, redaction, environment addon URLs | Existing handlers behind the wrapper |
@@ -457,6 +541,7 @@ the UI don't read server files.
 
 No UI endpoint uses SSE, WebSockets or sendBeacon. Keep the existing polling:
 
+- Local dashboard pairing overlay: new GET /api/pairing/pending long poll, up to 25 seconds per request; not used by the hosted site.
 - Dashboard: /api/status every 4 seconds; two consecutive failures mean disconnected.
 - Remote: /api/status, /api/player (while running) and /api/screen every 2 seconds.
 - Player bar: /api/player every 2 seconds during non-mock playback.
@@ -567,7 +652,7 @@ PlaybackState: {paused, position, duration, volume}.
 | --- | --- | --- | --- |
 | GET /api/access | none | {lan, pinSet, canChange, addresses} | — |
 | PUT /api/access | {lan?, pin?} | same AccessResponse | 400 invalid PIN or LAN without PIN; 403 bound wide |
-| POST /api/unlock | {pin} | local only: {ok: true} and PIN cookie | Not exposed cross-origin; hosted pairing handles the PIN |
+| POST /api/unlock | {pin} | local only: {ok: true} and PIN cookie | Not exposed cross-origin; hosted pairing uses a local code |
 | GET /api/setup/status | none | SetupStatus | 500 setup_failed; transitional unauthenticated read in section 3 |
 | GET /api/setup/commands | none | SetupCommands | Bundle these commands into the static site for offline use |
 | GET /api/setup/token | none | local only: {token} | 403 same_origin_only cross-origin |
@@ -587,8 +672,15 @@ src/lib/setup-contract.ts.
 | --- | --- |
 | 1. Looking for Nightscreen | GET /api/version, fallback GET /api/setup/status for old installs; then GET /api/status to verify the saved token and load the dashboard. |
 | 2. Not running or not installed | No server response. Show bundled SETUP_COMMANDS. Repeat discovery on Nami's schedule. |
-| 3. First-time pairing | GET /api/version gives pinRequired. POST /api/pairing with {} or {pin}, or {token, pin?} for manual pairing. Then GET /api/status. |
-| 4. Pairing revoked or invalid | Any protected endpoint returning 401 pairing_revoked or pairing_invalid. Re-pair only after a click with POST /api/pairing. DELETE /api/pairing performs revocation. |
+| 3. First-time pairing | The initial Connect screen calls POST /api/pairing/start only after a click. Then use the pairing substates below. |
+| 3a. Enter code | Show one input and a countdown from expiresAt. Accept typing and pasting, including lowercase, spaces and a hyphen. Submit POST /api/pairing/confirm {id, code}. On success save the token and call GET /api/status. |
+| 3b. Wrong code | 400 code_mismatch: stay on the enter-code screen, keep the same pairing id, clear or select the input and show that the code didn't match. |
+| 3c. Expired, cancelled or replaced | When the countdown reaches zero, or on 410 code_expired: disable the input and show **Get a new code**, which calls POST /api/pairing/start. |
+| 3d. Cancelled on this computer | 410 code_expired after the local user cancels; the hosted site shows the same screen as 3c with neutral copy: the code is no longer valid. |
+| 3e. Too many attempts | 429 rate_limited from start or confirm: disable submission until retryAfterSeconds elapses. Then offer **Get a new code**; don't retry automatically. |
+| 3f. Pairing refused | 403 from start or confirm: show that Nightscreen didn't connect this browser, with Retry and the local dashboard link. |
+| 3g. Local pairing overlay | The local dashboard and Electron long-poll GET /api/pairing/pending. **Cancel** calls DELETE /api/pairing/pending. Success or closure follows the returned state. |
+| 4. Pairing revoked or invalid | Any protected endpoint returning 401 pairing_revoked or pairing_invalid. **Connect again** starts a new code flow with POST /api/pairing/start; then follow 3a–3f. DELETE /api/pairing performs revocation. |
 | 5. Version mismatch | GET /api/version or legacy GET /api/setup/status; mid-session 426. Authenticated GET /api/status provides installDir. POST and GET /api/setup/update for in-app updates. |
 | 6. Phone or tablet | No requests. The local /remote and its existing LAN API continue to serve phones over Wi-Fi. |
 | 7. Connection lost | Repeat discovery, GET /api/requests/:key for unresolved writes, GET /api/status, then refresh open panels (player, screen, sources, health or setup). |
@@ -631,8 +723,16 @@ a CSP allowing connections to http://localhost:3847. Don't deploy until Kevin sa
   ::1 first in some browsers. Verify localhost connectivity; the hosted CSP need only add
   http://127.0.0.1:3847 if testing shows a fallback is necessary. Don't automatically send
   tokens to other ports.
-- **Security decision:** one-click pairing trusts all JavaScript served by the hosted
-  origin. The alternative is a code shown on the local Nightscreen screen.
+- **Code pairing:** a compromised hosted page could still start pairing and trick the user
+  into entering the displayed code, or steal a token already stored in the browser. Another
+  allowed origin can replace a pending code by starting again, within the rate limit.
+  The local overlay shows which origin requested the code.
+- **Showing the code:** if neither the local dashboard nor mpv is open, the user must open
+  the local dashboard. With Wi-Fi access on, that dashboard may itself require the PIN;
+  Electron doesn't need it, and the mpv overlay shows the code without it.
+- **Local overlay implementation:** the local dashboard needs a new long-polling overlay.
+  Each open local dashboard holds one request for up to 25 seconds; close it when the page
+  unloads.
 - **Old installs with Wi-Fi on:** their PIN-protected discovery is unreadable cross-origin,
   so they appear offline until updated locally.
 - **Theme:** ns-theme is stored per origin. The hosted site starts with the system theme
@@ -640,4 +740,3 @@ a CSP allowing connections to http://localhost:3847. Don't deploy until Kevin sa
 - **Open PRs:** #32 changes the dashboard layout and #33 changes repository URLs; neither
   changes the API routes inventoried here. Rebuild the hosted frontend from main after
   both merge.
-

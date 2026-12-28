@@ -35,9 +35,8 @@ export type LocalApiErrorCode =
   | "pairing_required"
   | "pairing_invalid"
   | "pairing_revoked"
-  | "pin_required"
-  | "pin_invalid"
-  | "pin_not_set"
+  | "code_mismatch"
+  | "code_expired"
   | "origin_not_allowed"
   | "localhost_only"
   | "same_origin_only"
@@ -73,15 +72,33 @@ export interface VersionResponse {
   minApiVersion: number
   os: SetupOs
   install: "checkout" | "desktop"
-  pinRequired: boolean
 }
 
-export interface PairingRequest {
-  /** Required when the server is bound beyond loopback. */
-  pin?: string
-  /** Existing data/.setup-token value, for manual pairing only. */
-  token?: string
+export interface PairingStartResponse {
+  id: string
+  /** ISO time, 120 seconds after start. */
+  expiresAt: string
 }
+export interface PairingConfirmRequest {
+  id: string
+  /** Six characters from 23456789ABCDEFGHJKMNPQRSTUVWXYZ; case-insensitive. */
+  code: string
+}
+export type PairingError =
+  | { error: "code_mismatch" }
+  | { error: "rate_limited"; retryAfterSeconds: number }
+  | { error: "code_expired" }
+
+/** Local dashboard only. Never expose this response to the hosted origin. */
+export interface PendingPairingQuery {
+  since?: string
+  /** Seconds, 0–25; default 25. */
+  wait?: number
+}
+export type PendingPairingResponse =
+  | { version: string; state: "pending"; code: string; expiresAt: string; origin: string }
+  | { version: string; state: "idle" | "paired" | "cancelled" | "expired" }
+
 export interface HostedPairingResponse {
   token: string
   expiresAt: null
@@ -140,7 +157,10 @@ type None = undefined
 /** Key: "METHOD /path". Paths are relative to http://localhost:3847. */
 export interface LocalApi {
   "GET /api/version": { request: None; response: VersionResponse }
-  "POST /api/pairing": { request: PairingRequest; response: HostedPairingResponse }
+  "POST /api/pairing/start": { request: Record<string, never>; response: PairingStartResponse }
+  "POST /api/pairing/confirm": { request: PairingConfirmRequest; response: HostedPairingResponse }
+  "GET /api/pairing/pending": { request: PendingPairingQuery; response: PendingPairingResponse }
+  "DELETE /api/pairing/pending": { request: None; response: PendingPairingResponse }
   "DELETE /api/pairing": { request: None; response: RevokePairingResponse }
   "GET /api/requests/:key": { request: None; response: WriteReceipt }
 
