@@ -1,0 +1,271 @@
+"use client"
+
+import { useEffect, useRef, useState } from "react"
+import { ToggleRow } from "@/components/toggle-row"
+import { setupClient, type SetupAction } from "@/lib/setup-client"
+import {
+  SETUP_COMMANDS,
+  type ActionResponse,
+  type SetupOs,
+  type SetupStatus,
+  type TailscaleInstallResponse,
+} from "@/lib/setup-contract"
+
+const platforms = [
+  ["macos", "macOS"],
+  ["linux", "Linux"],
+  ["windows", "Windows"],
+] as const
+const actions = [
+  ["stremio/start", "Start"],
+  ["stremio/restart", "Restart"],
+  ["stremio/stop", "Stop"],
+  ["update", "Update Nightscreen"],
+] as const
+const tokenKey = "nightscreen.setup-token"
+const keyClass = "ns-key px-3 py-1.5 text-sm"
+
+function browserOs(): SetupOs {
+  if (/win/i.test(navigator.platform)) return "windows"
+  return /mac/i.test(navigator.platform) ? "macos" : "linux"
+}
+
+function Command({ label, command }: { label: string; command: string }) {
+  const [feedback, setFeedback] = useState("")
+  useEffect(() => {
+    if (!feedback) return
+    const timeout = setTimeout(() => setFeedback(""), 2400)
+    return () => clearTimeout(timeout)
+  }, [feedback])
+
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(command)
+      setFeedback("Copied")
+    } catch {
+      setFeedback("Select and copy manually")
+    }
+  }
+
+  return (
+    <div className="space-y-2 rounded-xl bg-[var(--ns-panel-2)] p-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="font-medium">{label}</span>
+        <button type="button" className={keyClass} onClick={copy} aria-live="polite">
+          {feedback || "Copy"}
+        </button>
+      </div>
+      <code className="block select-all text-xs">{command}</code>
+    </div>
+  )
+}
+
+function StatusStrip({ status }: { status: SetupStatus }) {
+  const { stremio, autostart, tailscale } = status
+  return (
+    <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-[var(--ns-muted)]">
+      <span>Stremio {stremio.running ? "running" : "stopped"} · CORS {stremio.cors ? "on" : "off"}</span>
+      <span>Autostart {!autostart.supported ? "unsupported" : autostart.enabled ? "on" : "off"}</span>
+      <span>Tailscale {tailscale.state.replaceAll("_", " ")} {tailscale.hostname}</span>
+      {tailscale.url && /^https?:\/\//.test(tailscale.url) && (
+        <a className="text-[var(--ns-link)] underline" href={tailscale.url} target="_blank" rel="noreferrer">
+          {tailscale.url}
+        </a>
+      )}
+    </div>
+  )
+}
+
+type Task = SetupAction | "tailscale" | "autostart"
+
+function InstallDialog({ onClose }: { onClose: () => void }) {
+  const dialog = useRef<HTMLDialogElement>(null)
+  const [client] = useState(() => setupClient(location.hostname))
+  const [status, setStatus] = useState<SetupStatus | "checking" | "offline">("checking")
+  const [override, setOverride] = useState<SetupOs>()
+  const [autoToken, setAutoToken] = useState<string | null>()
+  const [manualToken, setManualToken] = useState(() => {
+    try {
+      return localStorage.getItem(tokenKey) ?? ""
+    } catch {
+      return ""
+    }
+  })
+  const [pending, setPending] = useState<Task | null>(null)
+  const [result, setResult] = useState<ActionResponse | null>(null)
+  const [step, setStep] = useState<TailscaleInstallResponse | null>(null)
+  const [error, setError] = useState("")
+  const live = typeof status === "object" ? status : null
+  const os = override ?? live?.os ?? browserOs()
+  const { oneLiner, fromCheckout } = SETUP_COMMANDS[os]
+  const token = autoToken === null ? manualToken.trim() : autoToken
+  const disabled = !live || !token || pending !== null
+
+  useEffect(() => {
+    dialog.current?.showModal()
+    const controller = new AbortController()
+    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(5000)])
+    client.token(signal).catch(() => null).then((value) => {
+      if (!controller.signal.aborted) setAutoToken(value)
+    })
+    return () => controller.abort()
+  }, [client])
+
+  useEffect(() => {
+    if (pending) return
+    const controller = new AbortController()
+    let timer: ReturnType<typeof setTimeout>
+    async function poll() {
+      const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(10000)])
+      const next = await client.status(signal).catch(() => null)
+      if (controller.signal.aborted) return
+      setStatus(next ?? "offline")
+      if (next?.tailscale.state === "logged_in") setStep(null)
+      timer = setTimeout(poll, 5000)
+    }
+    void poll()
+    return () => {
+      controller.abort()
+      clearTimeout(timer)
+    }
+  }, [client, pending])
+
+  async function run(task: Task) {
+    if (!token || !live || pending) return
+    setPending(task)
+    setResult(null)
+    setError("")
+    try {
+      if (task === "autostart") {
+        const { autostart } = await client.autostart({ enabled: !live.autostart.enabled }, token)
+        setStatus({ ...live, autostart })
+      } else if (task === "tailscale") {
+        setStep(null)
+        setStep(await client.tailscale(token))
+      } else {
+        setResult(await client.action(task, token))
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Couldn't reach Nightscreen.")
+    } finally {
+      setPending(null)
+    }
+  }
+
+  return (
+    <dialog
+      ref={dialog}
+      aria-labelledby="install-title"
+      onClose={onClose}
+      className="ns-panel fixed! inset-0 m-auto! max-h-[90dvh] w-[min(36rem,94vw)] space-y-4 overflow-y-auto overscroll-contain p-4 text-sm text-[var(--ns-ink)] [overflow-wrap:anywhere] backdrop:bg-black/50 sm:p-6"
+    >
+      <div className="flex items-center justify-between gap-2">
+        <h2 id="install-title" className="ns-title">Install guide</h2>
+        <button type="button" className={keyClass} onClick={() => dialog.current?.close()}>Close</button>
+      </div>
+      <div role="status">
+        {live ? <StatusStrip status={live} /> : status === "checking" ? "Checking local setup…" :
+          "Nightscreen is offline. Run a command below on this computer to get started."}
+      </div>
+      <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Operating system">
+        {platforms.map(([id, label]) => (
+          <label key={id} className="relative">
+            <input
+              type="radio"
+              name="install-os"
+              className="peer absolute inset-0 size-full cursor-pointer opacity-0"
+              checked={os === id}
+              onChange={() => setOverride(id)}
+            />
+            <span className="ns-chip peer-checked:bg-none! peer-checked:bg-[var(--ns-hl)]! peer-checked:text-[var(--ns-on-hl)]! peer-focus-visible:outline-2">
+              {label}
+            </span>
+          </label>
+        ))}
+      </div>
+      <div key={os} className="space-y-2">
+        <Command
+          label={os === "windows" ? "Run in PowerShell" : os === "linux"
+            ? "Run in Terminal (Arch / CachyOS)"
+            : "Run in Terminal (Homebrew required)"}
+          command={oneLiner}
+        />
+        <Command label="From a checkout" command={fromCheckout} />
+      </div>
+      {autoToken === null && (
+        <label className="block space-y-1">
+          <span>Pairing token from setup or data/.setup-token</span>
+          <input
+            type="password"
+            autoComplete="off"
+            className="w-full rounded-lg border border-[var(--ns-line)] px-3 py-2"
+            value={manualToken}
+            onChange={(e) => {
+              const value = e.target.value
+              setManualToken(value)
+              try {
+                if (value) localStorage.setItem(tokenKey, value)
+                else localStorage.removeItem(tokenKey)
+              } catch {
+                // Private browsing may block storage. The token still works in this dialog.
+              }
+            }}
+          />
+        </label>
+      )}
+      <div>
+        <ToggleRow
+          id="setup-autostart"
+          label={pending === "autostart" ? "Saving…" : "Start at login"}
+          checked={live?.autostart.enabled ?? false}
+          disabled={disabled || !live?.autostart.supported}
+          onChange={() => void run("autostart")}
+        />
+        {live && !live.autostart.supported && <p>Starting at login isn’t supported on this computer.</p>}
+      </div>
+      <div className="space-y-2">
+        <button type="button" className={keyClass} disabled={disabled || live?.tailscale.loggedIn} onClick={() => void run("tailscale")}>
+          {pending === "tailscale" ? "Setting up Tailscale…" : "Set up Tailscale (optional)"}
+        </button>
+        {step && (
+          <div role="status" className={step.state === "error" ? "text-[var(--ns-warn)]" : ""}>
+            <p>{step.nextStep}</p>
+            {step.state === "needs_privilege" && <p>{live?.os === "windows" ? "Approve the administrator prompt (UAC)." : "Use sudo if prompted for administrator access."}</p>}
+            {step.state === "needs_login" && step.authUrl?.startsWith("https://") && (
+              <a href={step.authUrl} target="_blank" rel="noreferrer" className="text-[var(--ns-link)] underline">Sign in to Tailscale</a>
+            )}
+          </div>
+        )}
+      </div>
+      <div className="space-y-2">
+        <h3 className="ns-kicker">Stremio &amp; Nightscreen</h3>
+        <div className="flex flex-wrap gap-2">
+          {actions.map(([task, label]) => (
+            <button key={task} type="button" className={keyClass} disabled={disabled} onClick={() => void run(task)}>
+              {label}{pending === task && "…"}
+            </button>
+          ))}
+        </div>
+        {error && <p role="alert" className="text-[var(--ns-warn)]">{error}</p>}
+        {result && (
+          <details className={result.state === "error" ? "text-[var(--ns-warn)]" : ""}>
+            <summary className="cursor-pointer">Action log · {result.state}</summary>
+            <pre className="mt-2 max-h-48 overflow-auto text-xs whitespace-pre-wrap">{result.log}</pre>
+          </details>
+        )}
+      </div>
+    </dialog>
+  )
+}
+
+export function InstallGuide() {
+  const [open, setOpen] = useState(false)
+  return (
+    <>
+      <button type="button" className={keyClass} aria-haspopup="dialog" onClick={() => setOpen(true)}>
+        Install guide
+      </button>
+      {open && <InstallDialog onClose={() => setOpen(false)} />}
+    </>
+  )
+}
