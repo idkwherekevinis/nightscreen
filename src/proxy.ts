@@ -2,9 +2,11 @@ import { NextResponse, type NextRequest } from "next/server"
 import { ACCESS_COOKIE, TOKEN_HEADER, hasAccess } from "@/lib/access"
 import { isAllowedHost } from "@/lib/lan"
 
-/** Reachable without the PIN: the PIN page itself and the files it needs. */
+/** Reachable without the PIN: the PIN page itself and the files it needs.
+ * Setup routes check localhost and, for changes, the pairing token themselves,
+ * so a hosted page that has the token can call them. */
 const PUBLIC_PATH =
-  /^\/(?:unlock(?:\/|$)|api\/unlock(?:\/|$)|_next\/static\/|_next\/image(?:\/|$)|favicon\.ico$|icon-[0-9]+\.png$|grain-(?:light|dark)\.png$|manifest\.webmanifest$)/
+  /^\/(?:unlock(?:\/|$)|api\/unlock(?:\/|$)|api\/setup(?:\/|$)|_next\/static\/|_next\/image(?:\/|$)|favicon\.ico$|icon-[0-9]+\.png$|grain-(?:light|dark)\.png$|manifest\.webmanifest$)/
 
 /**
  * Every request must name a host this machine answers to (stops DNS
