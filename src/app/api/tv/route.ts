@@ -1,7 +1,9 @@
 import { clientStore } from "@/lib/client-store"
 import { isChannelId } from "@/lib/channels"
+import { hostedRoute } from "@/lib/hosted-api"
 import { readJsonBody, rejectCrossSite } from "@/lib/request-guard"
 import { cleanLaunchId } from "@/lib/player"
+import { setupError } from "@/lib/setup"
 import {
   ChannelError,
   NotPlayingError,
@@ -35,7 +37,7 @@ type Action =
   | "drop-show"
   | "channel"
 
-export async function POST(request: Request) {
+export const POST = hostedRoute(async (request, _context, hosted) => {
   const blocked = rejectCrossSite(request)
   if (blocked) return blocked
   const read = await readJsonBody(request)
@@ -64,6 +66,10 @@ export async function POST(request: Request) {
   }
   const action = body.action
   const launchId = cleanLaunchId(body.launchId)
+  // Reports from mpv and its scripts on this computer.
+  if (hosted && (action === "ended" || action === "closed" || action === "failed")) {
+    return setupError("bad_request", "Unknown action", 400)
+  }
 
   try {
     switch (action) {
@@ -136,7 +142,7 @@ export async function POST(request: Request) {
     const status = err instanceof NotPlayingError ? 409 : err instanceof ChannelError ? err.status : 400
     return Response.json({ error: message }, { status })
   }
-}
+})
 
 /** Every action answers with the store as the panel sees it (see clientStore). */
 function json(store: object) {

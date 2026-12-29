@@ -90,7 +90,7 @@ describe("installHint", () => {
   it("gives each system its own way to get mpv", () => {
     expect(installHint("mpv", "mac")).toMatch(/brew install mpv/)
     expect(installHint("mpv", "windows")).toMatch(/mpv\.exe/)
-    expect(installHint("mpv", "linux")).toMatch(/apt install mpv/)
+    expect(installHint("mpv", "linux")).toMatch(/package manager/)
   })
 })
 

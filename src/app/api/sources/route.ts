@@ -1,4 +1,5 @@
 import path from "path"
+import { hostedRoute } from "@/lib/hosted-api"
 import { clearFolderCache, summarizeFolders, validateFolderPath } from "@/lib/local-library"
 import { readJsonBody, rejectCrossSite } from "@/lib/request-guard"
 import {
@@ -44,16 +45,16 @@ async function payload(store: AppStore, opts: { rescan?: boolean } = {}) {
   }
 }
 
-export async function GET() {
+export const GET = hostedRoute(async () => {
   return Response.json(await payload(await readStore()))
-}
+})
 
 /**
  * Add one addon after checking its manifest (`{ url }`), add a folder of your
  * own files after checking it exists and can be read (`{ kind: "folder", path }`),
  * or scan the folders again (`{ rescan: true }`).
  */
-export async function POST(request: Request) {
+export const POST = hostedRoute(async (request) => {
   const blocked = rejectCrossSite(request)
   if (blocked) return blocked
   const read = await readJsonBody(request)
@@ -96,7 +97,7 @@ export async function POST(request: Request) {
   })
   if (error) return Response.json({ error, ...(await payload(store)) }, { status: 409 })
   return Response.json(await payload(store))
-}
+})
 
 async function addFolder(input: unknown) {
   const check = await validateFolderPath(input)
@@ -132,7 +133,7 @@ async function addFolder(input: unknown) {
 }
 
 /** Replace the list (toggle, remove, reorder). New folder rows are checked first. */
-export async function PUT(request: Request) {
+export const PUT = hostedRoute(async (request) => {
   const blocked = rejectCrossSite(request)
   if (blocked) return blocked
   const read = await readJsonBody(request)
@@ -152,10 +153,10 @@ export async function PUT(request: Request) {
     s.sources = sanitizeSources(rows, sourcesFor(s).sources, checked) ?? []
   })
   return Response.json(await payload(store))
-}
+})
 
 /** Go back to the built-in addon list. Your folders stay. */
-export async function DELETE(request: Request) {
+export const DELETE = hostedRoute(async (request) => {
   const blocked = rejectCrossSite(request)
   if (blocked) return blocked
   const store = await updateStore((s) => {
@@ -164,4 +165,4 @@ export async function DELETE(request: Request) {
     else delete s.sources
   })
   return Response.json(await payload(store))
-}
+})

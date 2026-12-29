@@ -56,7 +56,7 @@ beforeEach(() => {
 
 describe("GET /api/shelf", () => {
   it("downloads the shelf as a file", async () => {
-    const res = await GET()
+    const res = await GET(new Request("http://127.0.0.1:3847/api/shelf"))
     expect(res.status).toBe(200)
     expect(res.headers.get("content-disposition")).toMatch(/^attachment; filename="nightscreen-shelf-\d{4}-\d{2}-\d{2}\.json"$/)
     const body = await res.json()
@@ -65,7 +65,7 @@ describe("GET /api/shelf", () => {
   })
 
   it("round-trips through import", async () => {
-    const file = await (await GET()).json()
+    const file = await (await GET(new Request("http://127.0.0.1:3847/api/shelf"))).json()
     memStore.shows = []
     const res = await post({ shelf: file, mode: "merge" })
     expect(res.status).toBe(200)
@@ -131,9 +131,9 @@ describe("POST /api/shelf", () => {
 
 describe("channels in a shelf file", () => {
   it("are exported when there are any, and left out when there are none", async () => {
-    expect(await (await GET()).json()).not.toHaveProperty("channels")
+    expect(await (await GET(new Request("http://127.0.0.1:3847/api/shelf"))).json()).not.toHaveProperty("channels")
     memStore.channels = [{ id: "ch-comfy", name: "Comfy", showIds: ["tt0000001"], bingeCount: 2 }]
-    const body = await (await GET()).json()
+    const body = await (await GET(new Request("http://127.0.0.1:3847/api/shelf"))).json()
     expect(body.channels).toEqual(memStore.channels)
   })
 

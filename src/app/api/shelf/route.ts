@@ -1,4 +1,5 @@
 import { mergeChannels, parseChannels, pruneChannels } from "@/lib/channels"
+import { hostedRoute } from "@/lib/hosted-api"
 import { rejectCrossSite } from "@/lib/request-guard"
 import { exportShelf, mergeShelf, parseShelf } from "@/lib/shelf-file"
 import { pruneHistory } from "@/lib/shuffle"
@@ -8,7 +9,7 @@ export const runtime = "nodejs"
 export const dynamic = "force-dynamic"
 
 /** Download the shelf as a file others can import. */
-export async function GET() {
+export const GET = hostedRoute(async () => {
   const store = await readStore()
   const date = new Date().toISOString().slice(0, 10)
   return new Response(JSON.stringify(exportShelf(store), null, 2), {
@@ -17,10 +18,10 @@ export async function GET() {
       "Content-Disposition": `attachment; filename="nightscreen-shelf-${date}.json"`,
     },
   })
-}
+})
 
 /** Import a shelf: { shelf, mode: "merge" | "replace" }. */
-export async function POST(request: Request) {
+export const POST = hostedRoute(async (request) => {
   const blocked = rejectCrossSite(request)
   if (blocked) return blocked
   const body = (await request.json().catch(() => null)) as {
@@ -70,4 +71,4 @@ export async function POST(request: Request) {
     skipped: parsed.skipped,
     mode,
   })
-}
+})

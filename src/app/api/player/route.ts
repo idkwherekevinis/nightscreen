@@ -1,3 +1,4 @@
+import { hostedRoute } from "@/lib/hosted-api"
 import { changeVolume, getPlaybackState, seekBy, skipCurrentRange, togglePause } from "@/lib/mpv-ipc"
 import { rejectCrossSite } from "@/lib/request-guard"
 
@@ -5,13 +6,13 @@ export const runtime = "nodejs"
 export const dynamic = "force-dynamic"
 
 /** Playback position, pause state and volume of the open mpv (null when none). */
-export async function GET() {
+export const GET = hostedRoute(async () => {
   return Response.json({ playback: await getPlaybackState() })
-}
+})
 
 type Body = { action?: unknown; value?: unknown }
 
-export async function POST(request: Request) {
+export const POST = hostedRoute(async (request) => {
   const blocked = rejectCrossSite(request)
   if (blocked) return blocked
   const body = ((await request.json().catch(() => null)) ?? {}) as Body
@@ -39,4 +40,4 @@ export async function POST(request: Request) {
     return Response.json({ error: "Nothing is playing in mpv right now" }, { status: 409 })
   }
   return Response.json({ playback: await getPlaybackState() })
-}
+})

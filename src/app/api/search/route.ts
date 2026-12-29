@@ -1,9 +1,10 @@
 import { searchTitles } from "@/lib/cinemeta"
+import { hostedRoute } from "@/lib/hosted-api"
 
 export const runtime = "nodejs"
 export const dynamic = "force-dynamic"
 
-export async function GET(request: Request) {
+export const GET = hostedRoute(async (request) => {
   const { searchParams } = new URL(request.url)
   const q = searchParams.get("q")?.trim() ?? ""
   if (q.length < 2) {
@@ -17,4 +18,4 @@ export async function GET(request: Request) {
     const message = err instanceof Error ? err.message : "Search failed"
     return Response.json({ error: message }, { status: 502 })
   }
-}
+})

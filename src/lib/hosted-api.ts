@@ -4,7 +4,6 @@ import { readJsonBody, rejectCrossSite } from "@/lib/request-guard"
 import {
   allowedSetupOrigin,
   CORS_HEADERS,
-  CORS_METHODS,
   hostedOrigin,
   isLoopbackHost,
   rejectNonLocal,
@@ -28,8 +27,53 @@ export function versionResponse(): VersionResponse {
   }
 }
 
-export function isHostedPath(pathname: string): boolean {
-  return /^\/api\/(?:version|pairing(?:\/(?:start|confirm))?|requests\/[^/]+)$/.test(pathname)
+/** Everything the hosted site may call. The proxy skips the PIN for these, so match methods too. */
+export const HOSTED_ENDPOINTS = [
+  "GET /api/version",
+  "DELETE /api/pairing",
+  "POST /api/pairing/start",
+  "POST /api/pairing/confirm",
+  "GET /api/requests/:key",
+  "GET /api/status",
+  "GET /api/health",
+  "GET /api/search",
+  "GET /api/discover",
+  "POST /api/shows",
+  "PATCH /api/shows/:id",
+  "DELETE /api/shows/:id",
+  "GET /api/shelf",
+  "POST /api/shelf",
+  "POST /api/channels",
+  "PATCH /api/channels/:id",
+  "DELETE /api/channels/:id",
+  "GET /api/policy",
+  "PUT /api/policy",
+  "GET /api/sources",
+  "POST /api/sources",
+  "PUT /api/sources",
+  "DELETE /api/sources",
+  "GET /api/access",
+  "PUT /api/access",
+  "POST /api/tv",
+  "GET /api/player",
+  "POST /api/player",
+  "GET /api/screen",
+  "POST /api/screen",
+  "GET /api/setup/status",
+  "PUT /api/setup/autostart",
+  "POST /api/setup/stremio/:action",
+  "POST /api/setup/tailscale/install",
+  "POST /api/setup/update",
+] as const
+
+const ROUTES = HOSTED_ENDPOINTS.map((endpoint) => {
+  const [method, path] = endpoint.split(" ")
+  return { method, path: new RegExp(`^${path.replace(/:[a-z]+/g, "[^/]+")}$`) }
+})
+
+/** The methods the hosted site may use on this path. Empty when it may not call it at all. */
+export function hostedMethods(pathname: string): string[] {
+  return ROUTES.filter((route) => route.path.test(pathname)).map((route) => route.method)
 }
 
 export function isLocalOnlyPath(pathname: string): boolean {
@@ -52,12 +96,13 @@ export function hostedPreflight(request: Request, pathname: string): Response {
   if (!allowedSetupOrigin(request.headers.get("origin"))) return finish(originNotAllowed())
 
   const method = request.headers.get("access-control-request-method")
+  const methods = hostedMethods(pathname)
   const allowedHeaders = CORS_HEADERS.map((name) => name.toLowerCase())
   const asked = (request.headers.get("access-control-request-headers") ?? "")
     .split(",")
     .map((name) => name.trim().toLowerCase())
     .filter(Boolean)
-  if ((method && !CORS_METHODS.includes(method)) || asked.some((name) => !allowedHeaders.includes(name))) {
+  if ((method && !methods.includes(method)) || asked.some((name) => !allowedHeaders.includes(name))) {
     return finish(withCors(request, setupError("forbidden", "That method or header isn't allowed.", 403)))
   }
   const response = withCors(request, new Response(null, { status: 204 }))
@@ -67,9 +112,15 @@ export function hostedPreflight(request: Request, pathname: string): Response {
 
 type Caller = { origin: string; token: string }
 
+type Access = {
+  access: "public" | "pair" | "token"
+  /** An old install has to stay updatable from a newer site. */
+  anyVersion?: boolean
+}
+
 export async function handleHosted(
   request: Request,
-  { access }: { access: "public" | "pair" | "token" },
+  { access, anyVersion }: Access,
   fn: (caller: Caller) => Promise<Response> | Response,
 ): Promise<Response> {
   const respond = async (): Promise<Response> => {
@@ -80,7 +131,7 @@ export async function handleHosted(
       if (rejectCrossSite(request)?.status === 403) return sameOriginOnly()
       if (access !== "public") return originNotAllowed()
     }
-    if (access !== "public" && request.headers.get("x-nightscreen-api-version") !== String(API_VERSION)) {
+    if (access !== "public" && !anyVersion && request.headers.get("x-nightscreen-api-version") !== String(API_VERSION)) {
       return setupError("api_incompatible", "This site and Nightscreen are different versions.", 426, {
         details: versionResponse(),
       })
@@ -100,6 +151,32 @@ export async function handleHosted(
   const response = withCors(request, await respond().catch(internalError))
   response.headers.set("X-Nightscreen-API-Version", String(API_VERSION))
   return finish(response)
+}
+
+/**
+ * A route the local UI and a paired hosted site share. The handler's own
+ * rejectCrossSite would refuse the hosted site, so a verified hosted request
+ * reaches it without the headers that mark it cross-origin.
+ */
+export function hostedRoute<Context = unknown>(
+  handler: (request: Request, context: Context, hosted: boolean) => Promise<Response> | Response,
+) {
+  // Only routes with path parameters read the context.
+  return async (request: Request, context?: Context): Promise<Response> => {
+    if (hostedOrigin(request)) {
+      return handleHosted(request, { access: "token" }, () => {
+        const headers = new Headers(request.headers)
+        headers.delete("origin")
+        headers.delete("sec-fetch-site")
+        return handler(new Request(request, { headers }), context as Context, true)
+      })
+    }
+    // Only the origin checks: a GET passes them without a content type, and
+    // the handlers that write check that themselves.
+    const blocked = rejectCrossSite(request)
+    if (blocked?.status === 403) return blocked
+    return handler(request, context as Context, false)
+  }
 }
 
 export async function handleLocal(

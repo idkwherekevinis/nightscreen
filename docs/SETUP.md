@@ -4,7 +4,7 @@
 
 One command installs what is missing, starts Stremio's streaming server with `NO_CORS=1`, starts Nightscreen at [http://localhost:3847](http://localhost:3847) and opens it. It takes no options, and running it again skips steps that are already done.
 
-macOS or Arch / CachyOS:
+macOS or Linux:
 
 ```bash
 curl -fsSL https://nightscreen.wherekevin.is/setup.sh | bash
@@ -18,9 +18,9 @@ irm https://nightscreen.wherekevin.is/setup.ps1 | iex
 
 From a checkout: `bash scripts/setup.sh`, or on Windows `powershell -ExecutionPolicy Bypass -File scripts\setup.ps1`.
 
-The first run prints a **pairing token** once. It is stored in `data/.setup-token`. The local page can read it from `GET /api/setup/token`; a page on nightscreen.wherekevin.is has to be given it before it can change anything. With Wi-Fi access on, the setup routes also need the PIN, same as every other route, because their localhost check reads the Host header and a device on the network can fake it.
+The first run prints a **pairing token** once. It is stored in `data/.setup-token`. The local page can read it from `GET /api/setup/token`. A page on nightscreen.wherekevin.is never uses it: that site pairs with a six-character code shown on this computer and gets its own token. With Wi-Fi access on, local callers of the setup routes also need the PIN, same as every other route, because their localhost check reads the Host header and a device on the network can fake it.
 
-macOS needs [Homebrew](https://brew.sh). Linux uses `pacman` (and `sudo` when you aren't root). Windows uses winget, or Chocolatey if winget isn't there. Docker is used for the streaming server only when it is installed and running; otherwise the script downloads Stremio's standalone `server.js` and runs it with Node.
+macOS needs [Homebrew](https://brew.sh). Linux uses the system package manager (and `sudo` when you aren't root). Windows uses winget, or Chocolatey if winget isn't there. Docker is used for the streaming server only when it is installed and running; otherwise the script downloads Stremio's standalone `server.js` and runs it with Node.
 
 Tailscale and starting at login are not part of this command. They are actions on the local setup API below.
 
@@ -32,13 +32,14 @@ All of these answer only when the request's host is `localhost`, `127.0.0.1` or 
 
 Browser origins that get CORS headers, and Chrome's Private Network Access preflight (`Access-Control-Allow-Private-Network: true`):
 
-- `http://localhost:<port>`
-- `http://127.0.0.1:<port>`
 - `https://nightscreen.wherekevin.is`
+- `http://localhost:3000` and `http://127.0.0.1:3000` (development)
 
 No other origin is allowed, and the response never uses `*`.
 
-Every mutating call (`PUT` or `POST`) must send the pairing token in `X-Nightscreen-Setup-Token`.
+Local callers must send the setup token in `X-Nightscreen-Setup-Token` on every mutating call (`PUT` or `POST`).
+
+The origins above are hosted callers. They send their own pairing token in that header, plus `X-Nightscreen-API-Version`, on every call, and the setup token is refused. `GET /api/setup/status` with neither header still answers without a token, and `POST /api/setup/update` accepts any API version so an old install can update. `GET /api/setup/commands` and `GET /api/setup/token` aren't open to them. See [local-api-contract.md](local-api-contract.md).
 
 Errors are `{ "error": { "code": "...", "message": "..." } }`.
 

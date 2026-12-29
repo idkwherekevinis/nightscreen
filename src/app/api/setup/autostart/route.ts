@@ -1,10 +1,9 @@
 import { readJsonBody } from "@/lib/request-guard"
 import { setAutostart, setupError } from "@/lib/setup"
-import { handleSetup, OPTIONS as preflight } from "../handler"
+import { handleSetup } from "../handler"
 
 export const runtime = "nodejs"
 export const dynamic = "force-dynamic"
-export const OPTIONS = preflight
 
 export async function PUT(request: Request) {
   return handleSetup(request, { mutate: true }, async () => {

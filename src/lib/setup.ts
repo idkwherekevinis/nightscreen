@@ -46,14 +46,14 @@ export function isLoopbackHost(header: string | null): boolean {
 }
 
 const ALLOWED_ORIGINS = [HOSTED_ORIGIN, "http://localhost:3000", "http://127.0.0.1:3000"]
-export const CORS_METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]
+const CORS_METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]
 export const CORS_HEADERS = ["Content-Type", SETUP_TOKEN_HEADER, "X-Nightscreen-API-Version", "Idempotency-Key"]
 
 export function allowedSetupOrigin(origin: string | null): string | null {
   return origin && ALLOWED_ORIGINS.includes(origin) ? origin : null
 }
 
-export function corsHeaders(request: Request): Headers {
+function corsHeaders(request: Request): Headers {
   const headers = new Headers()
   const origin = allowedSetupOrigin(request.headers.get("origin"))
   if (!origin) return headers
@@ -105,14 +105,17 @@ export function hostedOrigin(request: Request): string | null {
   return origin && !sameOrigin(request, origin) ? origin : null
 }
 
-export function preflight(request: Request): Response {
-  const blocked = rejectNonLocal(request)
-  if (blocked) return withCors(request, blocked)
-  const origin = request.headers.get("origin")
-  if (origin && !allowedSetupOrigin(origin)) {
-    return setupError("origin_not_allowed", "This site may not use Nightscreen setup.", 403)
-  }
-  return new Response(null, { status: 204, headers: corsHeaders(request) })
+/**
+ * The landing page deployed before the hosted site reads setup status with no
+ * token (contract section 3). That read keeps its PIN check.
+ */
+export function isLegacySetupRead(request: Request): boolean {
+  return (
+    request.method === "GET" &&
+    new URL(request.url).pathname === "/api/setup/status" &&
+    !request.headers.has(SETUP_TOKEN_HEADER) &&
+    !request.headers.has("x-nightscreen-api-version")
+  )
 }
 
 // --- Pairing token -----------------------------------------------------------
@@ -469,7 +472,8 @@ function installCommand(): { cmd: string; args: string[]; privilege: string } | 
   const osName = setupOs()
   if (osName === "macos") return { cmd: "brew", args: ["install", "tailscale"], privilege: "brew install tailscale" }
   if (osName === "linux") {
-    return { cmd: "sudo", args: ["-n", "pacman", "-S", "--needed", "--noconfirm", "tailscale"], privilege: "sudo pacman -S tailscale && sudo systemctl enable --now tailscaled" }
+    // Tailscale's own installer picks the right package manager on any common distro.
+    return { cmd: "sh", args: ["-c", "curl -fsSL https://tailscale.com/install.sh | sudo -n sh"], privilege: "curl -fsSL https://tailscale.com/install.sh | sh" }
   }
   return { cmd: "winget", args: ["install", "--id", "tailscale.tailscale", "-e", "--accept-source-agreements", "--accept-package-agreements"], privilege: "winget install --id tailscale.tailscale -e" }
 }

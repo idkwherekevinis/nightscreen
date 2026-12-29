@@ -1,5 +1,6 @@
 import { MAX_CHANNELS, activeChannelKey, applyChannelPatch, newChannelId, validateChannelPatch } from "@/lib/channels"
 import { clientStore } from "@/lib/client-store"
+import { hostedRoute } from "@/lib/hosted-api"
 import { logEvent } from "@/lib/log"
 import { readJsonBody, rejectCrossSite } from "@/lib/request-guard"
 import { readStore, updateStore } from "@/lib/store"
@@ -18,7 +19,7 @@ export async function GET() {
  * Make a channel: `{ name, showIds?, bingeCount?, order?, skipSpecials? }`.
  * Answers with the store as the panel sees it, plus the new `channel`.
  */
-export async function POST(request: Request) {
+export const POST = hostedRoute(async (request) => {
   const blocked = rejectCrossSite(request)
   if (blocked) return blocked
   const read = await readJsonBody(request)
@@ -49,4 +50,4 @@ export async function POST(request: Request) {
   } catch (err) {
     return Response.json({ error: err instanceof Error ? err.message : "Couldn't make the channel" }, { status: 400 })
   }
-}
+})

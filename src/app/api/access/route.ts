@@ -7,6 +7,7 @@ import {
   readAccess,
   writeAccess,
 } from "@/lib/access"
+import { hostedRoute } from "@/lib/hosted-api"
 import { lanAddresses } from "@/lib/lan"
 import { readJsonBody, rejectCrossSite } from "@/lib/request-guard"
 
@@ -29,11 +30,11 @@ function mayChange(request: Request): boolean {
   return !pinRequired() || hasInternalToken(request.headers.get(TOKEN_HEADER))
 }
 
-export async function GET(request: Request) {
+export const GET = hostedRoute(async (request) => {
   return Response.json(view(mayChange(request)))
-}
+})
 
-export async function PUT(request: Request) {
+export const PUT = hostedRoute(async (request) => {
   const blocked = rejectCrossSite(request)
   if (blocked) return blocked
   if (!mayChange(request)) {
@@ -63,4 +64,4 @@ export async function PUT(request: Request) {
   }
   writeAccess({ lan, pin })
   return Response.json(view(true))
-}
+})

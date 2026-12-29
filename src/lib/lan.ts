@@ -11,6 +11,12 @@ export function lanAddresses(): string[] {
   return out
 }
 
+/** Where a phone on the same network opens the remote. */
+export function remoteUrls(): string[] {
+  const port = process.env.PORT || "3847"
+  return lanAddresses().map((ip) => `http://${ip}:${port}/remote`)
+}
+
 // ---- Host header check (DNS rebinding) --------------------------------------
 //
 // A web page can point its own domain at 127.0.0.1 or this machine's LAN

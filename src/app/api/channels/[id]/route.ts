@@ -1,5 +1,6 @@
 import { activeChannelKey, applyChannelPatch, channelLabel, channelPolicy, validateChannelPatch } from "@/lib/channels"
 import { clientStore } from "@/lib/client-store"
+import { hostedRoute } from "@/lib/hosted-api"
 import { logEvent } from "@/lib/log"
 import { replanPicks } from "@/lib/orchestrator"
 import { readJsonBody, rejectCrossSite } from "@/lib/request-guard"
@@ -18,7 +19,7 @@ const NOT_FOUND = "Channel not found"
  * Rename a channel, change its shows or its overrides:
  * `{ name?, showIds?, bingeCount?, order?, skipSpecials? }`, null clears an override.
  */
-export async function PATCH(request: Request, { params }: Params) {
+export const PATCH = hostedRoute<Params>(async (request, { params }) => {
   const blocked = rejectCrossSite(request)
   if (blocked) return blocked
   const { id } = await params
@@ -58,10 +59,10 @@ export async function PATCH(request: Request, { params }: Params) {
     const message = err instanceof Error ? err.message : "Update failed"
     return Response.json({ error: message }, { status: message === NOT_FOUND ? 404 : 400 })
   }
-}
+})
 
 /** Delete a channel. When it was the one on, picks come from Everything again. */
-export async function DELETE(request: Request, { params }: Params) {
+export const DELETE = hostedRoute<Params>(async (request, { params }) => {
   const blocked = rejectCrossSite(request)
   if (blocked) return blocked
   const { id } = await params
@@ -87,4 +88,4 @@ export async function DELETE(request: Request, { params }: Params) {
     const message = err instanceof Error ? err.message : "Delete failed"
     return Response.json({ error: message }, { status: message === NOT_FOUND ? 404 : 400 })
   }
-}
+})

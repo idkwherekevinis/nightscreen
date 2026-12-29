@@ -1,9 +1,8 @@
 import { stremioAction } from "@/lib/setup"
-import { handleSetup, OPTIONS as preflight } from "../../handler"
+import { handleSetup } from "../../handler"
 
 export const runtime = "nodejs"
 export const dynamic = "force-dynamic"
-export const OPTIONS = preflight
 
 export async function POST(request: Request, ctx: { params: Promise<{ action: string }> }) {
   return handleSetup(request, { mutate: true }, async () => {

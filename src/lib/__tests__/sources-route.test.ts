@@ -25,7 +25,7 @@ function call(method: "GET" | "POST" | "PUT" | "DELETE", body?: unknown) {
     headers: { "content-type": "application/json", host: "127.0.0.1:3847" },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   })
-  const handler = { GET: () => route.GET(), POST: route.POST, PUT: route.PUT, DELETE: route.DELETE }[method]
+  const handler = { GET: route.GET, POST: route.POST, PUT: route.PUT, DELETE: route.DELETE }[method]
   return handler(request)
 }
 
