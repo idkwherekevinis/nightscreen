@@ -174,6 +174,7 @@ Copy `.env.example` to `.env.local` and adjust:
 | `NIGHTSCREEN_ALLOW_LOCAL_ADDONS` | `0` | `1` lets you add addons on `http://` and on private-network addresses (an addon you run yourself). Addons set in `NIGHTSCREEN_STREAM_ADDONS` or `NIGHTSCREEN_TORRENTIO_URL` may always be local |
 | `NIGHTSCREEN_DATA_DIR` | `./data` | Where the shelf, settings and log are kept (the desktop app uses your user folder, see above) |
 | `NIGHTSCREEN_DEV` | `0` | `1` makes the systemd service run `next dev` (hot reload) instead of the production build |
+| `NIGHTSCREEN_DESKTOP` | — | Set to `1` by the desktop app for its server. Don't set it yourself |
 | `NIGHTSCREEN_DISCORD_CLIENT_ID` | — | Your Discord application's id, for the **Show what's playing on Discord** setting (off without it). Create an application at the [Discord Developer Portal](https://discord.com/developers/applications) and copy its **Application ID**; the application's name is what Discord shows after "Watching", so call it something like Nightscreen. The desktop app reads it from the environment it was started in |
 | `NIGHTSCREEN_DISCORD_IMAGE_KEY` | — | Optional: the name of an image uploaded under the Discord application's **Rich Presence → Art Assets**, shown as the large picture |
 

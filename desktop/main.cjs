@@ -360,6 +360,7 @@ async function launchServer(preferredPort) {
       NIGHTSCREEN_PORT: String(port),
       NIGHTSCREEN_DATA_DIR: DATA_DIR,
       NIGHTSCREEN_APP_ROOT: APP_ROOT,
+      NIGHTSCREEN_DESKTOP: "1",
     },
   })
   server = child
