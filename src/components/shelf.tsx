@@ -1,6 +1,6 @@
 "use client"
 
-import { useRef, useState, type KeyboardEvent } from "react"
+import { useLayoutEffect, useRef, useState, type KeyboardEvent } from "react"
 import { SlidersHorizontal, Star, Trash2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Switch } from "@/components/ui/switch"
@@ -9,6 +9,7 @@ import { PosterArt } from "@/components/poster-art"
 import { ShowSettings } from "@/components/show-settings"
 import { channelHasShow, channelsForShow } from "@/lib/channels"
 import { enter, glide, useOnChange } from "@/lib/motion"
+import { watchOverflowMore } from "@/lib/overflow-more"
 import type { SettingsPatch } from "@/lib/show-settings"
 import type { AllowlistedShow, AppStore, Channel, PlaybackPolicy } from "@/lib/types"
 
@@ -40,6 +41,12 @@ export function Shelf({
 
   const selected = store.shows.find((s) => s.id === selectedId)
   useOnChange(selected?.id ?? "", () => enter(detail.current, { y: 6, duration: 300 }))
+
+  useLayoutEffect(() => {
+    const view = scroller.current
+    if (!view) return
+    return watchOverflowMore(view, track.current)
+  }, [store.shows.length])
 
   /** Bring a poster to the middle of the row; the row glides there. */
   function reveal(el: HTMLElement) {
@@ -82,40 +89,37 @@ export function Shelf({
 
   return (
     <div>
-      <div className="relative">
-        <div ref={scroller} className="ns-shelf">
-          <div ref={track} className="ns-track" role="list" aria-label="Your shelf">
-            {store.shows.map((show, index) => {
-              const out = !show.enabled || (!!channel && !channelHasShow(channel, show))
-              return (
-                <div key={show.id} role="listitem" className="flex-none">
-                  <button
-                    ref={(el) => {
-                      items.current[index] = el
-                    }}
-                    type="button"
-                    className="ns-item"
-                    data-off={out}
-                    aria-current={show.id === selectedId}
-                    tabIndex={index === tabStop ? 0 : -1}
-                    title={show.name}
-                    onFocus={(e) => select(show, e.currentTarget)}
-                    onClick={(e) => select(show, e.currentTarget)}
-                    onKeyDown={(e) => onKey(e, index)}
-                  >
-                    <span className="ns-frame">
-                      <span className="ns-poster absolute inset-0">
-                        <PosterArt src={show.poster} name={show.name} sizes="152px" textClass="text-4xl" />
-                      </span>
+      <div ref={scroller} className="ns-shelf">
+        <div ref={track} className="ns-track" role="list" aria-label="Your shelf">
+          {store.shows.map((show, index) => {
+            const out = !show.enabled || (!!channel && !channelHasShow(channel, show))
+            return (
+              <div key={show.id} role="listitem" className="flex-none">
+                <button
+                  ref={(el) => {
+                    items.current[index] = el
+                  }}
+                  type="button"
+                  className="ns-item"
+                  data-off={out}
+                  aria-current={show.id === selectedId}
+                  tabIndex={index === tabStop ? 0 : -1}
+                  title={show.name}
+                  onFocus={(e) => select(show, e.currentTarget)}
+                  onClick={(e) => select(show, e.currentTarget)}
+                  onKeyDown={(e) => onKey(e, index)}
+                >
+                  <span className="ns-frame">
+                    <span className="ns-poster absolute inset-0">
+                      <PosterArt src={show.poster} name={show.name} sizes="152px" textClass="text-4xl" />
                     </span>
-                    <span className="ns-item-name block">{show.name}</span>
-                  </button>
-                </div>
-              )
-            })}
-          </div>
+                  </span>
+                  <span className="ns-item-name block">{show.name}</span>
+                </button>
+              </div>
+            )
+          })}
         </div>
-        <div className="ns-shelf-fade" aria-hidden />
       </div>
 
       <div ref={detail} aria-live="polite" className="mx-auto max-w-3xl text-center">

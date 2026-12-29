@@ -87,7 +87,7 @@ function useJustFailed({ checking, retryFailed }: Connection): boolean {
 export function OfflineScreen({ state, connection }: Props) {
   const justFailed = useJustFailed(state)
   return (
-    <Column>
+    <Column compact>
       <Heading focus={state.byUser}>Nightscreen isn&apos;t running</Heading>
       <Body>Start Nightscreen on this computer. If you haven&apos;t installed it, run the command for your system.</Body>
       <InstallCommands />

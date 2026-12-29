@@ -643,16 +643,16 @@ body,
   scrollbar-width: thin;
 }
 
-/* Over the shelf's right edge: the cut-off poster fades into the page, so it
-   reads as "more this way" in either theme. */
-.ns-shelf-fade {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  right: -0.75rem;
-  width: 48px;
-  pointer-events: none;
-  background: linear-gradient(to right, transparent, var(--ns-bg));
+/* Fade the cut-off poster over the last 48px, only while more of the row is off to the right. */
+.ns-shelf[data-more] {
+  mask-image: linear-gradient(to right, #000 calc(100% - 48px), transparent);
+  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 48px), transparent);
+}
+
+/* Same hint on a one-line install command, which phones show without a scrollbar. */
+.ns-command[data-more] {
+  mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent);
+  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent);
 }
 
 .ns-track {

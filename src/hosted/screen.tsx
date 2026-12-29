@@ -11,9 +11,13 @@ export const keyClass = "ns-key px-4 py-1.5 text-sm max-sm:min-h-11 max-sm:w-ful
 export const mainButtonClass = "max-sm:h-11 max-sm:w-full"
 
 /** The single column every screen before the dashboard uses. */
-export function Column({ children }: { children?: ReactNode }) {
+export function Column({ children, compact = false }: { children?: ReactNode; compact?: boolean }) {
   return (
-    <main className="mx-auto w-full max-w-[36rem] space-y-6 px-5 pb-16 pt-8 sm:my-auto sm:px-0 sm:pb-26 sm:pt-16">
+    <main
+      className={`mx-auto w-full max-w-[36rem] px-5 sm:my-auto sm:space-y-6 sm:px-0 sm:pb-26 sm:pt-16 ${
+        compact ? "space-y-3 pb-4 pt-4" : "space-y-6 pb-16 pt-8"
+      }`}
+    >
       <div className="flex items-center gap-3">
         <Logo />
         <span className="ns-wordmark text-[1.6rem]">
@@ -21,7 +25,11 @@ export function Column({ children }: { children?: ReactNode }) {
         </span>
       </div>
       <div aria-live="polite">
-        {children ? <div className="ns-panel space-y-4 p-4 text-sm sm:p-6">{children}</div> : null}
+        {children ? (
+          <div className={`ns-panel text-sm sm:space-y-4 sm:p-6 ${compact ? "space-y-2.5 p-3" : "space-y-4 p-4"}`}>
+            {children}
+          </div>
+        ) : null}
       </div>
       {children ? <ThemeToggle className="sm:absolute sm:right-6 sm:top-6" /> : null}
     </main>

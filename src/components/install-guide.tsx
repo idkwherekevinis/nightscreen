@@ -1,9 +1,10 @@
 "use client"
 
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import { usePaused, useSession } from "@/components/session"
 import { ToggleRow } from "@/components/toggle-row"
 import { apiFetch } from "@/lib/api"
+import { watchOverflowMore } from "@/lib/overflow-more"
 import type { UpdateStatus } from "@/lib/local-api-contract"
 import { SetupAuthError, setupClient, type SetupAction } from "@/lib/setup-client"
 import {
@@ -48,11 +49,17 @@ export function Command({
   copyName?: string
 }) {
   const [feedback, setFeedback] = useState("")
+  const code = useRef<HTMLElement>(null)
   useEffect(() => {
     if (!feedback) return
     const timeout = setTimeout(() => setFeedback(""), 2400)
     return () => clearTimeout(timeout)
   }, [feedback])
+  useLayoutEffect(() => {
+    const el = code.current
+    if (!el) return
+    return watchOverflowMore(el)
+  }, [shown])
 
   async function copy() {
     try {
@@ -64,14 +71,16 @@ export function Command({
   }
 
   return (
-    <div className="space-y-2 rounded-xl bg-[var(--ns-panel-2)] p-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="font-medium">{label}</span>
-        <button type="button" className={keyClass} onClick={copy} aria-live="polite" aria-label={feedback || copyName}>
+    <div className="space-y-1.5 rounded-xl bg-[var(--ns-panel-2)] p-2.5 sm:space-y-2 sm:p-3">
+      <div className="flex items-center justify-between gap-2">
+        <span className="min-w-0 font-medium">{label}</span>
+        <button type="button" className={`${keyClass} shrink-0`} onClick={copy} aria-live="polite" aria-label={feedback || copyName}>
           {feedback || "Copy"}
         </button>
       </div>
-      <code className="block select-all text-xs [overflow-wrap:anywhere]">{shown}</code>
+      <code ref={code} className="ns-command block max-w-full overflow-x-auto whitespace-nowrap select-all text-xs">
+        {shown}
+      </code>
     </div>
   )
 }
