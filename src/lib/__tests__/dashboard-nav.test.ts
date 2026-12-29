@@ -40,6 +40,7 @@ function sampleStore(activeChannelId: string | null = null): AppStore {
 
 beforeEach(() => {
   ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
+  sessionStorage.clear()
   host = document.createElement("div")
   document.body.append(host)
   root = createRoot(host)
@@ -85,6 +86,7 @@ async function render(store = sampleStore()) {
   await act(async () => {
     root.render(createElement(Dashboard, { initial: store }))
   })
+  expect(host.querySelector(".ns-shell")).not.toBeNull()
 }
 
 function trigger() {

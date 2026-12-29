@@ -51,6 +51,7 @@ function setPlatform(platform: string) {
 
 beforeEach(() => {
   ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
+  sessionStorage.clear()
   host = document.createElement("div")
   document.body.append(host)
   root = createRoot(host)
@@ -97,6 +98,11 @@ async function render(node: ReturnType<typeof createElement>) {
   })
 }
 
+async function renderDashboard(node: ReturnType<typeof createElement>) {
+  await render(node)
+  expect(host.querySelector(".ns-shell")).not.toBeNull()
+}
+
 function stopRow() {
   return host.querySelector("code.ns-command")
 }
@@ -119,7 +125,7 @@ describe("hosted stop row", () => {
 
   it.each(platforms)("appears on the hosted dashboard after pairing (%s)", async (os, platform) => {
     setPlatform(platform)
-    await render(
+    await renderDashboard(
       createElement(SessionContext.Provider, { value: hosted }, createElement(Dashboard, { initial: sampleStore() })),
     )
     expect([...host.querySelectorAll(".ns-kicker")].map((el) => el.textContent)).toContain("stop nightscreen")
@@ -139,7 +145,8 @@ describe("hosted stop row", () => {
 
   it("stays off the local dashboard", async () => {
     setPlatform("MacIntel")
-    await render(createElement(Dashboard, { initial: sampleStore() }))
+    await renderDashboard(createElement(Dashboard, { initial: sampleStore() }))
+    expect(host.querySelector(".ns-shell")).not.toBeNull()
     expect(host.textContent).not.toContain("stop nightscreen")
     expect(host.querySelector("button[aria-label='Copy stop command']")).toBeNull()
     expect(host.textContent).not.toContain(stopCommand("macos"))

@@ -17,6 +17,7 @@ import { Shelf } from "@/components/shelf"
 import { ThemeToggle } from "@/components/theme-toggle"
 import { useDraft } from "@/hooks/use-draft"
 import { usePoll } from "@/hooks/use-poll"
+import { SingleTabGate } from "@/hooks/use-single-tab"
 import { apiErrorMessage, apiFetch, isConnectionMessage } from "@/lib/api"
 import { goToUnlockIfLocked } from "@/lib/locked"
 import { activeChannel, channelLabel, enabledInChannel } from "@/lib/channels"
@@ -39,6 +40,23 @@ const STATUS_POLL_MS = 4000
 const FAILS_BEFORE_LOST = 2
 
 export function Dashboard({
+  initial,
+  remoteUrls = [],
+  lockTabs = true,
+}: {
+  initial: AppStore
+  remoteUrls?: string[]
+  /** False while the hosted site is still on connect or pairing. */
+  lockTabs?: boolean
+}) {
+  return (
+    <SingleTabGate enabled={lockTabs}>
+      <DashboardView initial={initial} remoteUrls={remoteUrls} />
+    </SingleTabGate>
+  )
+}
+
+function DashboardView({
   initial,
   remoteUrls = [],
 }: {

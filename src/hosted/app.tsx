@@ -45,7 +45,11 @@ export function App({ connection, page }: { connection: ConnectionController; pa
                 (state.forgetful ? <Forgetful /> : null),
             }}
           >
-            {page === "remote" ? <Remote initial={initial} /> : <Dashboard initial={initial} remoteUrls={initial.remoteUrls} />}
+            {page === "remote" ? (
+              <Remote initial={initial} />
+            ) : (
+              <Dashboard initial={initial} remoteUrls={initial.remoteUrls} lockTabs={view === "dashboard"} />
+            )}
           </SessionContext>
         </div>
       ) : null}
