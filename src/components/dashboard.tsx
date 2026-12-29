@@ -8,6 +8,7 @@ import { Channels } from "@/components/channels"
 import { Discover } from "@/components/discover"
 import { Drawer } from "@/components/drawer"
 import { Hero } from "@/components/hero"
+import { HostedStopNightscreen } from "@/components/install-guide"
 import { PhoneRemote } from "@/components/phone-remote"
 import { SettingsDrawer } from "@/components/settings"
 import { Logo } from "@/components/logo"
@@ -460,6 +461,8 @@ function DashboardView({
             </div>
             <Shelf store={store} channel={channel} onPatch={patchShow} onRemove={removeShow} onError={reportError} />
           </section>
+
+          {session ? <HostedStopNightscreen /> : null}
         </div>
       </main>
 
