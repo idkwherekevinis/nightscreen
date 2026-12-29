@@ -72,7 +72,7 @@ function LinkMessage({ state, connection }: { state: Connection; connection: Con
         >
           Allow {HOSTED_HOST} to access apps and devices on this computer in your browser&apos;s site settings.
           {state.retryFailed ? " Still can't connect. " : " "}
-          <a className={linkClass} href={state.found?.base ?? `http://localhost:${DEFAULT_PORT}`}>
+          <a className={linkClass} href={`${state.found?.base ?? `http://localhost:${DEFAULT_PORT}`}/local`}>
             Open Nightscreen directly
           </a>
         </Row>

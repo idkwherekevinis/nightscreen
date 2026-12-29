@@ -1,18 +1,9 @@
-import { Dashboard } from "@/components/dashboard"
-import { PairingOverlay } from "@/components/pairing-overlay"
-import { clientStore } from "@/lib/client-store"
-import { remoteUrls } from "@/lib/lan"
-import { readStore } from "@/lib/store"
-
-export const dynamic = "force-dynamic"
+import { headers } from "next/headers"
+import { redirect } from "next/navigation"
+import { ConnectScreen } from "@/components/connect-screen"
+import { isLoopbackHost } from "@/lib/setup"
 
 export default async function Home() {
-  // No play history (server-only, large) and no raw addon URLs (debrid keys).
-  const initial = clientStore(await readStore())
-  return (
-    <>
-      <Dashboard initial={initial} remoteUrls={remoteUrls()} />
-      <PairingOverlay />
-    </>
-  )
+  if (!isLoopbackHost((await headers()).get("host"))) redirect("/remote")
+  return <ConnectScreen />
 }

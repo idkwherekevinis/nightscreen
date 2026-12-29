@@ -68,7 +68,7 @@ export function PairScreen({
             <Button className={mainButtonClass} onClick={() => void pairing.start()}>
               Try again
             </Button>
-            <a className={linkClass} href={base}>
+            <a className={linkClass} href={`${base}/local`}>
               Open it on your computer instead
             </a>
           </Actions>

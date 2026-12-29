@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react"
 import { formatCountdown, useNow } from "@/hooks/use-now"
 import type { PendingPairingResponse } from "@/lib/local-api-contract"
 
-type PendingCode = Extract<PendingPairingResponse, { state: "pending" }>
+export type PendingCode = Extract<PendingPairingResponse, { state: "pending" }>
 
 const PENDING_URL = "/api/pairing/pending"
 const WAIT_SECONDS = 25
@@ -33,8 +33,9 @@ export function PairingOverlay() {
  * Long-polls for as long as the page is open, hidden tabs too: the visitor is
  * usually on the hosted tab when the code arrives.
  */
-async function follow(signal: AbortSignal, onChange: (next: PendingPairingResponse) => void) {
+export async function follow(signal: AbortSignal, onChange: (next: PendingPairingResponse) => void) {
   let since: string | null = null
+  let seen: string | null = null
   let retry = FIRST_RETRY_MS
   while (!signal.aborted) {
     try {
@@ -48,8 +49,8 @@ async function follow(signal: AbortSignal, onChange: (next: PendingPairingRespon
       const next = (await res.json()) as PendingPairingResponse
       if (signal.aborted) return
       retry = FIRST_RETRY_MS
-      if (next.version !== since) onChange(next)
-      since = next.version
+      if (next.version !== seen) onChange(next)
+      since = seen = next.version
     } catch {
       // Not running, or too old to pair: ask less and less often.
       since = null
@@ -117,13 +118,7 @@ function CodeCard({ code, onClose }: { code: PendingCode; onClose: () => void })
         <p id="pairing-title" className="text-sm text-[var(--ns-muted)]">
           Enter this code on <span className="text-[var(--ns-ink)]">{new URL(code.origin).host}</span>
         </p>
-        <p
-          className="flex gap-[0.35em] tabular-nums text-[clamp(2.75rem,13vw,4.5rem)] leading-none tracking-[0.08em]"
-          aria-label={[...code.code].join(" ")}
-        >
-          <span>{code.code.slice(0, 3)}</span>
-          <span>{code.code.slice(3)}</span>
-        </p>
+        <PairingCode code={code.code} />
         <p className="text-sm tabular-nums text-[var(--ns-muted)]">Expires in {formatCountdown(left)}</p>
         <button
           type="button"
@@ -140,5 +135,17 @@ function CodeCard({ code, onClose }: { code: PendingCode; onClose: () => void })
         ) : null}
       </div>
     </dialog>
+  )
+}
+
+export function PairingCode({ code }: { code: string }) {
+  return (
+    <p
+      className="flex gap-[0.35em] tabular-nums text-[clamp(2.75rem,13vw,4.5rem)] leading-none tracking-[0.08em]"
+      aria-label={[...code].join(" ")}
+    >
+      <span>{code.slice(0, 3)}</span>
+      <span>{code.slice(3)}</span>
+    </p>
   )
 }

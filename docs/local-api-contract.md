@@ -90,12 +90,12 @@ build. Rerunning the installer is not an update.
 
 ### 1.4 Will the local server keep serving the full dashboard?
 
-**Today:** src/app/page.tsx, remote/page.tsx and unlock/page.tsx are served by the local
-Next server, including inside Electron (desktop/main.cjs loads http://127.0.0.1:<port>).
-
-**Proposed:** yes. Keep /, /remote and /unlock and their server-side reads. They remain
-the browser fallback, the Electron UI, the Wi-Fi phone remote, and the checkout development
-UI. Local same-origin requests keep their current URLs, authentication and responses.
+The local Next server serves /, /local, /remote and /unlock, including inside Electron
+(desktop/main.cjs loads http://127.0.0.1:<port>). The hosted site is the dashboard. On
+localhost, / only shows a pairing code, or opens the hosted site when any browser is
+already paired; on any other host it redirects to /remote. /local keeps the full dashboard as
+the browser fallback and the checkout development UI. /remote is the Wi-Fi phone remote.
+Local same-origin requests keep their current URLs, authentication and responses.
 
 ### 1.5 How are pre-refactor installs detected?
 
@@ -306,9 +306,11 @@ responses in write receipts.
 
 ### Where the code appears (local frontend work required)
 
-- **Dashboard overlay:** add a pairing overlay to the local dashboard, shared by the
-  browser at localhost and the Electron window. It shows the six characters as two groups
-  of three, the requesting site (nightscreen.wherekevin.is), a countdown, and **Cancel**.
+- **Connect screen:** localhost / shows the pending code, the site to enter it on and a
+  countdown. It has no Cancel.
+- **Dashboard overlay:** the local dashboard at /local has a pairing overlay. It shows the
+  six characters as two groups of three, the requesting site (nightscreen.wherekevin.is), a
+  countdown, and **Cancel**.
   It calls the local-only long poll below. It opens when state becomes pending, updates
   immediately when a new start replaces the code, and closes on paired. On cancelled or
   expired it closes as well. Don't render it in the hosted frontend or on /remote.
@@ -317,8 +319,8 @@ responses in write receipts.
   the call fails, pairing still proceeds. When pairing ends early, a later mpv message
   may still be visible briefly; clearing it is optional.
 - This requires a frontend change to the local UI as well as the backend. If neither the
-  local dashboard nor mpv is open, the hosted enter-code screen offers a link to open
-  http://localhost:3847 so the user can read the code.
+  connect screen, local dashboard nor mpv is open, the hosted enter-code screen offers a
+  link to open http://localhost:3847 so the user can read the code.
 
 To show the requesting site, the local-only pending response also includes origin while
 pending.
@@ -551,7 +553,7 @@ it isn't required for this contract.
 
 | Current code | What it does | Hosted replacement |
 | --- | --- | --- |
-| src/app/page.tsx | Dynamic server component; readStore(), clientStore(), lanAddresses(), PORT | GET /api/status, with remoteUrls |
+| src/app/local/page.tsx | Dynamic server component; readStore(), clientStore(), lanAddresses(), PORT | GET /api/status, with remoteUrls |
 | src/app/remote/page.tsx | Dynamic server component; clientStore(await readStore()) | GET /api/status |
 | src/app/unlock/page.tsx | Reads next and sanitizes it with safeNextPath | No hosted unlock page; hosted users pair with a code |
 | src/app/layout.tsx, src/app/manifest.ts | Static metadata, theme bootstrap; manifest for /remote | Export as static files; keep theme behavior |

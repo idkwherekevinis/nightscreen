@@ -100,7 +100,7 @@ export function OfflineScreen({ state, connection }: Props) {
 
 export function BlockedScreen({ state, connection }: Props) {
   const confirmed = state.view === "blocked"
-  const direct = state.found?.base ?? `http://localhost:${DEFAULT_PORT}`
+  const direct = `${state.found?.base ?? `http://localhost:${DEFAULT_PORT}`}/local`
   return (
     <Column>
       <Heading focus={state.byUser}>

@@ -420,11 +420,13 @@ export function Remote({ initial }: { initial: AppStore }) {
           </p>
         ) : null}
 
-        <div className="mt-auto flex flex-col items-center gap-3 pt-3">
-          <Link href="/" className="py-2 text-sm text-[var(--ns-muted)] underline-offset-4 hover:underline">
-            Open the full panel
-          </Link>
-        </div>
+        {session ? (
+          <div className="mt-auto flex flex-col items-center gap-3 pt-3">
+            <Link href="/" className="py-2 text-sm text-[var(--ns-muted)] underline-offset-4 hover:underline">
+              Open the full panel
+            </Link>
+          </div>
+        ) : null}
       </main>
     </div>
   )
