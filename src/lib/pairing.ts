@@ -1,7 +1,6 @@
 import { randomBytes, randomInt } from "crypto"
 import { activePairings, issueToken } from "@/lib/hosted-pairings"
 import type { PendingPairingResponse } from "@/lib/local-api-contract"
-import { showText } from "@/lib/mpv-ipc"
 import { tokensMatch } from "@/lib/setup"
 
 const ALPHABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ"
@@ -106,8 +105,6 @@ export function startPairing(
   const id = randomBytes(24).toString("hex")
   const expiresAt = Date.now() + CODE_TTL_MS
   transition({ id, code, match, origin, expiresAt, failures: 0, approved: false })
-  showText(`Nightscreen pairing code: ${code.slice(0, 3)} ${code.slice(3)}`, CODE_TTL_MS).catch(() => {
-  })
   return { ok: true, id, expiresAt: new Date(expiresAt).toISOString() }
 }
 

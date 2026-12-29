@@ -265,22 +265,42 @@ origin from section 5. Missing or disallowed origins return 403.
    Alphabet: **23456789ABCDEFGHJKMNPQRSTUVWXYZ**. It excludes 0, O, 1, I and L.
 3. Atomically replace any previous attempt, including a pending code. Bind the new attempt
    to the request's Origin. It expires 120 seconds after creation.
-4. Update the local overlay and, if mpv is open, show the code on the TV.
+4. Update the local overlay.
 5. Return 200 **{ "id": "<random id>", "expiresAt": "<ISO time>" }**. Never return the
    pairing code or a token from this endpoint.
 
 match is optional: six characters from the same alphabet, picked by the hosted site and
 shown there. GET /api/pairing/pending returns it so the local approve card can show the
 same characters. It is only a visual check, never the secret code; anything else is 400.
+Pairing does not show the secret code, or the match code, on the TV.
 
 The frontend calls start only when the user clicks **Connect**, **Connect again** or
 **Get a new code**. Never start automatically, including after revocation or expiry.
 
-### POST /api/pairing/confirm (new, no token)
+### Approve
 
-Body: **{ "id": "<pairing id>", "code": "<entered code>" }**. Same Host, Origin, JSON and
-API-version requirements as start. The Origin must also match the origin that started
-this attempt.
+This is the primary flow. The hosted site picks a match, shows it, and calls start with
+**{ "match" }**. The local approve card shows the same match. The user clicks Approve
+on this computer. The hosted site then confirms with **{ "id" }**.
+
+**POST /api/pairing/confirm** with body **{ "id" }** and no code waits up to 25 seconds
+for that click. Same Host, Origin, JSON and API-version requirements as start. The Origin
+must also match the origin that started this attempt. It returns 200 with the token
+(state becomes paired), **202 { "state": "waiting" }** to call again, or 410 code_expired
+when the attempt expired, was replaced or cancelled, or came from another origin. These
+calls don't count toward the confirmation limit, since there is nothing to guess.
+
+**POST /api/pairing/approve** is local only: loopback Host and the same-origin check used
+by GET /api/pairing/pending, no CORS, never in the hosted endpoint list. Body
+**{ "version" }** from the latest pending poll, so a stale card can't approve a newer
+request. It returns 200 **{ "approved": true }**, or 410 code_expired when nothing is
+pending or the version moved. "Not me" is DELETE /api/pairing/pending.
+
+### Typed code (fallback)
+
+POST /api/pairing/confirm with **{ "id": "<pairing id>", "code": "<entered code>" }**
+is still supported. Same Host, Origin, JSON and API-version requirements as start. The
+Origin must also match the origin that started this attempt.
 
 - Normalize the code on both sides by removing whitespace and hyphens and converting to
   uppercase, so "abc-234", "ABC 234" and a pasted "abc234" are equivalent. Reject a
@@ -302,41 +322,22 @@ this attempt.
   atomically. Set the local state to paired.
 - Return 200 **{ "token": "<64 hex characters>", "expiresAt": null }**.
 
-### Approve instead of typing
-
-Body **{ "id" }** with no code makes confirm wait up to 25 seconds for the click on the
-local approve card. It returns 200 with the token (state becomes paired), **202
-{ "state": "waiting" }** to call again, or 410 code_expired when the attempt expired, was
-replaced or cancelled, or came from another origin. These calls don't count toward the
-confirmation limit, since there is nothing to guess.
-
-**POST /api/pairing/approve** is local only: loopback Host and the same-origin check used
-by GET /api/pairing/pending, no CORS, never in the hosted endpoint list. Body
-**{ "version" }** from the latest pending poll, so a stale card can't approve a newer
-request. It returns 200 **{ "approved": true }**, or 410 code_expired when nothing is
-pending or the version moved. "Not me" is DELETE /api/pairing/pending.
-
 All pairing errors use the standard body in section 2. None of them removes a different
 saved token.
 
 If the confirmation response is lost, the user starts pairing again. Don't store pairing
 responses in write receipts.
 
-### Where the code appears (local frontend work required)
+### Where the request appears (local frontend work required)
 
 - **Dashboard overlay:** add a pairing overlay to the local dashboard, shared by the
-  browser at localhost and the Electron window. It shows the six characters as two groups
-  of three, the requesting site (nightscreen.wherekevin.is), a countdown, and **Cancel**.
-  It calls the local-only long poll below. It opens when state becomes pending, updates
-  immediately when a new start replaces the code, and closes on paired. On cancelled or
-  expired it closes as well. Don't render it in the hosted frontend or on /remote.
-- **TV overlay:** reuse showText in src/lib/mpv-ipc.ts to display the same code over an
-  open mpv player for up to 120 seconds. This is best-effort: if mpv isn't running, or
-  the call fails, pairing still proceeds. When pairing ends early, a later mpv message
-  may still be visible briefly; clearing it is optional.
-- This requires a frontend change to the local UI as well as the backend. If neither the
-  local dashboard nor mpv is open, the hosted enter-code screen offers a link to open
-  http://localhost:3847 so the user can read the code.
+  browser at localhost and the Electron window. It shows the match code, the requesting
+  site (nightscreen.wherekevin.is), a countdown, **Approve**, and **Not me**. It calls
+  the local-only long poll below. It opens when state becomes pending, updates
+  immediately when a new start replaces the request, and closes on paired. On cancelled
+  or expired it closes as well. Don't render it in the hosted frontend or on /remote.
+- If the local dashboard is not open, the hosted pairing screen offers a link to open
+  http://localhost:3847 so the user can approve there.
 
 To show the requesting site, the local-only pending response also includes origin while
 pending.
@@ -774,9 +775,8 @@ site reaches a desktop app that moved ports. Don't deploy until Kevin says deplo
   into entering the displayed code, or steal a token already stored in the browser. Another
   allowed origin can replace a pending code by starting again, within the rate limit.
   The local overlay shows which origin requested the code.
-- **Showing the code:** if neither the local dashboard nor mpv is open, the user must open
-  the local dashboard. With Wi-Fi access on, that dashboard may itself require the PIN;
-  Electron doesn't need it, and the mpv overlay shows the code without it.
+- **Approving the request:** if the local dashboard is not open, the user must open it.
+  With Wi-Fi access on, that dashboard may itself require the PIN; Electron doesn't need it.
 - **Local overlay implementation:** the local dashboard needs a new long-polling overlay.
   Each open local dashboard holds one request for up to 25 seconds; close it when the page
   unloads.
