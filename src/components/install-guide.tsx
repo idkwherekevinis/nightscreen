@@ -232,8 +232,8 @@ function InstallDialog({ onClose }: { onClose: () => void }) {
       <div key={os} className="space-y-2">
         <Command
           label={os === "windows" ? "Run in PowerShell" : os === "linux"
-            ? "Run in Terminal (Arch / CachyOS)"
-            : "Run in Terminal (Homebrew required)"}
+            ? "Run in Terminal (Linux)"
+            : "Run in Terminal (macOS)"}
           command={oneLiner}
         />
         <details>

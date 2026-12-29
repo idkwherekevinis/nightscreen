@@ -2,7 +2,7 @@ import { Command, browserOs } from "@/components/install-guide"
 import { SETUP_COMMANDS, type SetupOs } from "@/lib/setup-contract"
 import { Disclosure } from "./screen"
 
-const UNIX = "macOS and Linux (Arch / CachyOS)"
+const UNIX = "macOS and Linux"
 const WINDOWS = "Windows (PowerShell)"
 
 /** The visitor's own system first. */
@@ -32,11 +32,7 @@ export function InstallCommands() {
       </div>
       <p className="text-sm text-[var(--ns-muted)]">
         Run the command in Terminal on macOS or Linux, or PowerShell on Windows. It also starts Nightscreen if it&apos;s
-        already installed. macOS needs{" "}
-        <a className="text-[var(--ns-link)] underline underline-offset-4" href="https://brew.sh">
-          Homebrew
-        </a>
-        .
+        already installed.
       </p>
       <Disclosure label="From a checkout">
         {ownFirst(
