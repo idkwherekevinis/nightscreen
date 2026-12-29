@@ -538,7 +538,8 @@ body,
 
 .ns-channel .ns-channel-name {
   min-width: 0;
-  flex: 1;
+  flex: 0 1 auto;
+  max-width: calc(100% - 2rem);
   font-size: inherit;
   font-weight: inherit;
   color: inherit;
@@ -555,7 +556,8 @@ body,
 
 /* Inline rename: same type as the name it replaces, so the row doesn't jump. */
 .ns-channel-name {
-  display: block;
+  display: inline-block;
+  width: auto;
   max-width: 100%;
   overflow: hidden;
   padding: 0;
@@ -563,7 +565,7 @@ body,
   background: transparent;
   color: inherit;
   font: inherit;
-  font-weight: 500;
+  font-weight: inherit;
   line-height: inherit;
   text-align: left;
   text-overflow: ellipsis;
@@ -572,10 +574,13 @@ body,
 }
 
 .ns-channel-name-input {
+  field-sizing: content;
+  min-width: 4ch;
   overflow: visible;
   text-overflow: clip;
   white-space: pre;
-  border-bottom: 1.5px solid var(--ns-line-strong);
+  cursor: text;
+  border-bottom: 1.5px solid var(--ns-ink);
   outline: none;
 }
 
