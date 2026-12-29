@@ -64,12 +64,12 @@ const WINDOWS_STEPS =
 /** The update command, for the folder it is really in when that's known. */
 export function updateCommand(os: SetupOs, installDir: string | null): string {
   if (os === "windows") {
-    const folder = installDir ? `'${installDir.replaceAll("'", "''")}'` : '"$HOME\\code\\personal\\stremio-anime-tv"'
+    const folder = installDir ? `'${installDir.replaceAll("'", "''")}'` : '"$HOME\\nightscreen"'
     return `cd ${folder}; ${WINDOWS_STEPS}`
   }
   const folder = installDir
     ? `'${installDir.replaceAll("'", `'\\''`)}'`
-    : '"$HOME/code/personal/stremio-anime-tv"'
+    : '"$HOME/nightscreen"'
   return `cd ${folder} && ${UNIX_STEPS}`
 }
 

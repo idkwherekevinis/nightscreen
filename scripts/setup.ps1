@@ -13,7 +13,7 @@
 
 $ErrorActionPreference = "Stop"
 $RepoUrl = "https://github.com/idkwherekevinis/nightscreen.git"
-$CloneDir = if ($env:NIGHTSCREEN_DIR) { $env:NIGHTSCREEN_DIR } else { Join-Path $HOME "code\personal\stremio-anime-tv" }
+$CloneDir = if ($env:NIGHTSCREEN_DIR) { $env:NIGHTSCREEN_DIR } else { Join-Path $HOME "nightscreen" }
 $Port = if ($env:NIGHTSCREEN_PORT) { $env:NIGHTSCREEN_PORT } else { "3847" }
 $AppUrl = "http://localhost:$Port"
 $SiteUrl = "https://nightscreen.wherekevin.is"

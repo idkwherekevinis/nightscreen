@@ -13,7 +13,7 @@
 set -euo pipefail
 
 REPO_URL="https://github.com/idkwherekevinis/nightscreen.git"
-CLONE_DIR="${NIGHTSCREEN_DIR:-$HOME/code/personal/stremio-anime-tv}"
+CLONE_DIR="${NIGHTSCREEN_DIR:-$HOME/nightscreen}"
 PORT="${NIGHTSCREEN_PORT:-3847}"
 APP_URL="http://localhost:${PORT}"
 SITE_URL="https://nightscreen.wherekevin.is"
