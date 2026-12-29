@@ -11,7 +11,16 @@ const MAX_STARTS = 5
 const MAX_CONFIRMS = 10
 const MAX_FAILURES = 5
 
-type Attempt = { id: string; code: string; origin: string; expiresAt: number; failures: number }
+type Attempt = {
+  id: string
+  code: string
+  /** Picked by the hosted site and shown on both sides so the user approves the right request. */
+  match: string | null
+  origin: string
+  expiresAt: number
+  failures: number
+  approved: boolean
+}
 type Ended = "idle" | "paired" | "cancelled" | "expired"
 
 type State = {
@@ -85,15 +94,18 @@ function take(used: number[], max: number): number {
   return 0
 }
 
+export const MATCH_PATTERN = /^[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{6}$/
+
 export function startPairing(
   origin: string,
+  match: string | null = null,
 ): { ok: true; id: string; expiresAt: string } | { ok: false; retryAfterSeconds: number } {
   const wait = take(state().starts, MAX_STARTS)
   if (wait) return { ok: false, retryAfterSeconds: wait }
   const code = Array.from({ length: 6 }, () => ALPHABET[randomInt(ALPHABET.length)]).join("")
   const id = randomBytes(24).toString("hex")
   const expiresAt = Date.now() + CODE_TTL_MS
-  transition({ id, code, origin, expiresAt, failures: 0 })
+  transition({ id, code, match, origin, expiresAt, failures: 0, approved: false })
   showText(`Nightscreen pairing code: ${code.slice(0, 3)} ${code.slice(3)}`, CODE_TTL_MS).catch(() => {
   })
   return { ok: true, id, expiresAt: new Date(expiresAt).toISOString() }
@@ -122,14 +134,75 @@ export function confirmPairing(input: { id: string; code: string }, origin: stri
   return { result: "paired", token }
 }
 
+/**
+ * The click on the local approve card. version pins it to the request the card showed,
+ * so a stale card can't approve a newer one.
+ */
+export function approvePairing(version: string): "approved" | "expired" {
+  expireOverdue()
+  const s = state()
+  if (!s.pending || `${s.prefix}-${s.seq}` !== version) return "expired"
+  s.pending.approved = true
+  wake(s)
+  return "approved"
+}
+
+type ClaimResult = { result: "paired"; token: string } | { result: "waiting" } | { result: "expired" }
+
+/** Must stay synchronous from check to consume, like confirmPairing. */
+function claim(id: string, origin: string): ClaimResult {
+  expireOverdue()
+  const { pending } = state()
+  if (!pending || pending.id !== id || pending.origin !== origin) return { result: "expired" }
+  if (!pending.approved) return { result: "waiting" }
+  const token = issueToken(origin)
+  transition("paired")
+  return { result: "paired", token }
+}
+
+/** The hosted site's half of approve pairing: hold until the local click, expiry or waitMs. */
+export async function claimPairing(
+  id: string,
+  origin: string,
+  waitMs: number,
+  signal: AbortSignal,
+): Promise<ClaimResult> {
+  const s = state()
+  const until = Date.now() + waitMs
+  for (;;) {
+    const result = claim(id, origin)
+    const left = until - Date.now()
+    if (result.result !== "waiting" || left <= 0 || signal.aborted || s.shuttingDown) return result
+    await new Promise<void>((resolve) => {
+      const done = () => {
+        clearTimeout(timer)
+        s.waiters.delete(done)
+        signal.removeEventListener("abort", done)
+        resolve()
+      }
+      const timer = setTimeout(done, left)
+      s.waiters.add(done)
+      signal.addEventListener("abort", done)
+    })
+  }
+}
+
 export function pendingPairing(): PendingPairingResponse {
   expireOverdue()
   const { prefix, seq, pending, ended } = state()
   const version = `${prefix}-${seq}`
   const pairedBrowsers = activePairings()
   if (!pending) return { version, state: ended, pairedBrowsers }
-  const { code, origin, expiresAt } = pending
-  return { version, state: "pending", code, expiresAt: new Date(expiresAt).toISOString(), origin, pairedBrowsers }
+  const { code, match, origin, expiresAt } = pending
+  return {
+    version,
+    state: "pending",
+    code,
+    match,
+    expiresAt: new Date(expiresAt).toISOString(),
+    origin,
+    pairedBrowsers,
+  }
 }
 
 export function cancelPairing(): PendingPairingResponse {
