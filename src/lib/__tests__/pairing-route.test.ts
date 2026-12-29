@@ -135,7 +135,7 @@ describe("pairing", () => {
     const local = await localState()
     expect(local).toMatchObject({ state: "pending", origin: HOSTED, expiresAt: body.expiresAt })
     expect(local.code).toMatch(/^[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{6}$/)
-    expect(shown).toEqual([expect.stringContaining(`${local.code.slice(0, 3)} ${local.code.slice(3)}`)])
+    expect(shown).toEqual([])
 
     const typed = ` ${local.code.slice(0, 3).toLowerCase()}-${local.code.slice(3).toLowerCase()} `
     const res = await confirm({ id: body.id, code: typed })
