@@ -5,7 +5,9 @@ import type { AnimeIdsHints } from "@/lib/anime-ids"
 import {
   activeChannel,
   activeChannelKey,
+  channelHasShow,
   channelLabel,
+  channelPolicy,
   channelView,
   emptyChannelMessage,
   enabledInChannel,
@@ -30,6 +32,7 @@ import {
   effectiveBinge,
   effectiveOrder,
   episodeAllowed,
+  episodeMinutes,
   excludeEpisode,
   playableEpisodes,
 } from "@/lib/show-settings"
@@ -293,7 +296,7 @@ function nextContinueEpisode(
  * again while the show has any other. Random order is a smart shuffle that
  * favours episodes not played lately (see shuffle.ts).
  */
-function chooseEpisode(
+export function chooseEpisode(
   store: AppStore,
   show: AllowlistedShow,
   episodes: Episode[],
@@ -344,7 +347,7 @@ async function loadEpisodes(show: AllowlistedShow, skipSpecials: boolean): Promi
 }
 
 /** The show's episodes that its own settings (seasons, never-pick list) let play. */
-async function playableFor(
+export async function playableFor(
   show: AllowlistedShow,
   skipSpecials: boolean,
   policy?: Pick<PlaybackPolicy, "skipFiller" | "skipRecaps">,
@@ -688,7 +691,8 @@ async function announceUpNext(gen: number, launchId: string) {
 async function planNextPick(gen: number, launchId: string): Promise<Target | null> {
   const state = orchState()
   if (state.upNext?.launchId === launchId) return state.upNext.target
-  const store = channelView(await readStore())
+  const shelf = await readStore()
+  const store = channelView(shelf)
   if (!store.runtime.running || store.runtime.nowPlaying?.launchId !== launchId) return null
   // Turned off in Behavior since this episode started.
   if (!store.policy.upNext) return null
@@ -698,6 +702,7 @@ async function planNextPick(gen: number, launchId: string): Promise<Target | nul
     return null
   }
   const target =
+    (await lineupTarget(shelf)) ??
     (store.runtime.bingeRemaining <= 0 ? warmTarget(store) : null) ??
     (await pickNextTarget(store).catch(() => null))
   if (!target || !isCurrentGeneration(gen)) return null
@@ -717,6 +722,48 @@ type Target = {
   episode: Episode
   bingeRemainingAfter: number
   forceNewShow: boolean
+}
+
+function activeLineup(store: AppStore) {
+  const id = activeChannelKey(store)
+  return store.lineups?.find((lineup) => lineup.channelId === id)
+}
+
+async function lineupTarget(store: AppStore, forceNewShow = false, resume?: ResumePoint) {
+  const lineup = activeLineup(store)
+  if (!lineup) return null
+  const channel = activeChannel(store)
+  const { runtime } = store
+  const policy = channelPolicy(store.policy, channel)
+  for (const row of [...lineup.entries, ...lineup.reserve]) {
+    const playing = row.status === "playing"
+    if (playing && forceNewShow) continue
+    const show = store.shows.find((s) => s.id === row.showId && s.enabled)
+    if (!show || (channel && row.source !== "shelf" && !channelHasShow(channel, show))) continue
+    const current = playing ? runtime.nowPlaying?.episodeId : resume?.episodeId
+    const index = current ? row.episodeIds.indexOf(current) : -1
+    const offset = index < 0 ? 0 : index + Number(playing)
+    if (offset >= row.episodeIds.length) continue
+    const episodes = await playableFor(show, policy.skipSpecials, policy)
+    for (let i = offset; i < row.episodeIds.length; i++) {
+      const episode = episodes.find((ep) => ep.id === row.episodeIds[i])
+      if (episode) return {
+        show, episode, batchId: row.id,
+        bingeRemainingAfter: row.episodeIds.length - i - 1,
+        forceNewShow: !playing,
+      }
+    }
+  }
+  return null
+}
+
+function releaseBatch(store: AppStore) {
+  const lineup = activeLineup(store)
+  const first = lineup?.entries[0]
+  if (!lineup || first?.status !== "playing") return
+  first.status = "queued"
+  lineup.revision++
+  lineup.updatedAt = new Date().toISOString()
 }
 
 /**
@@ -796,12 +843,14 @@ async function warmNextShow(currentShowId: string) {
   state.prefetching = true
   const gen = state.generation
   try {
-    const store = channelView(await readStore())
+    const shelf = await readStore()
+    const store = channelView(shelf)
     if (!store.runtime.running || store.runtime.nowPlaying?.showId !== currentShowId) {
       return
     }
     // Always prefetch as a show hop so the expensive path is warm.
-    const target = await pickNextTarget(store, { forceNewShow: true }).catch(() => null)
+    const target = await lineupTarget(shelf, true) ??
+      await pickNextTarget(store, { forceNewShow: true }).catch(() => null)
     if (!target || gen !== state.generation) return
 
     let prepared: PreparedStream | null = null
@@ -1059,7 +1108,7 @@ function playInBackground(
           if (!launch.mock) {
             np.advanceAt = advanceAtFrom(
               Date.now() - startAtSec * 1000,
-              episode.runtimeMinutes ?? show.runtimeMinutes ?? 22,
+              episodeMinutes(show, episode),
               store.policy.advanceBufferMinutes,
             )
           }
@@ -1075,7 +1124,7 @@ function playInBackground(
             // Runtime, not advanceAt: that one includes the buffer minutes.
             showPresence(np, {
               startedAtMs: Date.now() - startAtSec * 1000,
-              runtimeMinutes: episode.runtimeMinutes ?? show.runtimeMinutes ?? 22,
+              runtimeMinutes: episodeMinutes(show, episode),
               film: show.kind === "movie",
             })
           }
@@ -1117,6 +1166,7 @@ function playInBackground(
  * what is playing.
  */
 type Played = {
+  batchId?: string
   store: AppStore
   gen: number
   start: () => void
@@ -1135,8 +1185,7 @@ async function playEpisode(
     show.kind === "movie"
       ? `stremio:///detail/movie/${show.imdbId}/${show.imdbId}?autoPlay=true`
       : buildEpisodeDeepLink(show.imdbId, episode.season, episode.episode)
-  const runtimeMinutes =
-    episode.runtimeMinutes ?? show.runtimeMinutes ?? 22
+  const runtimeMinutes = episodeMinutes(show, episode)
   const advanceAt = advanceAtFrom(
     Date.now() - startAtSec * 1000,
     runtimeMinutes,
@@ -1206,6 +1255,23 @@ function launchKey(entry: LaunchLogEntry): string {
 async function persistPlayback(played: Played): Promise<AppStore> {
   const snap = played.store
   return updateStore((s) => {
+    const lineup = activeLineup(s)
+    if (lineup && lineup.channelId === activeChannelKey(snap)) {
+      const rows = [...lineup.entries, ...lineup.reserve]
+      const index = rows.findIndex((row) => row.id === played.batchId)
+      if (index >= 0) {
+        const [batch] = rows.splice(index, 1)
+        if (rows[0]?.status === "playing") rows.shift()
+        batch.status = "playing"
+        rows.unshift(batch)
+        lineup.entries = rows.splice(0, Math.max(1, lineup.entries.length))
+        lineup.reserve = rows
+      } else if (lineup.entries[0]?.status === "playing") {
+        lineup.entries.shift()
+      }
+      lineup.revision++
+      lineup.updatedAt = new Date().toISOString()
+    }
     s.runtime.running = snap.runtime.running
     s.runtime.startedAt = snap.runtime.startedAt
     s.runtime.nowPlaying = snap.runtime.nowPlaying
@@ -1234,11 +1300,20 @@ async function persistPlayback(played: Played): Promise<AppStore> {
  * knows which attempt failed if this throws.
  */
 async function chooseAndPlay(
-  store: AppStore,
+  shelf: AppStore,
   gen: number,
   opts?: { forceNewShow?: boolean; resume?: ResumePoint },
 ): Promise<Played> {
   const resume = opts?.resume
+  const store = channelView(shelf)
+  const planned = await lineupTarget(shelf, opts?.forceNewShow, resume)
+  if (planned) {
+    const { show, episode, batchId, bingeRemainingAfter } = planned
+    const slot = takePrefetchFor(store, show.id, episode.id)
+    const position = resume?.episodeId === episode.id ? resume.positionSec : 0
+    const played = await playEpisode(store, show, episode, bingeRemainingAfter, slot?.prepared ?? null, gen, position)
+    return { ...played, batchId }
+  }
   const resumeShow = resume && store.shows.find((s) => s.id === resume.showId && s.enabled)
   const skipSpecials = store.policy.skipSpecials
   const all = resumeShow ? await loadEpisodes(resumeShow, skipSpecials).catch(() => []) : []
@@ -1550,7 +1625,7 @@ export async function startTv(): Promise<AppStore> {
 
   const gen = ++state.generation
   try {
-    const played = await chooseAndPlay(channelView(store), gen, { resume })
+    const played = await chooseAndPlay(store, gen, { resume })
     // Stop (or another action) may have landed while episodes were loading.
     if (!isCurrentGeneration(played.gen)) return readStore()
     store = await persistPlayback(played)
@@ -1597,6 +1672,7 @@ export async function stopTv(opts?: {
   void releaseEngines(STREAM_SERVER)
   return updateStore((store) => {
     const wasRunning = store.runtime.running
+    releaseBatch(store)
     store.runtime.running = false
     delete store.runtime.sleep
     if (wasRunning && resume) store.runtime.resume = resume
@@ -1716,7 +1792,7 @@ export async function advance(
   const gen = ++state.generation
   try {
     // "ended" follows normal binge rules; skip-show always hops.
-    const played = await chooseAndPlay(channelView(store), gen, { forceNewShow: reason === "skip-show" })
+    const played = await chooseAndPlay(store, gen, { forceNewShow: reason === "skip-show" })
     if (!isCurrentGeneration(played.gen)) return readStore()
     state.pickFailStreak = 0
     store = await persistPlayback(played)
@@ -1902,6 +1978,7 @@ export async function switchChannel(channelId: string | null, opts?: { now?: boo
     if (channelId !== null && !target) throw new ChannelError("That channel doesn't exist any more.", 404)
     if (target && enabledInChannel(s, target) === 0) throw new ChannelError(emptyChannelMessage(target), 400)
     changed = activeChannelKey(s) !== (target?.id ?? null)
+    if (changed) releaseBatch(s)
     s.runtime.activeChannelId = target?.id ?? null
     if (!changed) return
     // A binge of the old channel's show ends here: the next pick is the new channel's.

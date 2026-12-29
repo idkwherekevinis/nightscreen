@@ -1,3 +1,5 @@
+import type { Lineup, LineupHours } from "./lineup-contract"
+
 export type Episode = {
   id: string
   season: number
@@ -55,6 +57,8 @@ export type AllowlistedShow = {
 }
 
 export type PlaybackPolicy = {
+  lineupHours: LineupHours
+  tmdbKey?: string
   /** Episodes to binge within one show before hopping to another. */
   bingeCount: number
   /** Prefer picking a random episode vs continuing from last. */
@@ -238,6 +242,8 @@ export type Channel = {
 }
 
 export type AppStore = {
+  lineups?: Lineup[]
+  upcomingMatches?: Record<string, string>
   shows: AllowlistedShow[]
   /**
    * Channels made in the panel. Missing (stores from before channels): only
@@ -264,6 +270,7 @@ export type AppStore = {
 export type PlayHistory = Record<string, Record<string, number>>
 
 export const DEFAULT_POLICY: PlaybackPolicy = {
+  lineupHours: 4,
   bingeCount: 3,
   mode: "random-episode",
   skipSpecials: true,

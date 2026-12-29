@@ -1,6 +1,10 @@
 import { forClient } from "@/lib/shuffle"
 import { publicSource } from "@/lib/sources"
-import type { AppStore } from "@/lib/types"
+import type { AppStore, PlaybackPolicy } from "@/lib/types"
+
+export function publicPolicy({ tmdbKey, ...policy }: PlaybackPolicy) {
+  return { ...policy, tmdbKeySet: !!tmdbKey }
+}
 
 /**
  * The store as anything outside the server sees it: an API answer or the
@@ -8,10 +12,12 @@ import type { AppStore } from "@/lib/types"
  * - the play history is left out (only for picking, and large);
  * - saved addon URLs are redacted, since they can hold debrid keys.
  */
-export function clientStore<T extends object>(store: T): Omit<T, "history"> {
-  const rest = forClient(store)
-  const sources = (rest as { sources?: unknown }).sources
+export function clientStore<T extends Partial<AppStore>>(store: T) {
+  const rest = { ...forClient(store) }
+  if (rest.policy) rest.policy = publicPolicy(rest.policy)
+  if ("lineups" in rest) delete rest.lineups
+  if ("upcomingMatches" in rest) delete rest.upcomingMatches
+  const sources = rest.sources
   if (!Array.isArray(sources)) return rest
-  type Row = NonNullable<AppStore["sources"]>[number]
-  return { ...rest, sources: sources.map((row: Row) => publicSource(row)) }
+  return { ...rest, sources: sources.map((row) => publicSource(row)) }
 }

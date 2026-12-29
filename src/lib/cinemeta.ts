@@ -37,6 +37,7 @@ export type CinemetaSeriesMeta = {
   videos?: Array<{
     id: string
     name?: string
+    runtime?: string
     season?: number
     episode?: number
     number?: number
@@ -47,12 +48,12 @@ export type CinemetaSeriesMeta = {
  * Minutes from Cinemeta's runtime text: "24 min", "130 min", "1h", "2h 10min".
  * Hours and minutes are added up, so a long film isn't cut to its minutes part.
  */
-function parseRuntimeMinutes(runtime?: string): number {
-  if (!runtime) return 24
+function parseRuntimeMinutes(runtime?: string, fallback = 24): number {
+  if (typeof runtime !== "string") return fallback
   const hours = runtime.match(/(\d+)\s*h/i)
   const minutes = runtime.match(/(\d+)\s*m/i)
   const total = (hours ? Number(hours[1]) * 60 : 0) + (minutes ? Number(minutes[1]) : 0)
-  return total > 0 ? total : 24
+  return total > 0 ? total : fallback
 }
 
 /** A Cinemeta catalog page: the search results for `query`, or the popular list (with an optional genre). */
@@ -129,7 +130,7 @@ export function episodesFromMeta(
   opts?: { skipSpecials?: boolean },
 ): Episode[] {
   const skipSpecials = opts?.skipSpecials ?? true
-  const runtimeMinutes = parseRuntimeMinutes(meta.runtime)
+  const runtimeMinutes = parseRuntimeMinutes(meta.runtime, 0)
   const seen = new Set<string>()
   const episodes: Episode[] = []
 
@@ -146,7 +147,7 @@ export function episodesFromMeta(
       season,
       episode,
       name: video.name || episodeCode(season, episode),
-      runtimeMinutes,
+      runtimeMinutes: parseRuntimeMinutes(video.runtime, runtimeMinutes) || undefined,
     })
   }
 

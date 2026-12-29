@@ -209,6 +209,30 @@ afterEach(async () => {
   vi.restoreAllMocks()
 })
 
+it("plays a shelf insertion in batch order, then promotes the channel's reserve", async () => {
+  memStore.shows.push({ ...memStore.shows[0], id: "b", imdbId: "tt2" })
+  memStore.channels = [{ id: "ch", name: "A", showIds: ["a"] }]
+  memStore.runtime.activeChannelId = "ch"
+  memStore.lineups = [{
+    channelId: "ch", revision: 1, updatedAt: new Date().toISOString(),
+    entries: [{
+      id: "first", showId: "b", kind: "series", season: 1, source: "shelf", status: "queued",
+      episodeIds: ["tt2:1:3", "tt2:1:1"], startEpisode: 3, endEpisode: 1, durationMinutes: 48,
+    }],
+    reserve: [{
+      id: "second", showId: "a", kind: "series", season: 1, source: "channel", status: "queued",
+      episodeIds: ["tt1:1:2"], startEpisode: 2, endEpisode: 2, durationMinutes: 24,
+    }],
+  }]
+  expect((await orch.startTv()).runtime.nowPlaying?.episodeId).toBe("tt2:1:3")
+  expect((await orch.advance("ended")).runtime.nowPlaying?.episodeId).toBe("tt2:1:1")
+  const next = await orch.advance("ended")
+  expect(next.runtime.nowPlaying?.episodeId).toBe("tt1:1:2")
+  expect(next.lineups?.[0].entries).toMatchObject([{ id: "second", status: "playing" }])
+  expect(next.lineups?.[0].reserve).toEqual([])
+  expect((await orch.stopTv()).lineups?.[0].entries[0].status).toBe("queued")
+})
+
 describe("Stop while a stream is still resolving", () => {
   it("does not start mpv once the stream resolves", async () => {
     await orch.startTv()

@@ -65,6 +65,8 @@ function withDefaults(raw: Partial<AppStore> | null | undefined): AppStore {
   const shows = raw?.shows ?? []
   return {
     shows,
+    ...(Array.isArray(raw?.lineups) ? { lineups: raw.lineups } : {}),
+    ...(raw?.upcomingMatches ? { upcomingMatches: raw.upcomingMatches } : {}),
     // Stores from before channels have none: only "Everything" exists.
     ...(Array.isArray(raw?.channels) ? { channels: parseChannels(raw.channels, shows) } : {}),
     ...(Array.isArray(raw?.sources) ? { sources: raw.sources } : {}),

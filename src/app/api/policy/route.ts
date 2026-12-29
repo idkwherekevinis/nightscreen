@@ -1,4 +1,5 @@
 import { activeChannel, channelPolicy } from "@/lib/channels"
+import { publicPolicy } from "@/lib/client-store"
 import { stopPresence } from "@/lib/discord"
 import { hostedRoute } from "@/lib/hosted-api"
 import { logEvent } from "@/lib/log"
@@ -15,8 +16,18 @@ export const dynamic = "force-dynamic"
 
 export const GET = hostedRoute(async () => {
   const store = await readStore()
-  return Response.json({ policy: store.policy })
+  return Response.json({ policy: publicPolicy(store.policy) })
 })
+
+async function validToken(token: string) {
+  const response = await fetch("https://api.themoviedb.org/3/configuration", {
+    headers: { Authorization: `Bearer ${token}` },
+    signal: AbortSignal.timeout(8000),
+    cache: "no-store",
+    redirect: "error",
+  }).catch(() => null)
+  return response?.ok
+}
 
 export const PUT = hostedRoute(async (request) => {
   const blocked = rejectCrossSite(request)
@@ -26,9 +37,18 @@ export const PUT = hostedRoute(async (request) => {
     return Response.json({ error: "Expected a JSON object" }, { status: 400 })
   }
   const body = pickPolicy(raw)
+  if ("tmdbKey" in raw) {
+    const key = typeof raw.tmdbKey === "string" ? raw.tmdbKey.trim() : null
+    if (key === null || (key && !(await validToken(key)))) {
+      return Response.json({ error: "invalid_tmdb_key" }, { status: 400 })
+    }
+    body.tmdbKey = key || undefined
+  }
+  let resized = false
   let prevPresence = false
   const store = await updateStore((s) => {
     const prevSkip = s.policy.skipSpecials
+    resized = body.lineupHours !== undefined && body.lineupHours !== s.policy.lineupHours
     prevPresence = !!s.policy.discordPresence
     s.policy = {
       ...s.policy,
@@ -72,7 +92,11 @@ export const PUT = hostedRoute(async (request) => {
       })
     }
   }
-  return Response.json({ policy: store.policy })
+  if (resized && store.lineups?.length) {
+    const { ensureLineup } = await import("@/lib/lineup")
+    await Promise.allSettled(store.lineups.map(({ channelId }) => ensureLineup(channelId)))
+  }
+  return Response.json({ policy: publicPolicy(store.policy) })
 })
 
 const BOOLEAN_KEYS = [
@@ -91,6 +115,8 @@ const BOOLEAN_KEYS = [
 /** Keep only known settings with the right types, so a bad request can't corrupt the store. */
 function pickPolicy(raw: Record<string, unknown>): Partial<PlaybackPolicy> {
   const out: Partial<PlaybackPolicy> = {}
+  const hours = raw.lineupHours
+  if (hours === 2 || hours === 3 || hours === 4 || hours === 6) out.lineupHours = hours
   for (const key of BOOLEAN_KEYS) {
     if (typeof raw[key] === "boolean") out[key] = raw[key]
   }
