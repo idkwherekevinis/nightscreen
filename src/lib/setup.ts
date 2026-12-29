@@ -6,6 +6,7 @@ import path from "path"
 import { promisify } from "util"
 import { appRoot, dataPath } from "@/lib/paths"
 import { hostnameFromHeader } from "@/lib/lan"
+import type { LocalApiError, LocalApiErrorCode } from "@/lib/local-api-contract"
 import {
   SETUP_TOKEN_HEADER,
   type ActionResponse,
@@ -27,29 +28,29 @@ export function setupOs(platform: NodeJS.Platform = process.platform): SetupOs {
   return "linux"
 }
 
-export function setupError(code: string, message: string, status: number, headers?: HeadersInit): Response {
-  return Response.json({ error: { code, message } }, { status, headers })
+export function setupError(
+  code: LocalApiErrorCode,
+  message: string,
+  status: number,
+  extra: Pick<LocalApiError["error"], "retryAfterSeconds" | "details"> = {},
+): Response {
+  const headers: HeadersInit = extra.retryAfterSeconds ? { "Retry-After": String(extra.retryAfterSeconds) } : {}
+  return Response.json({ error: { code, message, ...extra } }, { status, headers })
 }
 
 // --- Localhost and CORS ------------------------------------------------------
 
-function isLoopbackHost(header: string | null): boolean {
+export function isLoopbackHost(header: string | null): boolean {
   const host = hostnameFromHeader(header)
   return host === "localhost" || host === "127.0.0.1" || host === "::1"
 }
 
-/** Origins allowed to call the setup API from a browser. Never a wildcard. */
+const ALLOWED_ORIGINS = [HOSTED_ORIGIN, "http://localhost:3000", "http://127.0.0.1:3000"]
+export const CORS_METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]
+export const CORS_HEADERS = ["Content-Type", SETUP_TOKEN_HEADER, "X-Nightscreen-API-Version", "Idempotency-Key"]
+
 export function allowedSetupOrigin(origin: string | null): string | null {
-  if (!origin) return null
-  if (origin === HOSTED_ORIGIN) return origin
-  try {
-    const url = new URL(origin)
-    if (url.protocol !== "http:") return null
-    if (url.hostname === "localhost" || url.hostname === "127.0.0.1") return origin
-  } catch {
-    return null
-  }
-  return null
+  return origin && ALLOWED_ORIGINS.includes(origin) ? origin : null
 }
 
 export function corsHeaders(request: Request): Headers {
@@ -58,8 +59,12 @@ export function corsHeaders(request: Request): Headers {
   if (!origin) return headers
   headers.set("Access-Control-Allow-Origin", origin)
   headers.set("Vary", "Origin")
-  headers.set("Access-Control-Allow-Methods", "GET, POST, PUT, OPTIONS")
-  headers.set("Access-Control-Allow-Headers", "Content-Type, " + SETUP_TOKEN_HEADER)
+  headers.set("Access-Control-Allow-Methods", CORS_METHODS.join(", "))
+  headers.set("Access-Control-Allow-Headers", CORS_HEADERS.join(", "))
+  headers.set(
+    "Access-Control-Expose-Headers",
+    "Content-Disposition, Retry-After, X-Nightscreen-API-Version, Idempotency-Replayed",
+  )
   if (request.headers.get("access-control-request-private-network") === "true") {
     headers.set("Access-Control-Allow-Private-Network", "true")
   }
@@ -95,6 +100,11 @@ function sameOrigin(request: Request, origin: string): boolean {
   }
 }
 
+export function hostedOrigin(request: Request): string | null {
+  const origin = allowedSetupOrigin(request.headers.get("origin"))
+  return origin && !sameOrigin(request, origin) ? origin : null
+}
+
 export function preflight(request: Request): Response {
   const blocked = rejectNonLocal(request)
   if (blocked) return withCors(request, blocked)
@@ -109,21 +119,30 @@ export function preflight(request: Request): Response {
 
 const TOKEN_FILE = () => dataPath(".setup-token")
 
+export function writePrivateFile(file: string, text: string) {
+  fs.mkdirSync(path.dirname(file), { recursive: true })
+  const tmp = `${file}.${process.pid}.tmp`
+  fs.writeFileSync(tmp, text, { mode: 0o600 })
+  fs.renameSync(tmp, file)
+}
+
+export function rotatePairingToken(): string {
+  const token = randomBytes(24).toString("hex")
+  writePrivateFile(TOKEN_FILE(), token + "\n")
+  return token
+}
+
 export function pairingToken(): string {
-  const file = TOKEN_FILE()
   try {
-    const existing = fs.readFileSync(file, "utf8").trim()
+    const existing = fs.readFileSync(TOKEN_FILE(), "utf8").trim()
     if (/^[a-f0-9]{32,}$/.test(existing)) return existing
   } catch {
     // create below
   }
-  const token = randomBytes(24).toString("hex")
-  fs.mkdirSync(path.dirname(file), { recursive: true })
-  fs.writeFileSync(file, token + "\n", { mode: 0o600 })
-  return token
+  return rotatePairingToken()
 }
 
-function tokensMatch(given: string, expected: string): boolean {
+export function tokensMatch(given: string, expected: string): boolean {
   const a = Buffer.from(given)
   const b = Buffer.from(expected)
   return a.length === b.length && timingSafeEqual(a, b)
@@ -136,14 +155,6 @@ export function rejectMissingToken(request: Request): Response | null {
     return setupError("pairing_required", "Send the pairing token from setup in the X-Nightscreen-Setup-Token header.", 401)
   }
   return null
-}
-
-/** The local UI may read the token; a hosted page may not. */
-export function rejectForeignTokenRead(request: Request): Response | null {
-  const origin = request.headers.get("origin")
-  if (!origin) return null
-  if (sameOrigin(request, origin)) return null
-  return setupError("same_origin_only", "The pairing token is only shown to Nightscreen on this computer.", 403)
 }
 
 // --- Stremio streaming server ------------------------------------------------

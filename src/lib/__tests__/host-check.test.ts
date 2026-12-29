@@ -119,3 +119,67 @@ describe("proxy", () => {
     }
   })
 })
+
+describe("proxy with the hosted site, bound wide", () => {
+  const HOSTED = "https://nightscreen.wherekevin.is"
+
+  function call(path: string, headers: Record<string, string>, method = "GET") {
+    return proxy(new NextRequest(`http://localhost:3847${path}`, { method, headers: { host: "localhost:3847", ...headers } }))
+  }
+
+  beforeEach(() => {
+    vi.stubEnv("NIGHTSCREEN_BIND_HOST", "0.0.0.0")
+    writeAccess({ lan: true, pin: hashPin("246810") })
+  })
+
+  it("skips the PIN only for the hosted endpoints", () => {
+    for (const path of ["/api/version", "/api/pairing", "/api/pairing/start", "/api/pairing/confirm", "/api/requests/abc"]) {
+      expect(call(path, { origin: HOSTED }).headers.get("x-middleware-next"), path).toBe("1")
+    }
+    for (const path of ["/api/pairing/pending", "/api/status", "/api/setup/token"]) {
+      expect(call(path, { origin: HOSTED }).status, path).toBe(401)
+    }
+    expect(call("/api/version", {}).status).toBe(401)
+    expect(call("/api/version", { origin: "http://localhost:3847" }).status).toBe(401)
+    expect(call("/api/version", { origin: "https://evil.example" }).status).toBe(401)
+    expect(call("/api/version", { origin: HOSTED, host: "tv.local:3847" }).status).toBe(401)
+  })
+
+  const preflightFor = (path: string, headers: Record<string, string>) => call(path, headers, "OPTIONS")
+
+  it("approves a preflight from the hosted site", () => {
+    const res = preflightFor("/api/pairing/start", {
+      origin: HOSTED,
+      "access-control-request-method": "POST",
+      "access-control-request-headers": "content-type,x-nightscreen-api-version",
+      "access-control-request-private-network": "true",
+    })
+    expect(res.status).toBe(204)
+    expect(res.headers.get("access-control-allow-origin")).toBe(HOSTED)
+    expect(res.headers.get("access-control-allow-private-network")).toBe("true")
+    expect(res.headers.get("access-control-allow-methods")).toBe("GET, POST, PUT, PATCH, DELETE, OPTIONS")
+    expect(res.headers.get("access-control-allow-headers")?.toLowerCase()).toBe(
+      "content-type, x-nightscreen-setup-token, x-nightscreen-api-version, idempotency-key",
+    )
+    expect(res.headers.get("access-control-max-age")).toBe("600")
+    expect(res.headers.get("access-control-allow-credentials")).toBeNull()
+  })
+
+  it("refuses other preflights", async () => {
+    const cases: [string, Record<string, string>, string, string | null][] = [
+      ["/api/pairing/start", { origin: "https://evil.example" }, "origin_not_allowed", null],
+      ["/api/pairing/start", { origin: "null" }, "origin_not_allowed", null],
+      ["/api/pairing/start", {}, "origin_not_allowed", null],
+      ["/api/pairing/pending", { origin: HOSTED }, "same_origin_only", null],
+      ["/api/setup/token", { origin: "https://evil.example" }, "same_origin_only", null],
+      ["/api/version", { origin: HOSTED, "access-control-request-method": "TRACE" }, "forbidden", HOSTED],
+      ["/api/version", { origin: HOSTED, "access-control-request-headers": "x-other" }, "forbidden", HOSTED],
+    ]
+    for (const [path, headers, code, cors] of cases) {
+      const res = preflightFor(path, headers)
+      expect(res.status, path + code).toBe(403)
+      expect(res.headers.get("access-control-allow-origin"), path + code).toBe(cors)
+      expect((await res.json()).error.code).toBe(code)
+    }
+  })
+})
