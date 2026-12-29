@@ -6,7 +6,7 @@
 #
 # Installs what is missing (git, Node.js, mpv), installs npm dependencies,
 # builds Nightscreen, starts Stremio's streaming server with NO_CORS=1, starts
-# Nightscreen on http://localhost:3847 and opens it in the browser.
+# Nightscreen on http://localhost:3847 and opens nightscreen.wherekevin.is to pair.
 # Safe to run again: finished steps are skipped. Takes no options.
 #
 # NIGHTSCREEN_DRY_RUN=1 prints what it would do and changes nothing (for CI).
@@ -16,6 +16,7 @@ REPO_URL="https://github.com/idkwherekevinis/nightscreen.git"
 CLONE_DIR="${NIGHTSCREEN_DIR:-$HOME/code/personal/stremio-anime-tv}"
 PORT="${NIGHTSCREEN_PORT:-3847}"
 APP_URL="http://localhost:${PORT}"
+SITE_URL="https://nightscreen.wherekevin.is"
 STREAM_PORT=11470
 STREMIO_SERVER_URL="https://dl.strem.io/server/v4.25.3/desktop/server.js"
 DATA_HOME="${XDG_DATA_HOME:-$HOME/.local/share}/nightscreen"
@@ -326,11 +327,11 @@ start_app() {
 }
 
 open_app() {
-  if (( DRY )); then plan "open $APP_URL in the browser"; return; fi
+  if (( DRY )); then plan "open $SITE_URL in the browser"; return; fi
   if [[ "$OS" == mac ]]; then
-    open "$APP_URL" >/dev/null 2>&1 || true
+    open "$SITE_URL" >/dev/null 2>&1 || true
   elif have xdg-open; then
-    xdg-open "$APP_URL" >/dev/null 2>&1 || true
+    xdg-open "$SITE_URL" >/dev/null 2>&1 || true
   fi
 }
 
