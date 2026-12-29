@@ -96,8 +96,8 @@ export interface PendingPairingQuery {
   wait?: number
 }
 export type PendingPairingResponse =
-  | { version: string; state: "pending"; code: string; expiresAt: string; origin: string }
-  | { version: string; state: "idle" | "paired" | "cancelled" | "expired" }
+  | { version: string; state: "pending"; code: string; expiresAt: string; origin: string; pairedBrowsers: number }
+  | { version: string; state: "idle" | "paired" | "cancelled" | "expired"; pairedBrowsers: number }
 
 export interface HostedPairingResponse {
   token: string

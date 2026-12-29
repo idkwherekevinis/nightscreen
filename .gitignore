@@ -52,6 +52,7 @@ next-env.d.ts
 .firecrawl/
 /dist-desktop/
 /data/.setup-token
+/data/.hosted-pairings.json
 
 # wrangler dev state
 /hosted/.wrangler/

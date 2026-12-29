@@ -337,11 +337,16 @@ disconnects or the server shuts down.
       "state": "pending",
       "code": "ABC234",
       "expiresAt": "2026-12-28T23:38:00.000Z",
-      "origin": "https://nightscreen.wherekevin.is"
+      "origin": "https://nightscreen.wherekevin.is",
+      "pairedBrowsers": 1
     }
 
 state is one of idle, pending, paired, cancelled or expired. code, expiresAt and origin
-are present only while pending. The local dashboard starts another long poll immediately
+are present only while pending. pairedBrowsers is always present: the number of browsers
+holding an unrevoked hosted token. The local connect screen uses it to send an already
+paired user straight to the hosted site, and the paired state to redirect after pairing.
+A code exists only after the hosted site calls POST /api/pairing/start; until then the
+local screen shows idle and points the user at the hosted site. The local dashboard starts another long poll immediately
 after each response, with backoff if the server is unreachable. Never include the token.
 
 ### DELETE /api/pairing/pending (local only)
