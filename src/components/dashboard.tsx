@@ -320,7 +320,7 @@ export function Dashboard({
           <span className="ns-side-trigger-name">{channelLabel(channel)}</span>
         </button>
         <div ref={navPanel} id="ns-side-panel" className="ns-side-panel">
-          <div className="ns-side-brand flex items-center gap-3">
+          <div className="ns-side-brand">
             <Logo />
             <span className="ns-wordmark text-[1.6rem]">
               Night<i>screen</i>

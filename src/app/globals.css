@@ -251,6 +251,12 @@ body,
   display: contents;
 }
 
+.ns-side-brand {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
 @media (min-width: 1024px) {
   .ns-side {
     border-bottom: 0;
