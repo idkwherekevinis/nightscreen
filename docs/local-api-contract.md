@@ -488,15 +488,14 @@ running server alone.
 
 Default checkout, macOS and Linux:
 
-    cd "$HOME/code/personal/stremio-anime-tv" && git pull --ff-only && npm ci && npm run build
+    cd "$HOME/nightscreen" && git pull --ff-only && npm ci && npm run build
 
 Default checkout, Windows PowerShell:
 
-    cd "$HOME\code\personal\stremio-anime-tv"; if ($?) { git pull --ff-only; if ($LASTEXITCODE -eq 0) { npm ci; if ($LASTEXITCODE -eq 0) { npm run build } } }
+    cd "$HOME\nightscreen"; if ($?) { git pull --ff-only; if ($LASTEXITCODE -eq 0) { npm ci; if ($LASTEXITCODE -eq 0) { npm run build } } }
 
 Custom folder: run the same commands from that checkout. The installers use
-NIGHTSCREEN_DIR or the current checkout. Older Linux service installs may be in
-~/code/stremio-anime-tv. A paired browser gets installDir from GET /api/status and
+NIGHTSCREEN_DIR or the current checkout. Older installs may be in another folder. A paired browser gets installDir from GET /api/status and
 substitutes it, quoting it for the shell. Before pairing, show the default command and
 explain that the first path can be replaced.
 

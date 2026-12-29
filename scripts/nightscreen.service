@@ -5,7 +5,7 @@ Wants=network-online.target
 
 [Service]
 Type=simple
-WorkingDirectory=%h/code/stremio-anime-tv
+WorkingDirectory=%h/nightscreen
 Environment=PORT=3847
 # Runs the production server (`npm run start`), building once if there is no
 # build yet. The panel listens on the LAN, and `next dev` shouldn't face it day

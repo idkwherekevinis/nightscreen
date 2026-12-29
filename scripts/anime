@@ -56,7 +56,7 @@ server_up() {
   ns_curl -fsS --max-time 0.4 "${URL}/api/status" >/dev/null 2>&1
 }
 
-# The checked-in unit assumes ~/code/stremio-anime-tv; point it at wherever
+# The checked-in unit assumes ~/nightscreen; point it at wherever
 # this checkout actually lives so the service works from any folder.
 render_unit() {
   NIGHTSCREEN_ROOT="$ROOT" awk '
