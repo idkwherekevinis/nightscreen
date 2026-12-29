@@ -4,7 +4,7 @@ import { act, createElement } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { Dashboard } from "@/components/dashboard"
-import { HostedStopNightscreen } from "@/components/install-guide"
+import { HostedStopNightscreen, StopNightscreen } from "@/components/install-guide"
 import { SessionContext, type Session } from "@/components/session"
 import { stopCommand, type SetupOs } from "@/lib/setup-contract"
 import { DEFAULT_STORE, type AppStore } from "@/lib/types"
@@ -105,9 +105,11 @@ describe("hosted stop row", () => {
   it.each(platforms)("shows the %s stop command under the muted label", async (os, platform) => {
     setPlatform(platform)
     await render(createElement(HostedStopNightscreen))
-    expect(host.textContent).toContain("stop nightscreen")
-    expect(host.querySelector(".text-\\[var\\(--ns-muted\\)\\]")?.textContent).toBe("stop nightscreen")
+    const label = host.querySelector(".ns-kicker")
+    expect(label?.textContent).toBe("stop nightscreen")
+    expect(host.textContent).not.toContain("Stop Nightscreen")
     expect(stopRow()?.textContent).toBe(stopCommand(os))
+    expect(stopRow()?.getAttribute("aria-label")).toBe("Stop Nightscreen")
     expect(host.querySelector("button[aria-label='Copy stop command']")).not.toBeNull()
     expect(host.querySelector("button")?.textContent).toBe("Copy")
     expect([...host.querySelectorAll("button")].some((button) => /stop/i.test(button.textContent ?? "") && button.textContent !== "Copy")).toBe(
@@ -120,8 +122,18 @@ describe("hosted stop row", () => {
     await render(
       createElement(SessionContext.Provider, { value: hosted }, createElement(Dashboard, { initial: sampleStore() })),
     )
-    expect(host.textContent).toContain("stop nightscreen")
+    expect([...host.querySelectorAll(".ns-kicker")].map((el) => el.textContent)).toContain("stop nightscreen")
+    expect(host.textContent).not.toContain("Stop Nightscreen")
     expect([...host.querySelectorAll("code.ns-command")].map((el) => el.textContent)).toContain(stopCommand(os))
+    expect(host.querySelector("button[aria-label='Copy stop command']")).not.toBeNull()
+  })
+
+  it("keeps the install guide row title", async () => {
+    setPlatform("Linux x86_64")
+    await render(createElement(StopNightscreen))
+    expect(host.textContent).toContain("Stop Nightscreen")
+    expect(host.querySelector(".ns-kicker")).toBeNull()
+    expect(stopRow()?.textContent).toBe(stopCommand("linux"))
     expect(host.querySelector("button[aria-label='Copy stop command']")).not.toBeNull()
   })
 

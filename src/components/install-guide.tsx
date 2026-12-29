@@ -40,13 +40,17 @@ export function Command({
   command,
   shown = command,
   copyName,
+  commandName,
 }: {
-  label: string
+  /** Visible title. Omit when a nearby label already names the row. */
+  label?: string
   command: string
   /** What the block shows, when that isn't exactly what Copy copies. */
   shown?: string
   /** The Copy button's own name, for pages with more than one. */
   copyName?: string
+  /** Accessible name for the command when the row has no visible title. */
+  commandName?: string
 }) {
   const [feedback, setFeedback] = useState("")
   const code = useRef<HTMLElement>(null)
@@ -70,17 +74,37 @@ export function Command({
     }
   }
 
+  const copyButton = (
+    <button type="button" className={`${keyClass} shrink-0`} onClick={copy} aria-live="polite" aria-label={feedback || copyName}>
+      {feedback || "Copy"}
+    </button>
+  )
+  const commandBlock = (
+    <code
+      ref={code}
+      aria-label={label ? undefined : commandName}
+      className="ns-command block min-w-0 max-w-full flex-1 overflow-x-auto whitespace-nowrap select-all text-xs"
+    >
+      {shown}
+    </code>
+  )
+
   return (
     <div className="space-y-1.5 rounded-xl bg-[var(--ns-panel-2)] p-2.5 sm:space-y-2 sm:p-3">
-      <div className="flex items-center justify-between gap-2">
-        <span className="min-w-0 font-medium">{label}</span>
-        <button type="button" className={`${keyClass} shrink-0`} onClick={copy} aria-live="polite" aria-label={feedback || copyName}>
-          {feedback || "Copy"}
-        </button>
-      </div>
-      <code ref={code} className="ns-command block max-w-full overflow-x-auto whitespace-nowrap select-all text-xs">
-        {shown}
-      </code>
+      {label ? (
+        <>
+          <div className="flex items-center justify-between gap-2">
+            <span className="min-w-0 font-medium">{label}</span>
+            {copyButton}
+          </div>
+          {commandBlock}
+        </>
+      ) : (
+        <div className="flex items-center gap-2">
+          {commandBlock}
+          {copyButton}
+        </div>
+      )}
     </div>
   )
 }
@@ -324,16 +348,23 @@ function InstallDialog({ onClose }: { onClose: () => void }) {
 }
 
 /** The install guide's stop row: the command for this computer, with Copy. */
-export function StopNightscreen({ os }: { os?: SetupOs } = {}) {
-  return <Command label="Stop Nightscreen" command={stopCommand(os ?? browserOs())} copyName="Copy stop command" />
+export function StopNightscreen({ os, titled = true }: { os?: SetupOs; titled?: boolean } = {}) {
+  return (
+    <Command
+      label={titled ? "Stop Nightscreen" : undefined}
+      command={stopCommand(os ?? browserOs())}
+      copyName="Copy stop command"
+      commandName="Stop Nightscreen"
+    />
+  )
 }
 
 /** Hosted dashboard after pairing: the same stop row, under a muted label. */
 export function HostedStopNightscreen() {
   return (
     <div className="space-y-2">
-      <p className="text-xs text-[var(--ns-muted)]">stop nightscreen</p>
-      <StopNightscreen />
+      <p className="ns-kicker">stop nightscreen</p>
+      <StopNightscreen titled={false} />
     </div>
   )
 }
