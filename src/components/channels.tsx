@@ -2,6 +2,7 @@
 
 import { useEffect, useId, useRef, useState, type CSSProperties, type KeyboardEvent } from "react"
 import { Pencil, Plus, SkipForward, Trash2 } from "lucide-react"
+import { ChannelName } from "@/components/channel-name"
 import { Button } from "@/components/ui/button"
 import { usePaused } from "@/components/session"
 import { clearDrafts, useDraft } from "@/hooks/use-draft"
@@ -57,7 +58,7 @@ export function Channels({
   const [editing, setEditing] = useState<string | null>(null)
   const [managing, setManaging] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null)
-  const chips = useRef<(HTMLButtonElement | null)[]>([])
+  const chips = useRef<(HTMLDivElement | null)[]>([])
 
   const onAir = store.runtime.running
   const np = store.runtime.nowPlaying
@@ -91,12 +92,33 @@ export function Channels({
     void run(() => send("/api/tv", "POST", { action: "channel", channelId, now }))
   }
 
+  /** Show the new name at once; a failed PATCH puts the old one back. */
+  async function rename(channel: Channel, name: string) {
+    const previous = channel.name
+    onError(null)
+    onStore({
+      ...store,
+      channels: (store.channels ?? []).map((row) => (row.id === channel.id ? { ...row, name } : row)),
+    })
+    try {
+      onStore(await send(`/api/channels/${encodeURIComponent(channel.id)}`, "PATCH", { name }))
+    } catch (err) {
+      onStore({
+        ...store,
+        channels: (store.channels ?? []).map((row) => (row.id === channel.id ? { ...row, name: previous } : row)),
+      })
+      onError(err instanceof Error ? err.message : "That didn't work")
+      throw err
+    }
+  }
+
   const options: (Channel | null)[] = [null, ...channels]
   const checkedIndex = active ? options.findIndex((c) => c?.id === active.id) : 0
 
   // Arrow keys move between chips; Space or Enter picks one (a switch is a
   // request to the server, so it doesn't happen on every arrow press).
-  function onChipKey(e: KeyboardEvent<HTMLButtonElement>, index: number) {
+  function onChipKey(e: KeyboardEvent<HTMLDivElement>, index: number) {
+    if (e.target !== e.currentTarget) return
     const last = options.length - 1
     let next: number | null = null
     if (e.key === "ArrowRight" || e.key === "ArrowDown") next = index === last ? 0 : index + 1
@@ -128,17 +150,16 @@ export function Channels({
           const on = enabledInChannel(store, channel)
           const label = channelLabel(channel)
           return (
-            <button
+            <div
               key={channel?.id ?? "everything"}
               ref={(el) => {
                 chips.current[index] = el
               }}
-              type="button"
               role="radio"
               aria-checked={checked}
+              aria-disabled={busy || paused}
               tabIndex={checked ? 0 : -1}
               data-empty={on === 0}
-              disabled={busy || paused}
               className="ns-channel"
               title={
                 on === 0
@@ -147,15 +168,34 @@ export function Channels({
                     : "No show is turned on"
                   : `${on} show${on === 1 ? "" : "s"} on`
               }
-              onClick={() => pick(channel?.id ?? null)}
-              onKeyDown={(e) => onChipKey(e, index)}
+              onClick={() => {
+                if (busy || paused) return
+                pick(channel?.id ?? null)
+              }}
+              onKeyDown={(e) => {
+                if (e.target !== e.currentTarget) return
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault()
+                  if (!(busy || paused)) pick(channel?.id ?? null)
+                  return
+                }
+                onChipKey(e, index)
+              }}
             >
-              <span className="min-w-0 truncate">{label}</span>
+              {channel ? (
+                <ChannelName
+                  name={channel.name}
+                  disabled={busy || paused}
+                  onSave={(name) => rename(channel, name)}
+                />
+              ) : (
+                <span className="min-w-0 truncate">{label}</span>
+              )}
               <span className="ns-channel-count">
                 {on}
                 <span className="sr-only"> on</span>
               </span>
-            </button>
+            </div>
           )
         })}
       </div>
@@ -243,10 +283,14 @@ export function Channels({
                 className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-[var(--ns-line)] px-3 py-2 text-sm last:border-b-0"
               >
                 <div className="min-w-0 flex-1">
-                  <p className="truncate font-medium text-[var(--ns-ink)]">
-                    {channel.name}
-                    {active?.id === channel.id ? <span className="text-[var(--ns-link)]"> · on</span> : null}
-                  </p>
+                  <div className="flex min-w-0 items-baseline gap-1 font-medium text-[var(--ns-ink)]">
+                    <ChannelName
+                      name={channel.name}
+                      disabled={busy || paused}
+                      onSave={(name) => rename(channel, name)}
+                    />
+                    {active?.id === channel.id ? <span className="shrink-0 text-[var(--ns-link)]"> · on</span> : null}
+                  </div>
                   <p className="text-xs text-[var(--ns-muted)]">
                     {count} show{count === 1 ? "" : "s"}
                     {overrides ? ` · ${overrides}` : ""}

@@ -528,12 +528,20 @@ body,
   font-weight: 500;
 }
 
-.ns-channel:hover:not(:disabled):not([aria-checked="true"]) {
+.ns-channel:hover:not([aria-disabled="true"]):not([aria-checked="true"]) {
   background: var(--ns-hover);
 }
 
-.ns-channel:disabled {
+.ns-channel[aria-disabled="true"] {
   cursor: wait;
+}
+
+.ns-channel .ns-channel-name {
+  min-width: 0;
+  flex: 1;
+  font-size: inherit;
+  font-weight: inherit;
+  color: inherit;
 }
 
 .ns-channel[data-empty="true"]:not([aria-checked="true"]) {
@@ -543,6 +551,36 @@ body,
 .ns-channel-count {
   font-size: 0.8rem;
   opacity: 0.75;
+}
+
+/* Inline rename: same type as the name it replaces, so the row doesn't jump. */
+.ns-channel-name {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-weight: 500;
+  line-height: inherit;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.ns-channel-name-input {
+  overflow: visible;
+  text-overflow: clip;
+  white-space: pre;
+  border-bottom: 1.5px solid var(--ns-line-strong);
+  outline: none;
+}
+
+.ns-channel-name:disabled {
+  cursor: wait;
 }
 
 /* Channel editor: beside the sidebar on wide screens, in the flow below. */
