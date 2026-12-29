@@ -8,9 +8,11 @@ import { PairScreen } from "./pair-screen"
 import { HOSTED_HOST } from "./screen"
 import {
   BlockedScreen,
+  DeniedScreen,
   DisconnectedScreen,
   LookingScreen,
   OfflineScreen,
+  PromptScreen,
   PhoneScreen,
   ReloadScreen,
   UpdateScreen,
@@ -65,6 +67,10 @@ function Screen({ state, connection }: { state: Connection; connection: Connecti
       return <PhoneScreen />
     case "looking":
       return <LookingScreen prompting={state.prompting} />
+    case "prompt":
+      return <PromptScreen />
+    case "denied":
+      return <DeniedScreen />
     case "offline":
       return <OfflineScreen state={state} connection={connection} />
     case "pair":

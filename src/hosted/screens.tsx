@@ -59,6 +59,27 @@ export function LookingScreen({ prompting }: { prompting: boolean }) {
   )
 }
 
+export function PromptScreen() {
+  return (
+    <Column>
+      <p role="status" className="text-[var(--ns-muted)]">
+        allow nightscreen to reach this computer when your browser asks
+      </p>
+    </Column>
+  )
+}
+
+export function DeniedScreen() {
+  return (
+    <Column>
+      <p role="status">your browser is blocking the connection</p>
+      <Body>
+        click the site settings icon left of the address bar, set local network access to allow, reload
+      </Body>
+    </Column>
+  )
+}
+
 export function DisconnectedScreen() {
   return (
     <Column>

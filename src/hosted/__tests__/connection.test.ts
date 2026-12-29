@@ -61,6 +61,81 @@ it("sends nothing from a phone", async () => {
   expect(calls).toHaveLength(0)
 })
 
+describe("local network permission", () => {
+  it("shows the install guide when the permission query is unsupported", async () => {
+    const { server } = nightscreen()
+    server.up = false
+    const connection = createConnection({ phone: false })
+    connection.start()
+    await settle()
+    expect(connection.store.get().view).toBe("offline")
+  })
+
+  it("shows the install guide when access is granted and nothing answers", async () => {
+    browser = fakeBrowser("granted")
+    const { server } = nightscreen()
+    server.up = false
+    const connection = createConnection({ phone: false })
+    connection.start()
+    await settle()
+    expect(connection.store.get().view).toBe("offline")
+  })
+
+  it("asks to allow access while the prompt is pending, and keeps looking", async () => {
+    browser = fakeBrowser("prompt")
+    const { server } = nightscreen()
+    server.up = false
+    const connection = createConnection({ phone: false })
+    connection.start()
+    await settle()
+    expect(connection.store.get()).toMatchObject({ view: "prompt", prompting: true })
+    server.up = true
+    browser.permission!.state = "granted"
+    await vi.advanceTimersByTimeAsync(3000)
+    expect(connection.store.get().view).toBe("pair")
+  })
+
+  it("moves on when the visitor allows access", async () => {
+    browser = fakeBrowser("prompt")
+    const { server } = nightscreen()
+    server.up = false
+    const connection = createConnection({ phone: false })
+    connection.start()
+    await settle()
+    expect(connection.store.get().view).toBe("prompt")
+    server.up = true
+    browser.permission!.state = "granted"
+    browser.permission!.dispatchEvent(new Event("change"))
+    await settle()
+    expect(connection.store.get().view).toBe("pair")
+  })
+
+  it("says the browser is blocking when access is denied", async () => {
+    browser = fakeBrowser("denied")
+    const { server, calls } = nightscreen()
+    server.up = false
+    const connection = createConnection({ phone: false })
+    connection.start()
+    await settle()
+    expect(connection.store.get().view).toBe("denied")
+    expect(calls).toHaveLength(0)
+  })
+
+  it("looks again when a denied permission is later allowed", async () => {
+    browser = fakeBrowser("denied")
+    const { server } = nightscreen()
+    const connection = createConnection({ phone: false })
+    connection.start()
+    await settle()
+    expect(connection.store.get().view).toBe("denied")
+    browser.permission!.state = "granted"
+    browser.permission!.dispatchEvent(new Event("change"))
+    await settle()
+    expect(connection.store.get().view).toBe("pair")
+    expect(server.up).toBe(true)
+  })
+})
+
 it("keeps checking from the install screen and moves on by itself", async () => {
   const { server } = nightscreen()
   server.up = false

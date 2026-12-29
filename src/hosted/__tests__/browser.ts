@@ -14,16 +14,29 @@ function storage(): Storage {
   }
 }
 
+/** A PermissionStatus the tests can change, including the change event. */
+export function fakePermission(state: PermissionState) {
+  return Object.assign(new EventTarget(), { state, name: "local-network-access" })
+}
+
 /** The bits of a browser the connection code touches. */
-export function fakeBrowser() {
+export function fakeBrowser(permission: PermissionState | "unsupported" = "unsupported") {
   const document = Object.assign(new EventTarget(), { hidden: false })
   const window = new EventTarget()
+  const status = permission === "unsupported" ? null : fakePermission(permission)
   vi.stubGlobal("document", document)
   vi.stubGlobal("window", window)
   vi.stubGlobal("localStorage", storage())
   vi.stubGlobal("sessionStorage", storage())
-  vi.stubGlobal("navigator", { permissions: { query: () => Promise.reject(new TypeError("unknown name")) } })
-  return { document, window }
+  vi.stubGlobal("navigator", {
+    permissions: {
+      query: ({ name }: { name: string }) => {
+        if (!status || name !== "local-network-access") return Promise.reject(new TypeError("unknown name"))
+        return Promise.resolve(status)
+      },
+    },
+  })
+  return { document, window, permission: status }
 }
 
 type Handler = (request: { url: URL; init: RequestInit; headers: Headers }) => Response | Promise<Response>
