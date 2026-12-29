@@ -1,6 +1,6 @@
 # Nightscreen one-command setup for Windows.
 #
-#   irm https://raw.githubusercontent.com/idkwherekevinis/nightscreen/main/scripts/setup.ps1 | iex
+#   irm https://nightscreen.wherekevin.is/setup.ps1 | iex
 #   powershell -ExecutionPolicy Bypass -File scripts\setup.ps1     (from a checkout)
 #
 # Installs what is missing (Git, Node.js, mpv) with winget, or Chocolatey if

@@ -54,10 +54,10 @@ The desktop app stores the shelf in your user folder (`~/.config/Nightscreen/dat
 **One-command setup.** One command installs what's missing, starts Stremio's streaming server, starts Nightscreen and opens it. Details: [docs/SETUP.md](docs/SETUP.md).
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/idkwherekevinis/nightscreen/main/scripts/setup.sh | bash
+curl -fsSL https://nightscreen.wherekevin.is/setup.sh | bash
 ```
 
-On Windows, in PowerShell: `irm https://raw.githubusercontent.com/idkwherekevinis/nightscreen/main/scripts/setup.ps1 | iex`
+On Windows, in PowerShell: `irm https://nightscreen.wherekevin.is/setup.ps1 | iex`
 
 ## Checks
 

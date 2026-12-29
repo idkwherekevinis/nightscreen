@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Nightscreen one-command setup for macOS (Homebrew) and Arch / CachyOS (pacman).
 #
-#   curl -fsSL https://raw.githubusercontent.com/idkwherekevinis/nightscreen/main/scripts/setup.sh | bash
+#   curl -fsSL https://nightscreen.wherekevin.is/setup.sh | bash
 #   bash scripts/setup.sh          (from a checkout)
 #
 # Installs what is missing (git, Node.js, mpv), installs npm dependencies,

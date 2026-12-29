@@ -33,8 +33,9 @@ describe("setup API", () => {
     const res = await commands(req("http://localhost:3847/api/setup/commands"))
     expect(res.status).toBe(200)
     const body = await res.json()
-    expect(body.linux.oneLiner).toContain("scripts/setup.sh | bash")
-    expect(body.windows.oneLiner).toContain("setup.ps1 | iex")
+    expect(body.macos.oneLiner).toBe("curl -fsSL https://nightscreen.wherekevin.is/setup.sh | bash")
+    expect(body.linux.oneLiner).toBe("curl -fsSL https://nightscreen.wherekevin.is/setup.sh | bash")
+    expect(body.windows.oneLiner).toBe("irm https://nightscreen.wherekevin.is/setup.ps1 | iex")
   })
 
   it("refuses a non-localhost host", async () => {
