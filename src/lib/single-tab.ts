@@ -4,7 +4,9 @@
  *
  * A new tab pings; the owner answers. No answer means this tab takes over.
  * Closing the owner does not promote anyone else. Reloading the owner keeps
- * the claim in sessionStorage. Without BroadcastChannel the check is skipped.
+ * the claim in sessionStorage. A duplicated tab copies that storage, so a
+ * stored owner still pings: a "here" from the same id means this is the copy.
+ * Without BroadcastChannel the check is skipped.
  */
 
 export const SINGLE_TAB_CHANNEL = "nightscreen"
@@ -75,12 +77,21 @@ function channelCtor(impl: Options["BroadcastChannelImpl"]) {
 
 export function openSingleTab(opts: Options): SingleTabSession {
   const storage = tabStorage(opts.storage)
-  const id = readId(storage)
+  let id = readId(storage)
   const waitMs = opts.waitMs ?? SINGLE_TAB_WAIT_MS
   let role: SingleTabRole = "checking"
   let channel: BroadcastChannel | null = null
   let timer: ReturnType<typeof setTimeout> | undefined
   let claimedAt = 0
+
+  const mintId = () => {
+    id = crypto.randomUUID()
+    try {
+      storage.setItem(SINGLE_TAB_ID_KEY, id)
+    } catch {
+      // The new id still lasts for this page even if storage is blocked.
+    }
+  }
 
   const setRole = (next: SingleTabRole) => {
     if (role === next) return
@@ -112,9 +123,10 @@ export function openSingleTab(opts: Options): SingleTabSession {
 
   const onMessage = (event: MessageEvent<SingleTabMessage>) => {
     const msg = event.data
-    if (!msg || typeof msg !== "object" || msg.from === id) return
+    if (!msg || typeof msg !== "object") return
 
     if (msg.type === "ping") {
+      // Answer even when the ping carries our id: a duplicated tab copies it.
       if (role === "owner") post({ type: "here", from: id })
       return
     }
@@ -122,10 +134,13 @@ export function openSingleTab(opts: Options): SingleTabSession {
     if (msg.type === "here") {
       if (role === "checking") {
         clearTimeout(timer)
+        if (msg.from === id) mintId()
         setRole("blocked")
       }
       return
     }
+
+    if (msg.from === id) return
 
     if (msg.type !== "claim") return
 
@@ -159,16 +174,9 @@ export function openSingleTab(opts: Options): SingleTabSession {
       }
       channel = new Ctor(SINGLE_TAB_CHANNEL)
       channel.addEventListener("message", onMessage as EventListener)
-      let held = false
-      try {
-        held = storage.getItem(SINGLE_TAB_OWNER_KEY) === id
-      } catch {
-        held = false
-      }
-      if (held) {
-        becomeOwner(false)
-        return
-      }
+      // A reload and a duplicated tab both start with the owner mark. Ping
+      // first: silence means we are the reloaded owner; a same-id answer
+      // means the original tab is still open.
       role = "checking"
       opts.onRole("checking")
       post({ type: "ping", from: id })

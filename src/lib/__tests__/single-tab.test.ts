@@ -117,7 +117,24 @@ describe("single-tab ownership", () => {
     open.splice(open.indexOf(first.session), 1)
 
     const reloaded = start(storage)
+    await wait(60)
     expect(reloaded.role).toBe("owner")
+  })
+
+  it("treats a duplicated tab with copied storage as a new tab", async () => {
+    const storage = memoryStorage()
+    const owner = start(storage)
+    await wait(60)
+    expect(owner.role).toBe("owner")
+
+    const copied = memoryStorage()
+    copied.setItem("nightscreen.tab-id", storage.getItem("nightscreen.tab-id")!)
+    copied.setItem("nightscreen.tab-owner", storage.getItem("nightscreen.tab-owner")!)
+    const duplicate = start(copied)
+    await wait(60)
+    expect(duplicate.role).toBe("blocked")
+    expect(owner.role).toBe("owner")
+    expect(copied.getItem("nightscreen.tab-id")).not.toBe(storage.getItem("nightscreen.tab-id"))
   })
 
   it("loads when BroadcastChannel is missing", () => {
