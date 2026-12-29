@@ -162,6 +162,7 @@ Copy `.env.example` to `.env.local` and adjust:
 | Variable | Default | What it does |
 | --- | --- | --- |
 | `NIGHTSCREEN_MOCK` | `0` | `1` logs launches instead of opening mpv (UI work, headless boxes) |
+| `TMDB_API_KEY` | — | Hosted Cloudflare Worker only. Set this secret with `npx wrangler secret put TMDB_API_KEY` from `hosted/`, using a TMDB v3 API key or v4 read token. The Worker caches season dates and search results for 24 hours. Don’t put this secret in `.env.local`. |
 | `NIGHTSCREEN_STREAM_ADDONS` | — | Comma-separated Stremio addon base URLs to ask for streams, tried first |
 | `NIGHTSCREEN_TORRENTIO_URL` | built-in | Replaces the first built-in addon URL |
 | `NIGHTSCREEN_STREAM_SERVER` | `http://127.0.0.1:11470` | Stremio streaming server |
