@@ -64,6 +64,14 @@ export interface SetupError {
 /** Header carrying the pairing token on mutating /api/setup/* calls. */
 export const SETUP_TOKEN_HEADER = "x-nightscreen-setup-token"
 
+export function stopCommand(os: SetupOs): string {
+  return {
+    linux: "systemctl --user stop nightscreen.service",
+    macos: "launchctl bootout gui/$(id -u)/is.wherekevin.nightscreen",
+    windows: "schtasks /End /TN Nightscreen",
+  }[os]
+}
+
 export const SETUP_COMMANDS: SetupCommands = {
   macos: {
     oneLiner: "curl -fsSL https://nightscreen.wherekevin.is/setup.sh | bash",

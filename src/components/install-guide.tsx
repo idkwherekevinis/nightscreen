@@ -8,6 +8,7 @@ import type { UpdateStatus } from "@/lib/local-api-contract"
 import { SetupAuthError, setupClient, type SetupAction } from "@/lib/setup-client"
 import {
   SETUP_COMMANDS,
+  stopCommand,
   type ActionResponse,
   type SetupOs,
   type SetupStatus,
@@ -273,6 +274,10 @@ function InstallDialog({ onClose }: { onClose: () => void }) {
           onChange={() => void run("autostart")}
         />
         {live && !live.autostart.supported && <p>Starting at login isn’t supported on this computer.</p>}
+      </div>
+      <div className="space-y-2">
+        <Command label="Stop Nightscreen" command={stopCommand(live?.os ?? browserOs())} copyName="Copy stop command" />
+        <p className="text-xs text-[var(--ns-muted)]">It starts again at login unless Start at login is off.</p>
       </div>
       <div className="space-y-2">
         <button type="button" className={keyClass} disabled={disabled || live?.tailscale.loggedIn} onClick={() => void run("tailscale")}>
