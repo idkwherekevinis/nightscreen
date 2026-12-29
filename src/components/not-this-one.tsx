@@ -3,6 +3,8 @@
 import { useEffect, useId, useRef, useState, useTransition, type TransitionStartFunction } from "react"
 import { Ban, EyeOff, PowerOff, SkipForward } from "lucide-react"
 import { Button } from "@/components/ui/button"
+import { usePaused } from "@/components/session"
+import { apiErrorMessage, apiFetch } from "@/lib/api"
 import type { AppStore } from "@/lib/types"
 
 type Choice = "skip" | "never" | "drop-show"
@@ -53,7 +55,8 @@ export function NotThisOne({
   const groupId = useId()
   const trigger = useRef<HTMLButtonElement>(null)
   const first = useRef<HTMLButtonElement>(null)
-  const busy = disabled || ownPending
+  const paused = usePaused()
+  const busy = disabled || ownPending || paused
 
   // Move focus into the choices when they open, so the keyboard follows.
   useEffect(() => {
@@ -89,7 +92,7 @@ export function NotThisOne({
   function choose(action: Choice) {
     startTransition(async () => {
       try {
-        const res = await fetch("/api/tv", {
+        const res = await apiFetch("/api/tv", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ action, episodeId, ...(launchId ? { launchId } : {}) }),
@@ -100,7 +103,7 @@ export function NotThisOne({
           setOpen(false)
           await onRefresh?.()
         }
-        if (!res.ok) throw new Error(data.error || "Couldn't do that")
+        if (!res.ok) throw new Error(apiErrorMessage(data, "Couldn't do that"))
         onStore(data as AppStore)
         setOpen(false)
       } catch (err) {

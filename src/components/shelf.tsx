@@ -4,6 +4,7 @@ import { useRef, useState, type KeyboardEvent } from "react"
 import { SlidersHorizontal, Star, Trash2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Switch } from "@/components/ui/switch"
+import { usePaused } from "@/components/session"
 import { PosterArt } from "@/components/poster-art"
 import { ShowSettings } from "@/components/show-settings"
 import { channelHasShow, channelsForShow } from "@/lib/channels"
@@ -158,6 +159,7 @@ function ShowControls({
   onRemove: (id: string) => Promise<void>
   onError: (err: Error) => void
 }) {
+  const paused = usePaused()
   const favorite = show.weight > 1
   const settingsId = `show-settings-${show.id}`
   const tags = channelsForShow(store.channels, show)
@@ -197,6 +199,7 @@ function ShowControls({
           size="icon"
           variant="ghost"
           aria-pressed={favorite}
+          disabled={paused}
           aria-label={`Favorite ${show.name}`}
           title={favorite ? "Favorite: plays about 3× as often" : "Play more often"}
           onClick={() => {
@@ -207,6 +210,7 @@ function ShowControls({
         </Button>
         <Switch
           checked={show.enabled}
+          disabled={paused}
           onCheckedChange={(enabled) => {
             void onPatch(show.id, { enabled }).catch(onError)
           }}
@@ -216,6 +220,7 @@ function ShowControls({
           size="icon"
           variant="ghost"
           aria-label={`Remove ${show.name}`}
+          disabled={paused}
           onClick={() => {
             void onRemove(show.id).catch(onError)
           }}

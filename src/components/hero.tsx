@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button"
 import { NotThisOne } from "@/components/not-this-one"
 import { PlayerBar } from "@/components/player-bar"
 import { PosterArt } from "@/components/poster-art"
+import { usePaused } from "@/components/session"
 import { SleepTimer } from "@/components/sleep-timer"
 import { usePoll } from "@/hooks/use-poll"
 import { channelLabel } from "@/lib/channels"
@@ -194,6 +195,7 @@ function Standby({
     enabledCount,
     channelName: channel?.name ?? null,
   })
+  const paused = usePaused()
   const canStart = !pending && enabledCount > 0
   // Stopped mid-episode: it can open again where it was.
   const lastPlayed = store.runtime.nowPlaying
@@ -224,7 +226,7 @@ function Standby({
           ) : (
             <>
               <Button size="lg" disabled={!canStart} onClick={() => onAction("start")}>
-                {pending ? <LoaderCircle /> : <Play />}
+                {pending && !paused ? <LoaderCircle /> : <Play />}
                 Start TV mode
               </Button>
               <Button size="lg" variant="outline" disabled={!canStart} onClick={() => onAction("skip-show")}>
