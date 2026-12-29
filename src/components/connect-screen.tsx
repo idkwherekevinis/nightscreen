@@ -28,7 +28,7 @@ export function ConnectView({
   onApprove: () => void
   onDecline: () => void
 }) {
-  if (card.step === "looking") return <Column />
+  if (card.step === "looking") return <Column themeToggle={false} />
   const link = (
     <a className="text-[var(--ns-link)] underline underline-offset-4" href={HOSTED_URL} target="_blank" rel="noreferrer">
       {HOSTED_HOST}
@@ -36,7 +36,7 @@ export function ConnectView({
   )
 
   return (
-    <Column>
+    <Column themeToggle={false}>
       <div className="flex flex-col items-center gap-5 py-6 text-center">
         {card.step === "request" ? (
           // Keyed by the version, so a newer request fades in too.

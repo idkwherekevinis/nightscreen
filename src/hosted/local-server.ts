@@ -125,24 +125,19 @@ export async function discover(outer: AbortSignal, lastBase: string | null = nul
 
 /** Whether the browser lets this page reach this computer, where it says so. */
 export async function localPermission(): Promise<PermissionState | null> {
-  const states = await Promise.all(permissionNames.map((name) => queryPermission(name)))
-  const known = states.flatMap((status) => (status ? [status.state] : []))
-  return known.find((state) => state === "denied") ?? known.find((state) => state === "prompt") ?? known[0] ?? null
+  const status = await queryLocalNetwork()
+  return status?.state ?? null
 }
 
 /** Calls back when the visitor changes that permission. */
 export function onPermissionChange(callback: () => void) {
-  for (const name of permissionNames) {
-    void queryPermission(name).then((status) => status?.addEventListener("change", callback))
-  }
+  void queryLocalNetwork().then((status) => status?.addEventListener("change", callback))
 }
 
-const permissionNames = ["loopback-network", "local-network-access"]
-
-async function queryPermission(name: string): Promise<PermissionStatus | null> {
+async function queryLocalNetwork(): Promise<PermissionStatus | null> {
   try {
-    return await navigator.permissions.query({ name: name as PermissionName })
+    return await navigator.permissions.query({ name: "local-network-access" as PermissionName })
   } catch {
-    return null // This browser doesn't know the name.
+    return null // Unsupported, or the query threw: carry on as before.
   }
 }

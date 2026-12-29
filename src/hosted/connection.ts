@@ -23,6 +23,8 @@ import { createWrites, describeWrite } from "./writes"
 export type View =
   | "phone"
   | "looking"
+  | "prompt"
+  | "denied"
   | "offline"
   | "pair"
   | "pair-again"
@@ -61,6 +63,8 @@ export type Connection = {
 type Outcome =
   | { kind: "nothing" }
   | { kind: "blocked" }
+  | { kind: "prompt" }
+  | { kind: "denied" }
   | { kind: "update" | "reload" | "pair" | "pair-again"; found: Found }
   | { kind: "ready"; found: Found; status: HostedStatus }
 
@@ -141,13 +145,16 @@ export function createConnection({ phone }: { phone: boolean }) {
 
   async function look(signal: AbortSignal): Promise<Outcome> {
     const permission = await localPermission()
-    if (permission === "denied") return { kind: "blocked" }
+    if (permission === "denied") return { kind: "denied" }
     patch({ prompting: permission === "prompt" })
     cspBlocked = false
     const found = await discover(signal, store.get().found?.base)
     if (!found) {
-      const denied = cspBlocked || (await localPermission()) === "denied"
-      return { kind: denied ? "blocked" : "nothing" }
+      const again = await localPermission()
+      if (again === "denied") return { kind: "denied" }
+      // A pending prompt hides the server, so that is not "isn't running".
+      if (again === "prompt" || permission === "prompt") return { kind: "prompt" }
+      return { kind: cspBlocked ? "blocked" : "nothing" }
     }
     const fit = compatibility(found)
     if (fit !== "ok") return { kind: fit === "update-app" ? "update" : "reload", found }
@@ -210,6 +217,12 @@ export function createConnection({ phone }: { phone: boolean }) {
       case "blocked":
         if (loaded) return patch({ ...base, view: "dashboard", link: "blocked", retryFailed: manual })
         return patch({ ...base, view: "blocked", retryFailed: manual && now.view === "blocked" })
+      case "prompt":
+        if (!loaded) return patch({ ...base, view: "prompt", prompting: true, retryFailed: false })
+        return patch({ ...base, view: "dashboard", link: "blocked", retryFailed: manual })
+      case "denied":
+        if (!loaded) return patch({ ...base, view: "denied", retryFailed: false })
+        return patch({ ...base, view: "dashboard", link: "blocked", retryFailed: manual })
       case "nothing":
         // These stay put while Nightscreen is away: one is being updated, the
         // other is help for exactly this.
@@ -226,7 +239,9 @@ export function createConnection({ phone }: { phone: boolean }) {
   /** How long until the next automatic check, or null when none is due. */
   function delay(): number | null {
     const { view } = store.get()
-    if (view === "offline" || view === "update") return Date.now() - waitingSince < LONG_MS ? OFFLINE_MS : SLOW_MS
+    if (view === "offline" || view === "update" || view === "prompt") {
+      return Date.now() - waitingSince < LONG_MS ? OFFLINE_MS : SLOW_MS
+    }
     return null
   }
 
@@ -342,7 +357,8 @@ export function createConnection({ phone }: { phone: boolean }) {
     void liveness.check()
     if (document.hidden) return clearTimeout(timer)
     const { view, link } = store.get()
-    const waiting = delay() !== null || view === "blocked" || view === "browser-help" || link === "blocked"
+    const waiting =
+      delay() !== null || view === "blocked" || view === "denied" || view === "browser-help" || link === "blocked"
     if (waiting) void check("auto")
   }
 

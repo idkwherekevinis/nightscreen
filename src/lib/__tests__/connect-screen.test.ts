@@ -184,6 +184,11 @@ describe("ConnectView", () => {
     expect(markup({ step: "looking" })).not.toContain("ns-panel")
   })
 
+  it("leaves the theme toggle off the approve card", () => {
+    expect(markup(request)).not.toContain("ns-theme-toggle")
+    expect(markup({ step: "looking" })).not.toContain("ns-theme-toggle")
+  })
+
   it.each<[string, Card, string]>([
     ["idle", { step: "idle" }, "open nightscreen.wherekevin.is to connect"],
     ["approved", { step: "approved" }, "approved, finishing on nightscreen.wherekevin.is"],

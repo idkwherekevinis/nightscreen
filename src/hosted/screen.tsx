@@ -11,7 +11,15 @@ export const keyClass = "ns-key px-4 py-1.5 text-sm max-sm:min-h-11 max-sm:w-ful
 export const mainButtonClass = "max-sm:h-11 max-sm:w-full"
 
 /** The single column every screen before the dashboard uses. */
-export function Column({ children, compact = false }: { children?: ReactNode; compact?: boolean }) {
+export function Column({
+  children,
+  compact = false,
+  themeToggle = true,
+}: {
+  children?: ReactNode
+  compact?: boolean
+  themeToggle?: boolean
+}) {
   return (
     <main
       className={`mx-auto w-full max-w-[36rem] px-5 sm:my-auto sm:space-y-6 sm:px-0 sm:pb-26 sm:pt-16 ${
@@ -31,7 +39,7 @@ export function Column({ children, compact = false }: { children?: ReactNode; co
           </div>
         ) : null}
       </div>
-      {children ? <ThemeToggle className="sm:absolute sm:right-6 sm:top-6" /> : null}
+      {children && themeToggle ? <ThemeToggle className="sm:absolute sm:right-6 sm:top-6" /> : null}
     </main>
   )
 }
