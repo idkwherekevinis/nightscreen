@@ -641,7 +641,10 @@ body,
   padding: 1.75rem 0.75rem 1rem;
   margin: 0 -0.75rem;
   scrollbar-width: thin;
-  /* Fade the cut-off poster over the last 48px instead of chopping it. */
+}
+
+/* Fade the cut-off poster over the last 48px, only while more of the row is off to the right. */
+.ns-shelf[data-more] {
   mask-image: linear-gradient(to right, #000 calc(100% - 48px), transparent);
   -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 48px), transparent);
 }

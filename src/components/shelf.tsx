@@ -1,6 +1,6 @@
 "use client"
 
-import { useRef, useState, type KeyboardEvent } from "react"
+import { useLayoutEffect, useRef, useState, type KeyboardEvent } from "react"
 import { SlidersHorizontal, Star, Trash2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Switch } from "@/components/ui/switch"
@@ -40,6 +40,23 @@ export function Shelf({
 
   const selected = store.shows.find((s) => s.id === selectedId)
   useOnChange(selected?.id ?? "", () => enter(detail.current, { y: 6, duration: 300 }))
+
+  useLayoutEffect(() => {
+    const view = scroller.current
+    if (!view) return
+    const syncMore = () => {
+      view.toggleAttribute("data-more", view.scrollLeft + view.clientWidth < view.scrollWidth - 1)
+    }
+    syncMore()
+    view.addEventListener("scroll", syncMore, { passive: true })
+    const observer = new ResizeObserver(syncMore)
+    observer.observe(view)
+    if (track.current) observer.observe(track.current)
+    return () => {
+      view.removeEventListener("scroll", syncMore)
+      observer.disconnect()
+    }
+  }, [store.shows.length])
 
   /** Bring a poster to the middle of the row; the row glides there. */
   function reveal(el: HTMLElement) {
