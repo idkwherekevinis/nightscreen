@@ -18,7 +18,7 @@ import { useDraft } from "@/hooks/use-draft"
 import { usePoll } from "@/hooks/use-poll"
 import { apiErrorMessage, apiFetch, isConnectionMessage } from "@/lib/api"
 import { goToUnlockIfLocked } from "@/lib/locked"
-import { activeChannel, enabledInChannel } from "@/lib/channels"
+import { activeChannel, channelLabel, enabledInChannel } from "@/lib/channels"
 import type { HealthReport } from "@/lib/health"
 import { enter, useOnChange } from "@/lib/motion"
 import type { SettingsPatch } from "@/lib/show-settings"
@@ -58,6 +58,10 @@ export function Dashboard({
   const pending = sending || !!session?.paused
   // One drawer at a time over the canvas.
   const [drawer, setDrawer] = useState<"settings" | "add" | null>(null)
+  const [navOpen, setNavOpen] = useState(false)
+  const navTrigger = useRef<HTMLButtonElement>(null)
+  const navPanel = useRef<HTMLDivElement>(null)
+  const restoreNavFocus = useRef(false)
   const searchInput = useRef<HTMLInputElement>(null)
   const lastStatusText = useRef<string | null>(null)
   // Behavior as the server last confirmed it, to go back to when a save fails.
@@ -241,28 +245,106 @@ export function Dashboard({
     enter(stage.current, { y: dir * 22, duration: 380 })
   })
 
+  function closeNav() {
+    restoreNavFocus.current = true
+    setNavOpen(false)
+  }
+
+  useEffect(() => {
+    if (navOpen) {
+      const first = navPanel.current?.querySelector<HTMLElement>('[role="radio"], button, a')
+      first?.focus()
+      return
+    }
+    if (!restoreNavFocus.current) return
+    restoreNavFocus.current = false
+    navTrigger.current?.focus()
+  }, [navOpen])
+
+  useEffect(() => {
+    if (!navOpen) return
+    const previous = document.body.style.overflow
+    document.body.style.overflow = "hidden"
+    function onKey(e: KeyboardEvent) {
+      if (e.key === "Escape" && !e.defaultPrevented && !document.querySelector("dialog[open]")) {
+        e.preventDefault()
+        closeNav()
+        return
+      }
+      if (e.key !== "Tab" || !navPanel.current) return
+      const nodes = [
+        navTrigger.current,
+        ...navPanel.current.querySelectorAll<HTMLElement>(
+          'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+        ),
+      ].filter((el): el is HTMLElement => !!el)
+      if (nodes.length === 0) return
+      const first = nodes[0]
+      const last = nodes[nodes.length - 1]
+      if (e.shiftKey && document.activeElement === first) {
+        e.preventDefault()
+        last.focus()
+      } else if (!e.shiftKey && document.activeElement === last) {
+        e.preventDefault()
+        first.focus()
+      }
+    }
+    document.addEventListener("keydown", onKey)
+    const wide = window.matchMedia("(min-width: 1024px)")
+    function onWide() {
+      if (wide.matches) setNavOpen(false)
+    }
+    wide.addEventListener("change", onWide)
+    return () => {
+      document.body.style.overflow = previous
+      document.removeEventListener("keydown", onKey)
+      wide.removeEventListener("change", onWide)
+    }
+  }, [navOpen])
+
   return (
     <div className="ns-shell">
-      <aside className="ns-side flex flex-col gap-8 px-7 pb-8 pt-10 lg:pt-12">
-        <div className="flex items-center gap-3">
+      {navOpen ? (
+        <button type="button" className="ns-side-backdrop" aria-label="Close channels" onClick={closeNav} />
+      ) : null}
+      <aside className={`ns-side${navOpen ? " ns-side-open" : ""}`}>
+        <button
+          ref={navTrigger}
+          type="button"
+          className="ns-side-trigger"
+          aria-expanded={navOpen}
+          aria-controls="ns-side-panel"
+          onClick={() => (navOpen ? closeNav() : setNavOpen(true))}
+        >
           <Logo />
-          <span className="ns-wordmark text-[1.6rem]">
-            Night<i>screen</i>
-          </span>
-        </div>
-        {store.channels?.length || store.shows.length > 0 ? (
-          <Channels store={store} onStore={setStore} onError={setActionError} />
-        ) : null}
-        <div className="flex flex-col gap-1 border-t border-[var(--ns-line)] pt-5 lg:mt-auto">
-          <PhoneRemote urls={remoteUrls} />
-          <button type="button" className="ns-side-link" aria-haspopup="dialog" onClick={() => setDrawer("settings")}>
-            <Settings aria-hidden />
-            Settings
-            {setupFailures > 0 ? (
-              <span className="ml-auto text-xs text-[var(--ns-warn)]">Needs setup</span>
-            ) : null}
-          </button>
-          <ThemeToggle className="mt-4" />
+          <span className="ns-side-trigger-name">{channelLabel(channel)}</span>
+        </button>
+        <div ref={navPanel} id="ns-side-panel" className="ns-side-panel">
+          <div className="ns-side-brand flex items-center gap-3">
+            <Logo />
+            <span className="ns-wordmark text-[1.6rem]">
+              Night<i>screen</i>
+            </span>
+          </div>
+          {store.channels?.length || store.shows.length > 0 ? (
+            <Channels
+              store={store}
+              onStore={setStore}
+              onError={setActionError}
+              onPicked={navOpen ? closeNav : undefined}
+            />
+          ) : null}
+          <div className="flex flex-col gap-1 border-t border-[var(--ns-line)] pt-5 lg:mt-auto">
+            <PhoneRemote urls={remoteUrls} />
+            <button type="button" className="ns-side-link" aria-haspopup="dialog" onClick={() => setDrawer("settings")}>
+              <Settings aria-hidden />
+              Settings
+              {setupFailures > 0 ? (
+                <span className="ml-auto text-xs text-[var(--ns-warn)]">Needs setup</span>
+              ) : null}
+            </button>
+            <ThemeToggle className="mt-4" />
+          </div>
         </div>
       </aside>
 
