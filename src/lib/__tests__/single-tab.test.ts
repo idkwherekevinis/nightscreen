@@ -101,6 +101,35 @@ describe("single-tab ownership", () => {
     expect(owner.role).toBe("moved")
   })
 
+  it("lets a moved tab take over on resume when the owner is gone", async () => {
+    const first = tab(memoryStorage(), undefined)
+    first.session.start()
+    open.push(first.session)
+    const next = start()
+    await wait(20)
+    expect(first.role).toBe("moved")
+
+    next.session.stop()
+    open.splice(open.indexOf(next.session), 1)
+    first.session.resume()
+    await wait(40)
+    expect(first.role).toBe("moved")
+    await wait(320)
+    expect(first.role).toBe("owner")
+  })
+
+  it("does not steal from a live owner when a moved tab resumes", async () => {
+    const first = start()
+    const next = start()
+    await wait(20)
+    expect(first.role).toBe("moved")
+
+    first.session.resume()
+    await wait(360)
+    expect(first.role).toBe("moved")
+    expect(next.role).toBe("owner")
+  })
+
   it("keeps ownership across a reload", async () => {
     const storage = memoryStorage()
     const first = start(storage)

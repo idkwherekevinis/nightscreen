@@ -6,22 +6,27 @@
  * The previous owner moves aside. Reloading a tab claims again. A duplicated
  * tab copies sessionStorage, so a claim that carries our own id means the
  * original is still open: the copy mints a fresh id and the original moves
- * aside. Without BroadcastChannel the check is skipped.
+ * aside. A moved tab that is focused or shown again asks whether an owner is
+ * still alive, and takes over only when nobody answers. Without
+ * BroadcastChannel the check is skipped.
  */
 
 export const SINGLE_TAB_CHANNEL = "nightscreen"
 export const SINGLE_TAB_OWNER_KEY = "nightscreen.tab-owner"
 export const SINGLE_TAB_ID_KEY = "nightscreen.tab-id"
+export const SINGLE_TAB_RESUME_MS = 300
 
 export type SingleTabRole = "owner" | "moved" | "solo"
 
 export type SingleTabMessage =
   | { type: "claim"; from: string; at: number }
+  | { type: "ping"; from: string }
   | { type: "here"; from: string }
 
 export type SingleTabSession = {
   start: () => void
   takeOver: () => void
+  resume: () => void
   stop: () => void
   readonly role: SingleTabRole
 }
@@ -30,6 +35,7 @@ type Options = {
   onRole: (role: SingleTabRole) => void
   storage?: Pick<Storage, "getItem" | "setItem" | "removeItem">
   BroadcastChannelImpl?: typeof BroadcastChannel | null
+  resumeMs?: number
 }
 
 function memoryStorage(): Pick<Storage, "getItem" | "setItem" | "removeItem"> {
@@ -78,6 +84,8 @@ export function openSingleTab(opts: Options): SingleTabSession {
   let role: SingleTabRole = "owner"
   let channel: BroadcastChannel | null = null
   let claimedAt = 0
+  let resumeTimer: ReturnType<typeof setTimeout> | undefined
+  const resumeMs = opts.resumeMs ?? SINGLE_TAB_RESUME_MS
 
   const mintId = () => {
     id = crypto.randomUUID()
@@ -120,7 +128,18 @@ export function openSingleTab(opts: Options): SingleTabSession {
     const msg = event.data
     if (!msg || typeof msg !== "object") return
 
+    if (msg.type === "ping") {
+      if (role === "owner") post({ type: "here", from: id })
+      return
+    }
+
     if (msg.type === "here") {
+      // A live owner answered, so a moved tab must not take over.
+      if (role === "moved") {
+        clearTimeout(resumeTimer)
+        resumeTimer = undefined
+        return
+      }
       // The original tab answered a claim that reused its id. This page is the copy.
       if (msg.from === id && role === "owner") {
         mintId()
@@ -163,9 +182,22 @@ export function openSingleTab(opts: Options): SingleTabSession {
         setRole("solo")
         return
       }
+      clearTimeout(resumeTimer)
+      resumeTimer = undefined
       becomeOwner()
     },
+    resume() {
+      if (role !== "moved" || !channel) return
+      clearTimeout(resumeTimer)
+      post({ type: "ping", from: id })
+      resumeTimer = setTimeout(() => {
+        resumeTimer = undefined
+        if (role === "moved") becomeOwner()
+      }, resumeMs)
+    },
     stop() {
+      clearTimeout(resumeTimer)
+      resumeTimer = undefined
       channel?.removeEventListener("message", onMessage as EventListener)
       channel?.close()
       channel = null

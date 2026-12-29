@@ -23,7 +23,14 @@ export function useSingleTab(enabled = true) {
     const next = openSingleTab({ onRole: setSessionRole })
     session.current = next
     next.start()
+    const resume = () => {
+      if (document.visibilityState === "visible") next.resume()
+    }
+    window.addEventListener("focus", resume)
+    document.addEventListener("visibilitychange", resume)
     return () => {
+      window.removeEventListener("focus", resume)
+      document.removeEventListener("visibilitychange", resume)
       next.stop()
       if (session.current === next) session.current = null
     }

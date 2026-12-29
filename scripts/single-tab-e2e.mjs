@@ -169,6 +169,59 @@ async function front(browser, page) {
   await sleep(150)
 }
 
+async function pressTab(page) {
+  await page.send("Input.dispatchKeyEvent", {
+    type: "keyDown",
+    key: "Tab",
+    code: "Tab",
+    windowsVirtualKeyCode: 9,
+    nativeVirtualKeyCode: 9,
+  })
+  await page.send("Input.dispatchKeyEvent", {
+    type: "keyUp",
+    key: "Tab",
+    code: "Tab",
+    windowsVirtualKeyCode: 9,
+    nativeVirtualKeyCode: 9,
+  })
+}
+
+async function focusUseThisTab(page) {
+  await evaluate(page, "document.body.focus()")
+  for (let i = 0; i < 20; i++) {
+    await pressTab(page)
+    const focused = await evaluate(
+      page,
+      `(() => {
+        const el = document.activeElement
+        if (!el || el.textContent !== "use this tab") return null
+        const style = getComputedStyle(el)
+        return {
+          text: el.textContent,
+          outlineStyle: style.outlineStyle,
+          outlineWidth: style.outlineWidth,
+          outlineColor: style.outlineColor,
+          matchesFocusVisible: el.matches(":focus-visible"),
+        }
+      })()`,
+    )
+    if (!focused) continue
+    const width = Number.parseFloat(focused.outlineWidth)
+    const ok =
+      focused.matchesFocusVisible &&
+      focused.outlineStyle === "solid" &&
+      width >= 2 &&
+      focused.outlineColor !== "rgba(0, 0, 0, 0)"
+    return {
+      ok,
+      detail: ok
+        ? `outline ${focused.outlineWidth} ${focused.outlineStyle} ${focused.outlineColor}`
+        : JSON.stringify(focused),
+    }
+  }
+  return { ok: false, detail: "Tab never reached use this tab" }
+}
+
 async function shot(page, name) {
   const { data } = await page.send("Page.captureScreenshot", { format: "png" })
   const path = `${OUT}/${name}`
@@ -230,6 +283,14 @@ async function runViewport(browser, width, height) {
 
   await front(browser, a)
   const movedShot = await shot(a, `moved-${label}.png`)
+  const focused = await focusUseThisTab(a)
+  const focusShot = await shot(a, `use-this-tab-focus-${label}.png`)
+  record(
+    label,
+    "2 use this tab keyboard focus ring",
+    focused.ok,
+    focused.ok ? `${focused.detail}; shot ${focusShot}` : focused.detail,
+  )
   await front(browser, b)
   const dashShot = await shot(b, `new-tab-dashboard-${label}.png`)
 
@@ -335,6 +396,50 @@ async function runViewport(browser, width, height) {
     dupOk
       ? `duplicate minted ${dupState.id}, original ${ownerBefore.id} moved`
       : JSON.stringify({ dupState, ownerAfter, ownerBefore, copied }),
+  )
+
+  const left = await openPage(browser, browserContextId, width, height)
+  await goto(left, APP)
+  await waitFor(left, "!!document.querySelector('.ns-shell')")
+  const live = await openPage(browser, browserContextId, width, height)
+  await goto(live, APP)
+  await waitFor(live, "!!document.querySelector('.ns-shell')")
+  await sleep(300)
+  await front(browser, left)
+  await evaluate(left, "window.dispatchEvent(new Event('focus'))")
+  await sleep(500)
+  const leftHeld = await state(left)
+  const liveHeld = await state(live)
+  record(
+    label,
+    "7 focus does not steal from a live owner",
+    leftHeld.moved && liveHeld.dash,
+    leftHeld.moved && liveHeld.dash ? "left tab stayed moved" : JSON.stringify({ leftHeld, liveHeld }),
+  )
+
+  const extra = await openPage(browser, browserContextId, width, height)
+  await goto(extra, APP)
+  await waitFor(extra, "!!document.querySelector('.ns-shell')")
+  await sleep(300)
+  await front(browser, live)
+  await browser.send("Target.closeTarget", { targetId: extra.targetId })
+  await sleep(500)
+  const leftHidden = await state(left)
+  const liveAfterClose = await state(live)
+  record(
+    label,
+    "7 hidden tab stays moved after owner close",
+    leftHidden.moved && !leftHidden.dash,
+    leftHidden.moved ? "left stayed moved while hidden" : JSON.stringify({ leftHidden, liveAfterClose }),
+  )
+  await front(browser, left)
+  await waitFor(left, "!!document.querySelector('.ns-shell')")
+  const leftResumed = await state(left)
+  record(
+    label,
+    "7 remaining tab takes over when focused",
+    leftResumed.dash && !leftResumed.moved,
+    leftResumed.dash ? "dashboard without a click" : JSON.stringify(leftResumed),
   )
 
   await browser.send("Target.disposeBrowserContext", { browserContextId })
