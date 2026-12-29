@@ -43,17 +43,18 @@ export function ConnectView({ now }: { now: PendingPairingResponse | "opening" }
     <Column>
       <div className="flex flex-col items-center gap-5 py-6 text-center">
         {code && left > 0 ? (
-          <>
+          // Keyed by the code, so a replacement fades in too.
+          <div key={code.code} className="flex flex-col items-center gap-5 transition-opacity duration-300 starting:opacity-0">
             <p>Enter this code at {link}</p>
             <PairingCode code={code.code} />
             <p className="tabular-nums text-[var(--ns-muted)]" aria-live="off">
               Expires in {formatCountdown(left)}
             </p>
-          </>
+          </div>
         ) : now === "opening" ? (
           <p>Opening {link}</p>
         ) : (
-          <p>Open {link} to get a code.</p>
+          <p>open {link} to connect</p>
         )}
       </div>
     </Column>

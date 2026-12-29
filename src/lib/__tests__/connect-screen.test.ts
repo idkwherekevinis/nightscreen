@@ -21,6 +21,7 @@ const ended = (state: "idle" | "paired" | "expired", pairedBrowsers = 0): Pendin
 
 const markup = (now: PendingPairingResponse | "opening") => renderToStaticMarkup(createElement(ConnectView, { now }))
 const text = (html: string) => html.replace(/<[^>]+>/g, "")
+const panel = (html: string) => text(/py-6 text-center">(.*?)<\/div>/.exec(html)?.[1] ?? "")
 const SITE_LINK = 'href="https://nightscreen.wherekevin.is"'
 
 describe("shouldOpenSite", () => {
@@ -47,14 +48,13 @@ describe("ConnectView", () => {
 
   it.each(["idle", "expired"] as const)("points at the site when %s", (state) => {
     const html = markup(ended(state))
-    expect(text(html)).toContain("Open nightscreen.wherekevin.is to get a code.")
+    expect(panel(html)).toBe("open nightscreen.wherekevin.is to connect")
     expect(html).toContain(SITE_LINK)
   })
 
   it("drops a code whose countdown has finished", () => {
     const html = markup(pending(0, -1000))
-    expect(text(html)).not.toContain("ABC234")
-    expect(text(html)).toContain("Open nightscreen.wherekevin.is to get a code.")
+    expect(panel(html)).toBe("open nightscreen.wherekevin.is to connect")
   })
 
   it("says it is opening the site", () => {
