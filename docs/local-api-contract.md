@@ -713,7 +713,7 @@ src/lib/setup-contract.ts.
 | 4. Pairing revoked or invalid | Any protected endpoint returning 401 pairing_revoked or pairing_invalid. **Connect again** starts a new code flow with POST /api/pairing/start; then follow 3a–3f. DELETE /api/pairing performs revocation. |
 | 5. Version mismatch | GET /api/version or legacy GET /api/setup/status; mid-session 426. Authenticated GET /api/status provides installDir. POST and GET /api/setup/update for in-app updates. |
 | 6. Phone or tablet | No requests. The local /remote and its existing LAN API continue to serve phones over Wi-Fi. |
-| 7. Connection lost | Repeat discovery, GET /api/requests/:key for unresolved writes, GET /api/status, then refresh open panels (player, screen, sources, health or setup). |
+| 7. Connection lost | GET /api/version at the known address every 5 s; after 10 s without an answer the site waits, backing off to every 10 s, and 401 or 403 means pair again. When it answers again, repeat discovery, GET /api/requests/:key for unresolved writes and GET /api/status to verify the saved token, then refresh open panels. |
 | 8. Browser blocked | Same endpoints and headers as every other request, with CORS on preflights and errors. The browser, not the API, reports permission, CSP and mixed-content blocks. Fallback link opens the local dashboard. |
 
 ## 11. Keeping the local UI and hosting the static site

@@ -12,13 +12,14 @@ function nightscreen() {
   const server = {
     up: true,
     version: VERSION as object,
+    versionStatus: 200,
     status: () => Response.json(STATUS),
     write: () => Response.json({ policy: {} }) as Response,
     receipt: { state: "not_received" } as object,
   }
   const calls = fakeFetch(({ url, init }) => {
     if (!server.up || url.port !== "3847") return refused()
-    if (url.pathname === "/api/version") return Response.json(server.version)
+    if (url.pathname === "/api/version") return Response.json(server.version, { status: server.versionStatus })
     if (url.pathname === "/api/status") return server.status()
     if (url.pathname.startsWith("/api/requests/")) return Response.json(server.receipt)
     if (init.method) return server.write()
@@ -100,21 +101,86 @@ it("never sends the token to a port that didn't issue it", async () => {
 })
 
 describe("with the dashboard open", () => {
-  it("says the connection is lost after two failed polls, and recovers", async () => {
+  it("leaves the dashboard alone through a blip", async () => {
     const { server, connection } = await opened()
+    const { epoch } = connection.store.get()
     server.up = false
     await expect(connection.transport("/api/status")).rejects.toThrow()
-    expect(connection.store.get().link).toBe("ok")
     await expect(connection.transport("/api/status")).rejects.toThrow()
-    expect(connection.store.get()).toMatchObject({ view: "dashboard", link: "lost" })
+    await vi.advanceTimersByTimeAsync(4000)
+    server.up = true
+    await vi.advanceTimersByTimeAsync(20_000)
+    expect(connection.store.get()).toMatchObject({ view: "dashboard", link: "ok", epoch })
+  })
+
+  it("doesn't count a request its caller gave up on", async () => {
+    const { server, calls, connection } = await opened()
+    server.up = false
+    const controller = new AbortController()
+    controller.abort()
+    await expect(connection.transport("/api/status", { signal: controller.signal })).rejects.toThrow()
+    calls.length = 0
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(calls).toHaveLength(0)
+  })
+
+  it("waits out a disconnect with the pairing kept, then returns by itself", async () => {
+    const { server, calls, connection } = await opened()
+    const { epoch } = connection.store.get()
+    server.up = false
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(connection.store.get()).toMatchObject({ view: "disconnected", link: "ok", byUser: false })
+    expect(localStorage.getItem("nightscreen.hosted-pairing-token")).toBe("token")
+    expect(calls.every((call) => call.url === `${BASE}/api/version`)).toBe(true)
+    expect(calls.every((call) => call.headers.get("X-Nightscreen-Setup-Token") === "token")).toBe(true)
 
     server.up = true
-    const { epoch } = connection.store.get()
-    await vi.advanceTimersByTimeAsync(2000)
-    expect(connection.store.get().link).toBe("restored")
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(connection.store.get()).toMatchObject({ view: "dashboard", link: "ok" })
     expect(connection.store.get().epoch).toBeGreaterThan(epoch)
-    await vi.advanceTimersByTimeAsync(3000)
-    expect(connection.store.get().link).toBe("ok")
+    expect(calls.some((call) => /\/api\/(pairing|health)/.test(call.url))).toBe(false)
+  })
+
+  it.each(["focus", "online"])("tries again at once on %s", async (event) => {
+    const { server, connection } = await opened()
+    server.up = false
+    await vi.advanceTimersByTimeAsync(60_000)
+    server.up = true
+    browser.window.dispatchEvent(new Event(event))
+    await settle()
+    expect(connection.store.get().view).toBe("dashboard")
+  })
+
+  it.each([401, 403])("asks to connect again when the version check says %i", async (status) => {
+    const { server, connection } = await opened()
+    server.versionStatus = status
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(connection.store.get()).toMatchObject({ view: "pair-again", byUser: false })
+    expect(localStorage.getItem("nightscreen.hosted-pairing-token")).toBeNull()
+  })
+
+  it("asks to connect again when the pairing was revoked while away", async () => {
+    const { server, connection } = await opened()
+    server.up = false
+    await vi.advanceTimersByTimeAsync(60_000)
+    server.status = () => apiError(401, "pairing_revoked")
+    server.up = true
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(connection.store.get().view).toBe("pair-again")
+    expect(localStorage.getItem("nightscreen.hosted-pairing-token")).toBeNull()
+  })
+
+  it("keeps waiting until the status can be read", async () => {
+    const { server, connection } = await opened()
+    server.up = false
+    await vi.advanceTimersByTimeAsync(60_000)
+    server.status = refused
+    server.up = true
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(connection.store.get().view).toBe("disconnected")
+    server.status = () => Response.json(STATUS)
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(connection.store.get()).toMatchObject({ view: "dashboard", link: "ok" })
   })
 
   it("gives every write its own key", async () => {
@@ -149,10 +215,10 @@ describe("with the dashboard open", () => {
     expect(connection.writes.store.get()).toMatchObject([{ state: "unconfirmed" }])
   })
 
-  it("holds writes back while the connection is lost", async () => {
+  it("holds writes back while disconnected", async () => {
     const { server, calls, connection } = await opened()
-    server.write = refused
-    await expect(connection.transport("/api/policy", put)).rejects.toThrow(UNCONFIRMED)
+    server.up = false
+    await vi.advanceTimersByTimeAsync(60_000)
     calls.length = 0
     await expect(connection.transport("/api/policy", put)).rejects.toThrow(NOT_SENT)
     expect(calls).toHaveLength(0)
@@ -174,6 +240,8 @@ describe("with the dashboard open", () => {
     await expect(connection.transport("/api/tv", { method: "POST" })).rejects.toThrow(UNCONFIRMED)
     server.status = () => apiError(401, "pairing_revoked")
     await vi.advanceTimersByTimeAsync(2000)
+    // The probe can't see a revoked token; the dashboard's next poll does.
+    await expect(connection.transport("/api/status")).rejects.toThrow()
     expect(connection.store.get().view).toBe("pair-again")
     server.status = () => Response.json(STATUS)
     server.receipt = { state: "not_received" }

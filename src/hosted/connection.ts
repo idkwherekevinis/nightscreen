@@ -15,6 +15,7 @@ import {
   onPermissionChange,
   type Found,
 } from "./local-server"
+import { createLiveness, type Answer, type Phase } from "./liveness"
 import { forgetToken, isTokenKey, readToken, saveToken } from "./pairing-token"
 import { createStore } from "./store"
 import { createWrites, describeWrite } from "./writes"
@@ -29,12 +30,14 @@ export type View =
   | "reload"
   /** The browser said it is blocking. */
   | "blocked"
+  /** Nightscreen went away after the dashboard opened. */
+  | "disconnected"
   /** The visitor opened the browser help themselves. */
   | "browser-help"
   | "dashboard"
 
 /** Once the dashboard has loaded, trouble shows in a banner over it. */
-export type Link = "ok" | "lost" | "blocked" | "outdated" | "restored"
+export type Link = "ok" | "blocked" | "outdated" | "restored"
 
 export type Connection = {
   view: View
@@ -46,8 +49,6 @@ export type Connection = {
   checking: boolean
   /** That check found nothing. */
   retryFailed: boolean
-  /** Lost for two minutes or more. */
-  longLost: boolean
   /** The browser is about to ask for permission. */
   prompting: boolean
   /** The last change of screen came from a click, so focus may move. */
@@ -67,9 +68,8 @@ const LOAD_MS = 5000
 const READ_MS = 15_000
 /** Starting playback looks for a stream first, which can be slow. */
 const WRITE_MS = 60_000
-const FAILS_BEFORE_LOST = 2
+const PROBE_MS = 4000
 const LONG_MS = 2 * 60_000
-const LOST_DELAYS = [2000, 4000, 8000]
 const SLOW_MS = 10_000
 const OFFLINE_MS = 3000
 const RESTORED_MS = 3000
@@ -82,7 +82,6 @@ export function createConnection({ phone }: { phone: boolean }) {
     found: null,
     checking: false,
     retryFailed: false,
-    longLost: false,
     prompting: false,
     byUser: false,
     forgetful: false,
@@ -95,14 +94,48 @@ export function createConnection({ phone }: { phone: boolean }) {
   let timer: ReturnType<typeof setTimeout> | undefined
   let noticeTimer: ReturnType<typeof setTimeout> | undefined
   let waitingSince = 0
-  let attempts = 0
-  let statusFails = 0
   let cspBlocked = false
+  const liveness = createLiveness({ probe, onAnswer })
+
+  // Here rather than at each patch, so no change of screen can forget it.
+  store.subscribe(() => {
+    const { view, link } = store.get()
+    if (view === "dashboard" && isUp(link)) liveness.start()
+    else if (view === "disconnected") liveness.start("disconnected")
+    else liveness.stop()
+  })
 
   function headers(base: string): Record<string, string> {
     return {
       [API_VERSION_HEADER]: String(CLIENT_API_VERSION),
       [SETUP_TOKEN_HEADER]: readToken(base) ?? "",
+    }
+  }
+
+  async function probe(): Promise<Answer> {
+    const base = store.get().found?.base
+    if (!base) return "down"
+    const res = await fetchLocal(`${base}/api/version`, {
+      headers: headers(base),
+      signal: AbortSignal.timeout(PROBE_MS),
+    })
+    if (res.status === 401 || res.status === 403) return "unpaired"
+    return res.ok ? "alive" : "down"
+  }
+
+  function onAnswer(phase: Phase) {
+    const { view, found } = store.get()
+    if (!found) return
+    if (phase === "disconnected") patch({ view: "disconnected", link: "ok", byUser: false })
+    if (phase === "unpaired") {
+      dropToken(found.base)
+      patch({ view: "pair-again", byUser: false })
+    }
+    if (phase !== "connected") return
+    // /api/version never rejects a token, so coming back takes a check that reads /api/status with it.
+    if (view === "disconnected") void check("auto")
+    else if (writes.store.get().some((write) => write.state === "unconfirmed")) {
+      void checkWrites(found.base).then(refresh)
     }
   }
 
@@ -145,15 +178,13 @@ export function createConnection({ phone }: { phone: boolean }) {
     const base = { checking: false, byUser: manual, prompting: false }
     switch (outcome.kind) {
       case "ready": {
-        const back = now.link !== "ok" && now.link !== "restored"
-        statusFails = 0
+        const back = !isUp(now.link)
         patch({
           ...base,
           view: "dashboard",
           found: outcome.found,
           initial: now.initial ?? outcome.status,
           link: back ? "restored" : now.link,
-          longLost: false,
           retryFailed: false,
           epoch: now.epoch + 1,
         })
@@ -180,28 +211,21 @@ export function createConnection({ phone }: { phone: boolean }) {
         if (loaded) return patch({ ...base, view: "dashboard", link: "blocked", retryFailed: manual })
         return patch({ ...base, view: "blocked", retryFailed: manual && now.view === "blocked" })
       case "nothing":
-        if (loaded && now.view !== "update") return lose({ ...base, retryFailed: manual })
         // These stay put while Nightscreen is away: one is being updated, the
         // other is help for exactly this.
         if (now.view === "update" || now.view === "browser-help") return patch({ ...base, retryFailed: manual })
-        return patch({ ...base, view: "offline", retryFailed: manual })
+        if (!loaded) return patch({ ...base, view: "offline", retryFailed: manual })
+        if (now.view === "dashboard" && isUp(now.link)) {
+          patch(base)
+          return liveness.requestFailed()
+        }
+        return patch({ ...base, view: "disconnected", link: "ok", retryFailed: manual })
     }
-  }
-
-  function lose(extra: Partial<Connection> = {}) {
-    const now = store.get()
-    if (now.link !== "lost") {
-      waitingSince = Date.now()
-      attempts = 0
-    }
-    patch({ ...extra, view: "dashboard", link: "lost", longLost: Date.now() - waitingSince >= LONG_MS })
-    schedule()
   }
 
   /** How long until the next automatic check, or null when none is due. */
   function delay(): number | null {
-    const { view, link } = store.get()
-    if (view === "dashboard" && link === "lost") return LOST_DELAYS[attempts] ?? SLOW_MS
+    const { view } = store.get()
     if (view === "offline" || view === "update") return Date.now() - waitingSince < LONG_MS ? OFFLINE_MS : SLOW_MS
     return null
   }
@@ -210,10 +234,7 @@ export function createConnection({ phone }: { phone: boolean }) {
     clearTimeout(timer)
     const ms = delay()
     if (ms === null || document.hidden) return
-    timer = setTimeout(() => {
-      attempts += 1
-      void check("auto")
-    }, ms)
+    timer = setTimeout(() => void check("auto"), ms)
   }
 
   async function check(how: "first" | "manual" | "auto") {
@@ -259,7 +280,7 @@ export function createConnection({ phone }: { phone: boolean }) {
     const { found, link, view } = store.get()
     const method = (init.method ?? "GET").toUpperCase()
     const isWrite = method !== "GET"
-    if (!found || view !== "dashboard" || (link !== "ok" && link !== "restored")) {
+    if (!found || view !== "dashboard" || !isUp(link)) {
       throw new Error(isWrite ? NOT_SENT : "Nightscreen isn't connected.")
     }
 
@@ -287,16 +308,13 @@ export function createConnection({ phone }: { phone: boolean }) {
       // Read it all here, so a connection cut halfway counts as no answer.
       res = new Response(await answer.blob(), { status: answer.status, headers: answer.headers })
     } catch (err) {
+      if (!init.signal?.aborted) liveness.requestFailed()
       if (key) {
         writes.unconfirmed(key)
-        // Another screen may have taken over while this was on its way.
-        if (store.get().view === "dashboard") lose()
         throw new Error(UNCONFIRMED)
       }
-      if (path === "/api/status" && ++statusFails >= FAILS_BEFORE_LOST) lose()
       throw err
     }
-    if (path === "/api/status") statusFails = 0
     const code = res.ok ? undefined : readApiError(await res.clone().json().catch(() => null))?.code
     if (key && code === "request_in_progress") {
       // Browsers can resend a request by themselves when a connection breaks.
@@ -321,6 +339,7 @@ export function createConnection({ phone }: { phone: boolean }) {
   }
 
   function wake() {
+    void liveness.check()
     if (document.hidden) return clearTimeout(timer)
     const { view, link } = store.get()
     const waiting = delay() !== null || view === "blocked" || view === "browser-help" || link === "blocked"
@@ -400,6 +419,8 @@ export function createConnection({ phone }: { phone: boolean }) {
 }
 
 export type ConnectionController = ReturnType<typeof createConnection>
+
+const isUp = (link: Link) => link === "ok" || link === "restored"
 
 /** Only these mean the saved token itself is no good. */
 function isRejection(code: string | undefined): boolean {

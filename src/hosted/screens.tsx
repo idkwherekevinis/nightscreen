@@ -59,6 +59,16 @@ export function LookingScreen({ prompting }: { prompting: boolean }) {
   )
 }
 
+export function DisconnectedScreen() {
+  return (
+    <Column>
+      <p role="status" className="text-[var(--ns-muted)]">
+        can&apos;t reach your nightscreen, waiting for it to come back
+      </p>
+    </Column>
+  )
+}
+
 /** True for a few seconds after a check the visitor asked for failed. */
 function useJustFailed({ checking, retryFailed }: Connection): boolean {
   const [hidden, setHidden] = useState(false)
