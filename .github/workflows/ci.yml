@@ -45,6 +45,8 @@ jobs:
         run: npm run typecheck
       - name: Build
         run: npm run build
+      - name: Build the hosted site
+        run: npm run build:hosted
 
   test:
     name: Tests (${{ matrix.os }}, Node ${{ matrix.node }})

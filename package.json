@@ -8,6 +8,8 @@
   "scripts": {
     "dev": "node scripts/serve.cjs dev",
     "build": "next build",
+    "build:hosted": "vite build --config hosted/vite.config.ts",
+    "dev:hosted": "vite --config hosted/vite.config.ts",
     "start": "node scripts/serve.cjs start",
     "lint": "eslint",
     "test": "vitest run",
@@ -36,6 +38,7 @@
   },
   "devDependencies": {
     "@tailwindcss/turbopack": "^4",
+    "@tailwindcss/vite": "^4.3.3",
     "@types/node": "^20",
     "@types/react": "^19",
     "@types/react-dom": "^19",
@@ -46,6 +49,7 @@
     "shadcn": "^4.22.1",
     "tailwindcss": "^4",
     "typescript": "^5",
+    "vite": "^7.3.8",
     "vitest": "^3.2.7"
   },
   "build": {

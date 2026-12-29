@@ -1,0 +1,407 @@
+/**
+ * The hosted site's connection to Nightscreen on this computer: which screen
+ * shows, when to look again, and the transport the dashboard's requests use.
+ */
+import { NOT_SENT, UNCONFIRMED, readApiError, type ApiTransport } from "@/lib/api"
+import type { HostedStatus, WriteReceipt } from "@/lib/local-api-contract"
+import { SETUP_TOKEN_HEADER } from "@/lib/setup-contract"
+import {
+  API_VERSION_HEADER,
+  CLIENT_API_VERSION,
+  compatibility,
+  discover,
+  fetchLocal,
+  localPermission,
+  onPermissionChange,
+  type Found,
+} from "./local-server"
+import { forgetToken, isTokenKey, readToken, saveToken } from "./pairing-token"
+import { createStore } from "./store"
+import { createWrites, describeWrite } from "./writes"
+
+export type View =
+  | "phone"
+  | "looking"
+  | "offline"
+  | "pair"
+  | "pair-again"
+  | "update"
+  | "reload"
+  /** The browser said it is blocking. */
+  | "blocked"
+  /** The visitor opened the browser help themselves. */
+  | "browser-help"
+  | "dashboard"
+
+/** Once the dashboard has loaded, trouble shows in a banner over it. */
+export type Link = "ok" | "lost" | "blocked" | "outdated" | "restored"
+
+export type Connection = {
+  view: View
+  link: Link
+  /** The dashboard's first data. Set once; the dashboard stays mounted after. */
+  initial: HostedStatus | null
+  found: Found | null
+  /** A check the visitor asked for is running. */
+  checking: boolean
+  /** That check found nothing. */
+  retryFailed: boolean
+  /** Lost for two minutes or more. */
+  longLost: boolean
+  /** The browser is about to ask for permission. */
+  prompting: boolean
+  /** The last change of screen came from a click, so focus may move. */
+  byUser: boolean
+  /** The browser won't keep the pairing after this tab. */
+  forgetful: boolean
+  epoch: number
+}
+
+type Outcome =
+  | { kind: "nothing" }
+  | { kind: "blocked" }
+  | { kind: "update" | "reload" | "pair" | "pair-again"; found: Found }
+  | { kind: "ready"; found: Found; status: HostedStatus }
+
+const LOAD_MS = 5000
+const READ_MS = 15_000
+/** Starting playback looks for a stream first, which can be slow. */
+const WRITE_MS = 60_000
+const FAILS_BEFORE_LOST = 2
+const LONG_MS = 2 * 60_000
+const LOST_DELAYS = [2000, 4000, 8000]
+const SLOW_MS = 10_000
+const OFFLINE_MS = 3000
+const RESTORED_MS = 3000
+
+export function createConnection({ phone }: { phone: boolean }) {
+  const store = createStore<Connection>({
+    view: phone ? "phone" : "looking",
+    link: "ok",
+    initial: null,
+    found: null,
+    checking: false,
+    retryFailed: false,
+    longLost: false,
+    prompting: false,
+    byUser: false,
+    forgetful: false,
+    epoch: 0,
+  })
+  const writes = createWrites()
+  const patch = (next: Partial<Connection>) => store.set({ ...store.get(), ...next })
+
+  let running: AbortController | null = null
+  let timer: ReturnType<typeof setTimeout> | undefined
+  let noticeTimer: ReturnType<typeof setTimeout> | undefined
+  let waitingSince = 0
+  let attempts = 0
+  let statusFails = 0
+  let cspBlocked = false
+
+  function headers(base: string): Record<string, string> {
+    return {
+      [API_VERSION_HEADER]: String(CLIENT_API_VERSION),
+      [SETUP_TOKEN_HEADER]: readToken(base) ?? "",
+    }
+  }
+
+  async function look(signal: AbortSignal): Promise<Outcome> {
+    const permission = await localPermission()
+    if (permission === "denied") return { kind: "blocked" }
+    patch({ prompting: permission === "prompt" })
+    cspBlocked = false
+    const found = await discover(signal, store.get().found?.base)
+    if (!found) {
+      const denied = cspBlocked || (await localPermission()) === "denied"
+      return { kind: denied ? "blocked" : "nothing" }
+    }
+    const fit = compatibility(found)
+    if (fit !== "ok") return { kind: fit === "update-app" ? "update" : "reload", found }
+    if (!readToken(found.base)) return { kind: "pair", found }
+
+    const limit = AbortSignal.any([signal, AbortSignal.timeout(LOAD_MS)])
+    try {
+      if (store.get().initial) await checkWrites(found.base)
+      const res = await fetchLocal(`${found.base}/api/status`, { headers: headers(found.base), signal: limit })
+      const data: unknown = await res.json()
+      if (res.ok) return { kind: "ready", found, status: data as HostedStatus }
+      const code = readApiError(data)?.code
+      if (code === "api_incompatible") return { kind: "update", found }
+      if (isRejection(code)) {
+        dropToken(found.base)
+        return { kind: "pair-again", found }
+      }
+      if (code === "pairing_required") return { kind: "pair", found }
+    } catch {
+      // It answered once and then stopped: the same as not finding it.
+    }
+    return { kind: "nothing" }
+  }
+
+  function apply(outcome: Outcome, manual: boolean) {
+    const now = store.get()
+    const loaded = now.initial !== null
+    const base = { checking: false, byUser: manual, prompting: false }
+    switch (outcome.kind) {
+      case "ready": {
+        const back = now.link !== "ok" && now.link !== "restored"
+        statusFails = 0
+        patch({
+          ...base,
+          view: "dashboard",
+          found: outcome.found,
+          initial: now.initial ?? outcome.status,
+          link: back ? "restored" : now.link,
+          longLost: false,
+          retryFailed: false,
+          epoch: now.epoch + 1,
+        })
+        if (back) {
+          clearTimeout(noticeTimer)
+          noticeTimer = setTimeout(() => {
+            if (store.get().link === "restored") patch({ link: "ok" })
+          }, RESTORED_MS)
+        }
+        if (!loaded) void checkWrites(outcome.found.base).then(refresh)
+        return
+      }
+      case "pair":
+      case "pair-again":
+        // Don't restart a pairing that is already on screen.
+        if (now.view === "pair" || now.view === "pair-again") return patch({ ...base, found: outcome.found })
+        return patch({ ...base, view: outcome.kind, found: outcome.found, retryFailed: false })
+      case "update":
+        return patch({ ...base, view: "update", found: outcome.found, retryFailed: manual && now.view === "update" })
+      case "reload":
+        if (loaded) return patch({ ...base, view: "dashboard", link: "outdated", found: outcome.found })
+        return patch({ ...base, view: "reload", found: outcome.found })
+      case "blocked":
+        if (loaded) return patch({ ...base, view: "dashboard", link: "blocked", retryFailed: manual })
+        return patch({ ...base, view: "blocked", retryFailed: manual && now.view === "blocked" })
+      case "nothing":
+        if (loaded && now.view !== "update") return lose({ ...base, retryFailed: manual })
+        // These stay put while Nightscreen is away: one is being updated, the
+        // other is help for exactly this.
+        if (now.view === "update" || now.view === "browser-help") return patch({ ...base, retryFailed: manual })
+        return patch({ ...base, view: "offline", retryFailed: manual })
+    }
+  }
+
+  function lose(extra: Partial<Connection> = {}) {
+    const now = store.get()
+    if (now.link !== "lost") {
+      waitingSince = Date.now()
+      attempts = 0
+    }
+    patch({ ...extra, view: "dashboard", link: "lost", longLost: Date.now() - waitingSince >= LONG_MS })
+    schedule()
+  }
+
+  /** How long until the next automatic check, or null when none is due. */
+  function delay(): number | null {
+    const { view, link } = store.get()
+    if (view === "dashboard" && link === "lost") return LOST_DELAYS[attempts] ?? SLOW_MS
+    if (view === "offline" || view === "update") return Date.now() - waitingSince < LONG_MS ? OFFLINE_MS : SLOW_MS
+    return null
+  }
+
+  function schedule() {
+    clearTimeout(timer)
+    const ms = delay()
+    if (ms === null || document.hidden) return
+    timer = setTimeout(() => {
+      attempts += 1
+      void check("auto")
+    }, ms)
+  }
+
+  async function check(how: "first" | "manual" | "auto") {
+    const before = store.get()
+    if (before.view === "phone") return
+    if (running && how === "auto") return
+    clearTimeout(timer)
+    running?.abort()
+    const controller = new AbortController()
+    running = controller
+    if (how === "manual") patch({ checking: true, retryFailed: false })
+    const outcome = await look(controller.signal)
+    if (running !== controller) return // A newer check took over.
+    running = null
+    apply(outcome, how === "manual")
+    if (store.get().view !== before.view) waitingSince = Date.now()
+    schedule()
+  }
+
+  const refresh = () => patch({ epoch: store.get().epoch + 1 })
+
+  async function checkWrites(base: string, only?: string) {
+    await writes.check(async (key) => {
+      const res = await fetchLocal(`${base}/api/requests/${encodeURIComponent(key)}`, {
+        headers: headers(base),
+        signal: AbortSignal.timeout(LOAD_MS),
+      })
+      if (!res.ok) throw new Error("No receipt")
+      return (await res.json()) as WriteReceipt
+    }, only)
+    for (const { key, state } of writes.store.get()) {
+      if (state === "saved") setTimeout(() => writes.remove(key), RESTORED_MS)
+    }
+  }
+
+  function dropToken(base: string) {
+    forgetToken(base)
+    writes.abandon()
+  }
+
+  /** What the dashboard's components call instead of fetch. */
+  const transport: ApiTransport = async (path, init = {}) => {
+    const { found, link, view } = store.get()
+    const method = (init.method ?? "GET").toUpperCase()
+    const isWrite = method !== "GET"
+    if (!found || view !== "dashboard" || (link !== "ok" && link !== "restored")) {
+      throw new Error(isWrite ? NOT_SENT : "Nightscreen isn't connected.")
+    }
+
+    const sent = new Headers(init.headers)
+    for (const [name, value] of Object.entries(headers(found.base))) sent.set(name, value)
+    const key = isWrite ? writes.start(describeWrite(method, path.split("?")[0])) : null
+    let body = init.body
+    if (key) {
+      sent.set("Idempotency-Key", key)
+      if (method !== "DELETE") {
+        sent.set("Content-Type", "application/json")
+        body ??= "{}"
+      }
+    }
+
+    let res: Response
+    try {
+      const limit = AbortSignal.timeout(isWrite ? WRITE_MS : READ_MS)
+      const answer = await fetchLocal(found.base + path, {
+        ...init,
+        body,
+        headers: sent,
+        signal: init.signal ? AbortSignal.any([init.signal, limit]) : limit,
+      })
+      // Read it all here, so a connection cut halfway counts as no answer.
+      res = new Response(await answer.blob(), { status: answer.status, headers: answer.headers })
+    } catch (err) {
+      if (key) {
+        writes.unconfirmed(key)
+        // Another screen may have taken over while this was on its way.
+        if (store.get().view === "dashboard") lose()
+        throw new Error(UNCONFIRMED)
+      }
+      if (path === "/api/status" && ++statusFails >= FAILS_BEFORE_LOST) lose()
+      throw err
+    }
+    if (path === "/api/status") statusFails = 0
+    const code = res.ok ? undefined : readApiError(await res.clone().json().catch(() => null))?.code
+    if (key && code === "request_in_progress") {
+      // Browsers can resend a request by themselves when a connection breaks.
+      // The first copy is still running, so its receipt has the answer.
+      writes.unconfirmed(key)
+      throw new Error(UNCONFIRMED)
+    }
+    if (key) writes.remove(key)
+    if (!res.ok) {
+      if (isRejection(code)) {
+        dropToken(found.base)
+        patch({ view: "pair-again", byUser: false })
+        throw new Error(NOT_SENT)
+      }
+      if (code === "pairing_required") {
+        patch({ view: "pair", byUser: false })
+        throw new Error(NOT_SENT)
+      }
+      if (code === "api_incompatible") void check("auto")
+    }
+    return res
+  }
+
+  function wake() {
+    if (document.hidden) return clearTimeout(timer)
+    const { view, link } = store.get()
+    const waiting = delay() !== null || view === "blocked" || view === "browser-help" || link === "blocked"
+    if (waiting) void check("auto")
+  }
+
+  return {
+    store,
+    writes,
+    transport,
+    retry: () => check("manual"),
+    /** Starts looking, and keeps up with the browser. Call once. */
+    start() {
+      if (phone) return
+      waitingSince = Date.now()
+      void check("first")
+      document.addEventListener("visibilitychange", wake)
+      window.addEventListener("focus", wake)
+      window.addEventListener("online", wake)
+      onPermissionChange(() => void check("auto"))
+      document.addEventListener("securitypolicyviolation", (event) => {
+        if (/^http:\/\/(localhost|127\.0\.0\.1)/.test(event.blockedURI)) cspBlocked = true
+      })
+      // Another tab of this site paired, or learned its pairing was revoked.
+      window.addEventListener("storage", (event) => {
+        const { found, view, initial } = store.get()
+        if (!isTokenKey(event.key) || !found) return
+        writes.abandon()
+        if (readToken(found.base)) {
+          if (view === "pair" || view === "pair-again") void check("auto")
+        } else if (initial) {
+          patch({ view: "pair-again", byUser: false })
+        }
+      })
+    },
+    showBrowserHelp: () => patch({ view: "browser-help", byUser: true, retryFailed: false }),
+    showInstall() {
+      patch({ view: "offline", byUser: true, retryFailed: false })
+      waitingSince = Date.now()
+      schedule()
+    },
+    /** Pairing worked: keep the token and open the dashboard. */
+    paired(token: string) {
+      const { found } = store.get()
+      if (!found) return
+      writes.abandon()
+      patch({ forgetful: !saveToken(found.base, token) })
+      return check("manual")
+    },
+    /** Pairing found nobody home. */
+    lookAgain: () => check("auto"),
+    checkWrite(key: string) {
+      const { found } = store.get()
+      if (found) return checkWrites(found.base, key).then(refresh)
+    },
+    /** Update progress, which works even when the versions don't match. */
+    async update(method: "GET" | "POST"): Promise<Response | null> {
+      const { found } = store.get()
+      if (!found) return null
+      try {
+        return await fetchLocal(`${found.base}/api/setup/update`, {
+          method,
+          headers: {
+            ...headers(found.base),
+            ...(method === "POST"
+              ? { "Content-Type": "application/json", "Idempotency-Key": crypto.randomUUID() }
+              : {}),
+          },
+          body: method === "POST" ? "{}" : undefined,
+          signal: AbortSignal.timeout(LOAD_MS),
+        })
+      } catch {
+        return null // Expected while it restarts.
+      }
+    },
+  }
+}
+
+export type ConnectionController = ReturnType<typeof createConnection>
+
+/** Only these mean the saved token itself is no good. */
+function isRejection(code: string | undefined): boolean {
+  return code === "pairing_invalid" || code === "pairing_revoked"
+}
