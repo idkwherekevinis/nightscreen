@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   arch:
-    name: Setup dry run (Arch Linux)
+    name: Setup dry run (Linux, Arch)
     runs-on: ubuntu-latest
     timeout-minutes: 15
     container:
@@ -24,6 +24,19 @@ jobs:
         run: shellcheck scripts/setup.sh
       - name: Dry run
         run: NIGHTSCREEN_DRY_RUN=1 bash scripts/setup.sh
+
+  ubuntu:
+    name: Setup dry run (Linux, Ubuntu)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+      - name: Dry run
+        run: |
+          set -o pipefail
+          NIGHTSCREEN_DRY_RUN=1 bash scripts/setup.sh | tee "$RUNNER_TEMP/dry-run.log"
+          grep -q 'apt-get install' "$RUNNER_TEMP/dry-run.log"
 
   windows:
     name: Setup dry run (Windows)
