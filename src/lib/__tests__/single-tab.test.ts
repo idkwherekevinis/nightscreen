@@ -4,7 +4,7 @@ import { act, createElement } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { Dashboard } from "@/components/dashboard"
-import { openSingleTab, SINGLE_TAB_WAIT_MS, type SingleTabRole, type SingleTabSession } from "@/lib/single-tab"
+import { openSingleTab, type SingleTabRole, type SingleTabSession } from "@/lib/single-tab"
 import { DEFAULT_STORE, type AppStore } from "@/lib/types"
 
 const apiFetch = vi.fn()
@@ -27,10 +27,9 @@ function memoryStorage() {
 }
 
 function tab(storage = memoryStorage(), BroadcastChannelImpl?: typeof BroadcastChannel | null) {
-  let role: SingleTabRole = "checking"
+  let role: SingleTabRole = "owner"
   const session = openSingleTab({
     storage,
-    waitMs: 40,
     BroadcastChannelImpl,
     onRole: (next) => {
       role = next
@@ -64,77 +63,72 @@ describe("single-tab ownership", () => {
     return next
   }
 
-  it("loads when no owner answers", async () => {
+  it("claims ownership as soon as the tab starts", () => {
     const first = start()
-    await wait(60)
     expect(first.role).toBe("owner")
   })
 
-  it("shows the notice when an owner answers", async () => {
+  it("lets a new tab take over and moves the old owner", async () => {
     const owner = start()
-    await wait(60)
-    expect(owner.role).toBe("owner")
-
     const next = start()
-    await wait(60)
-    expect(next.role).toBe("blocked")
-    expect(owner.role).toBe("owner")
-  })
-
-  it("lets a waiting tab take over and moves the old owner", async () => {
-    const owner = start()
-    await wait(60)
-    const next = start()
-    await wait(60)
-    expect(next.role).toBe("blocked")
-
-    next.session.takeOver()
-    await wait(20)
     expect(next.role).toBe("owner")
+    await wait(20)
     expect(owner.role).toBe("moved")
+    expect(next.role).toBe("owner")
   })
 
-  it("does not promote a waiting tab when the owner closes", async () => {
+  it("lets the moved tab take ownership back", async () => {
     const owner = start()
-    await wait(60)
     const next = start()
-    await wait(60)
-    expect(next.role).toBe("blocked")
+    await wait(20)
+    expect(owner.role).toBe("moved")
 
-    owner.session.stop()
-    open.splice(open.indexOf(owner.session), 1)
-    await wait(60)
-    expect(next.role).toBe("blocked")
+    owner.session.takeOver()
+    await wait(20)
+    expect(owner.role).toBe("owner")
+    expect(next.role).toBe("moved")
+  })
+
+  it("does not promote a moved tab when the owner closes", async () => {
+    const owner = start()
+    const next = start()
+    await wait(20)
+    expect(owner.role).toBe("moved")
+
+    next.session.stop()
+    open.splice(open.indexOf(next.session), 1)
+    await wait(20)
+    expect(owner.role).toBe("moved")
   })
 
   it("keeps ownership across a reload", async () => {
     const storage = memoryStorage()
     const first = start(storage)
-    await wait(60)
     expect(first.role).toBe("owner")
 
     first.session.stop()
     open.splice(open.indexOf(first.session), 1)
 
     const reloaded = start(storage)
-    await wait(60)
+    expect(reloaded.role).toBe("owner")
+    await wait(20)
     expect(reloaded.role).toBe("owner")
   })
 
-  it("treats a duplicated tab with copied storage as a new tab", async () => {
+  it("lets a duplicated tab take over and mints it a fresh id", async () => {
     const storage = memoryStorage()
     const owner = start(storage)
-    await wait(60)
-    expect(owner.role).toBe("owner")
+    const originalId = storage.getItem("nightscreen.tab-id")
 
     const copied = memoryStorage()
-    copied.setItem("nightscreen.tab-id", storage.getItem("nightscreen.tab-id")!)
+    copied.setItem("nightscreen.tab-id", originalId!)
     copied.setItem("nightscreen.tab-owner", storage.getItem("nightscreen.tab-owner")!)
     const duplicate = start(copied)
-    await wait(60)
-    expect(duplicate.role).toBe("blocked")
-    expect(owner.role).toBe("owner")
-    expect(copied.getItem("nightscreen.tab-id")).not.toBe(storage.getItem("nightscreen.tab-id"))
+    expect(duplicate.role).toBe("owner")
+    await wait(20)
+    expect(duplicate.role).toBe("owner")
+    expect(owner.role).toBe("moved")
+    expect(copied.getItem("nightscreen.tab-id")).not.toBe(originalId)
   })
 
   it("loads when BroadcastChannel is missing", () => {
@@ -236,93 +230,81 @@ describe("dashboard single-tab gate", () => {
     await act(async () => {
       root.render(createElement(Dashboard, { initial: store }))
     })
-    return host
+    return { host, root }
   }
 
-  async function waitForDashboard(host: HTMLElement) {
-    const until = Date.now() + SINGLE_TAB_WAIT_MS + 400
-    while (Date.now() < until) {
-      if (host.querySelector(".ns-shell")) return
-      await act(async () => {
-        await wait(30)
-      })
-    }
-    throw new Error("dashboard did not load")
-  }
-
-  it("loads the dashboard when this tab is alone", async () => {
-    const host = await mount()
-    await waitForDashboard(host)
+  it("loads the dashboard immediately when this tab is alone", async () => {
+    const { host } = await mount()
+    expect(host.querySelector(".ns-shell")).not.toBeNull()
     expect(host.textContent).toContain("The shelf")
+    expect(host.textContent).not.toContain("moved to another tab")
     expect(host.textContent).not.toContain("nightscreen is open in another tab.")
   })
 
-  it("shows the notice when another tab already owns the origin", async () => {
-    const owner = new BroadcastChannel("nightscreen")
-    owner.addEventListener("message", (event: MessageEvent<{ type?: string; from?: string }>) => {
-      if (event.data?.type === "ping") owner.postMessage({ type: "here", from: "owner-tab" })
+  it("lands a new tab on the dashboard and moves the old owner", async () => {
+    const owner = await mount()
+    expect(owner.host.querySelector(".ns-shell")).not.toBeNull()
+
+    const next = await mount()
+    expect(next.host.querySelector(".ns-shell")).not.toBeNull()
+    expect(next.host.textContent).not.toContain("moved to another tab")
+    expect(next.host.textContent).not.toContain("nightscreen is open in another tab.")
+    expect(next.host.textContent).not.toContain("use this tab")
+
+    await act(async () => {
+      await wait(20)
     })
-    try {
-      const next = await mount()
-      await act(async () => {
-        await wait(SINGLE_TAB_WAIT_MS + 80)
-      })
-      expect(next.textContent).toContain("nightscreen is open in another tab.")
-      expect(next.textContent).toContain("only one tab can run it at a time.")
-      expect(next.querySelector(".ns-shell")).toBeNull()
-    } finally {
-      owner.close()
-    }
+    expect(owner.host.textContent).toContain("moved to another tab")
+    expect(owner.host.textContent).toContain("only one tab can run it at a time.")
+    expect(owner.host.querySelector(".ns-shell")).toBeNull()
+    expect(next.host.querySelector(".ns-shell")).not.toBeNull()
   })
 
   it("stops polling and player calls on the tab that was moved away", async () => {
     const owner = await mount()
-    await waitForDashboard(owner)
     await act(async () => {
       await wait(50)
     })
     expect(apiFetch.mock.calls.some((call) => String(call[0]).includes("/api/player"))).toBe(true)
 
-    const other = new BroadcastChannel("nightscreen")
+    const next = await mount()
     await act(async () => {
-      other.postMessage({ type: "claim", from: "other-tab", takeover: true, at: Date.now() })
-      await wait(40)
+      await wait(20)
     })
-
-    expect(owner.textContent).toContain("moved to another tab")
-    expect(owner.querySelector(".ns-shell")).toBeNull()
-    const movedButton = [...owner.querySelectorAll("button")].find((el) => el.textContent === "use this tab")
+    expect(owner.host.textContent).toContain("moved to another tab")
+    expect(owner.host.querySelector(".ns-shell")).toBeNull()
+    const movedButton = [...owner.host.querySelectorAll("button")].find((el) => el.textContent === "use this tab")
     expect(movedButton).toBeTruthy()
 
+    // The new owner keeps polling; unmount it so leftover calls can only come from the moved tab.
+    await act(async () => {
+      next.root.unmount()
+    })
+    roots = roots.filter((root) => root !== next.root)
     apiFetch.mockClear()
     await act(async () => {
       await wait(4500)
     })
     const leftover = apiFetch.mock.calls.map((call) => String(call[0]))
     expect(leftover.filter((url) => url.includes("/api/status") || url.includes("/api/player"))).toEqual([])
-    other.close()
   })
 
-  it("lets the notice take over and load the dashboard", async () => {
-    const peer = new BroadcastChannel("nightscreen")
-    peer.addEventListener("message", (event: MessageEvent<{ type?: string }>) => {
-      if (event.data?.type === "ping") peer.postMessage({ type: "here", from: "owner-tab" })
+  it("lets the moved tab take over and load the dashboard", async () => {
+    const owner = await mount()
+    const next = await mount()
+    await act(async () => {
+      await wait(20)
     })
-    try {
-      const next = await mount()
-      await act(async () => {
-        await wait(SINGLE_TAB_WAIT_MS + 80)
-      })
-      const button = [...next.querySelectorAll("button")].find((el) => el.textContent === "use this tab")
-      expect(button).toBeTruthy()
-      await act(async () => {
-        button!.click()
-      })
-      await waitForDashboard(next)
-      expect(next.querySelector(".ns-shell")).not.toBeNull()
-    } finally {
-      peer.close()
-    }
+    const button = [...owner.host.querySelectorAll("button")].find((el) => el.textContent === "use this tab")
+    expect(button).toBeTruthy()
+    await act(async () => {
+      button!.click()
+    })
+    await act(async () => {
+      await wait(20)
+    })
+    expect(owner.host.querySelector(".ns-shell")).not.toBeNull()
+    expect(next.host.textContent).toContain("moved to another tab")
   })
 
   it("loads when BroadcastChannel is missing", async () => {
@@ -330,10 +312,7 @@ describe("dashboard single-tab gate", () => {
     // @ts-expect-error -- simulating a browser without BroadcastChannel
     delete globalThis.BroadcastChannel
     try {
-      const host = await mount()
-      await act(async () => {
-        await wait(20)
-      })
+      const { host } = await mount()
       expect(host.querySelector(".ns-shell")).not.toBeNull()
     } finally {
       globalThis.BroadcastChannel = original

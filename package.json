@@ -13,6 +13,7 @@
     "start": "node scripts/serve.cjs start",
     "lint": "eslint",
     "test": "vitest run",
+    "test:e2e:single-tab": "node scripts/single-tab-e2e.mjs",
     "anime": "./scripts/anime",
     "anime:setup": "./scripts/anime --setup",
     "setup": "bash scripts/setup.sh",

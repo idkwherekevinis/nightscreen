@@ -5,12 +5,12 @@ import { SingleTabNotice } from "@/components/single-tab-notice"
 import { openSingleTab, type SingleTabRole, type SingleTabSession } from "@/lib/single-tab"
 
 export function useSingleTab(enabled = true) {
-  const [sessionRole, setSessionRole] = useState<SingleTabRole>("checking")
+  const [sessionRole, setSessionRole] = useState<SingleTabRole>("owner")
   const [wasEnabled, setWasEnabled] = useState(enabled)
   const session = useRef<SingleTabSession | null>(null)
   if (enabled !== wasEnabled) {
     setWasEnabled(enabled)
-    setSessionRole("checking")
+    setSessionRole("owner")
   }
   const role = enabled ? sessionRole : "solo"
 
@@ -48,8 +48,7 @@ export function SingleTabGate({
   enabled?: boolean
   children: ReactNode
 }) {
-  const { role, takeOver, active } = useSingleTab(enabled)
+  const { takeOver, active } = useSingleTab(enabled)
   if (active) return children
-  if (role === "checking") return <SingleTabNotice kind="checking" />
-  return <SingleTabNotice kind={role === "moved" ? "moved" : "blocked"} onUse={takeOver} />
+  return <SingleTabNotice onUse={takeOver} />
 }
