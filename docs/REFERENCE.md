@@ -58,8 +58,8 @@ To try the app from a checkout without packaging: `npm run desktop:prepare && np
 ## Quick start (from source)
 
 ```bash
-git clone https://github.com/idkwherekevinis/nightscreen.git ~/code/stremio-anime-tv
-cd ~/code/stremio-anime-tv
+git clone https://github.com/idkwherekevinis/nightscreen.git ~/nightscreen
+cd ~/nightscreen
 npm install
 npm run dev
 ```
