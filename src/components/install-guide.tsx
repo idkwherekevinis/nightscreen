@@ -285,7 +285,7 @@ function InstallDialog({ onClose }: { onClose: () => void }) {
         {live && !live.autostart.supported && <p>Starting at login isn’t supported on this computer.</p>}
       </div>
       <div className="space-y-2">
-        <Command label="Stop Nightscreen" command={stopCommand(live?.os ?? browserOs())} copyName="Copy stop command" />
+        <StopNightscreen os={live?.os ?? browserOs()} />
         <p className="text-xs text-[var(--ns-muted)]">It starts again at login unless Start at login is off.</p>
       </div>
       <div className="space-y-2">
@@ -320,6 +320,21 @@ function InstallDialog({ onClose }: { onClose: () => void }) {
         )}
       </div>
     </dialog>
+  )
+}
+
+/** The install guide's stop row: the command for this computer, with Copy. */
+export function StopNightscreen({ os }: { os?: SetupOs } = {}) {
+  return <Command label="Stop Nightscreen" command={stopCommand(os ?? browserOs())} copyName="Copy stop command" />
+}
+
+/** Hosted dashboard after pairing: the same stop row, under a muted label. */
+export function HostedStopNightscreen() {
+  return (
+    <div className="space-y-2">
+      <p className="text-xs text-[var(--ns-muted)]">stop nightscreen</p>
+      <StopNightscreen />
+    </div>
   )
 }
 
