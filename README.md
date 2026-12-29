@@ -45,7 +45,7 @@ npm install
 npm run dev
 ```
 
-Open [http://localhost:3847](http://localhost:3847), follow it to [nightscreen.wherekevin.is](https://nightscreen.wherekevin.is) and enter the code it shows. Then check the shelf and press **Start TV mode**. To work on the UI without mpv or Stremio, run `NIGHTSCREEN_MOCK=1 npm run dev` (or turn on **Mock launches** in the panel) and open the local dashboard at `localhost:3847/local`.
+Open [http://localhost:3847](http://localhost:3847), follow it to [nightscreen.wherekevin.is](https://nightscreen.wherekevin.is) and click **Connect**. Approve in the small window that opens. Then check the shelf and press **Start TV mode**. To work on the UI without mpv or Stremio, run `NIGHTSCREEN_MOCK=1 npm run dev` (or turn on **Mock launches** in the panel) and open the local dashboard at `localhost:3847/local`.
 
 On Linux, `scripts/anime` can keep the server warm as a systemd user service. Details are in the reference.
 

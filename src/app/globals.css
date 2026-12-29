@@ -767,15 +767,6 @@ body,
   }
 }
 
-.ns-drawer-card {
-  inset: 0;
-  margin: auto;
-  width: min(32rem, 94vw);
-  max-height: 90dvh;
-  border-radius: 1.25rem;
-  box-shadow: var(--ns-soft);
-}
-
 .ns-drawer-body {
   display: flex;
   flex-direction: column;

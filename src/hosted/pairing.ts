@@ -1,36 +1,27 @@
-/** Pairing by code: ask for one, then trade what the visitor types for a token. */
+/** Pairing by approval: show a match code, then wait for the click on localhost. */
 import { readApiError, type ApiError } from "@/lib/api"
 import type { HostedPairingResponse, PairingStartResponse } from "@/lib/local-api-contract"
 import { API_VERSION_HEADER, CLIENT_API_VERSION, fetchLocal } from "./local-server"
 import { createStore } from "./store"
 
-export const CODE_LENGTH = 6
-
 export type Pairing =
   | { step: "connect"; busy: boolean }
-  | {
-      step: "code"
-      id: string
-      /** Milliseconds, from the server's ISO time. */
-      expiresAt: number
-      busy: boolean
-      note: null | "mismatch" | "replaced"
-      /** Goes up with each note, so the field reacts to a repeat of the same one. */
-      tries: number
-    }
+  | { step: "waiting"; match: string; blocked: boolean }
   | { step: "limited"; until: number }
-  | { step: "expired"; early: boolean }
+  /** Declined, replaced or expired: the server doesn't say which. */
+  | { step: "ended" }
   | { step: "refused" }
 
 const REQUEST_MS = 10_000
-/** Tells this site's other tabs about a newer code, which replaces theirs. */
-const ATTEMPT_KEY = "nightscreen.hosted-pairing-attempt"
+/** The server holds a confirm for 25 seconds. */
+const CONFIRM_MS = 35_000
+const AGAIN_MS = 500
+const MATCH_ALPHABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ"
 
 type Answer<T> = { ok: true; data: T } | { ok: false; status: number; error: ApiError | null }
 
-/** Codes read the same with spaces, a hyphen or small letters. */
-export function normalizeCode(text: string): string {
-  return text.replace(/[\s-]/g, "").toUpperCase()
+export function newMatch(): string {
+  return Array.from(crypto.getRandomValues(new Uint8Array(6)), (n) => MATCH_ALPHABET[n % MATCH_ALPHABET.length]).join("")
 }
 
 export function createPairing({
@@ -45,14 +36,15 @@ export function createPairing({
   onUnreachable: () => void
 }) {
   const store = createStore<Pairing>({ step: "connect", busy: false })
+  let run: AbortController | null = null
 
-  async function call<T>(path: string, body: object): Promise<Answer<T> | null> {
+  async function call<T>(path: string, body: object, ms: number, signal: AbortSignal): Promise<Answer<T> | null> {
     try {
       const res = await fetchLocal(`${base}/api/pairing/${path}`, {
         method: "POST",
         headers: { "Content-Type": "application/json", [API_VERSION_HEADER]: String(CLIENT_API_VERSION) },
         body: JSON.stringify(body),
-        signal: AbortSignal.timeout(REQUEST_MS),
+        signal: AbortSignal.any([signal, AbortSignal.timeout(ms)]),
       })
       const data: unknown = await res.json().catch(() => null)
       return res.ok ? { ok: true, data: data as T } : { ok: false, status: res.status, error: readApiError(data) }
@@ -61,84 +53,78 @@ export function createPairing({
     }
   }
 
+  function unreachable() {
+    store.set({ step: "connect", busy: false })
+    onUnreachable()
+  }
+
   /** The answers start and confirm share. */
   function fail(answer: Exclude<Answer<unknown>, { ok: true }>) {
     const code = answer.error?.code
     if (code === "api_incompatible") {
-      store.set({ step: "connect", busy: false })
-      onUnreachable()
+      unreachable()
     } else if (code === "rate_limited") {
       store.set({ step: "limited", until: Date.now() + (answer.error?.retryAfterSeconds ?? 60) * 1000 })
     } else if (code === "code_expired") {
-      store.set({ step: "expired", early: true })
+      store.set({ step: "ended" })
     } else {
       store.set({ step: "refused" })
     }
   }
 
-  async function finish(token: string) {
-    await onPaired(token)
-    // Only seen if the token didn't open the dashboard after all.
-    store.set({ step: "connect", busy: false })
-  }
+  async function approve(popup: Window | null, signal: AbortSignal) {
+    const match = newMatch()
+    const started = await call<PairingStartResponse>("start", { match }, REQUEST_MS, signal)
+    if (signal.aborted) return popup?.close()
+    if (!started?.ok) {
+      popup?.close()
+      return started ? fail(started) : unreachable()
+    }
+    const blocked = !popup || popup.closed
+    if (!blocked) {
+      popup.location.href = `${base}/`
+      popup.focus()
+    }
+    store.set({ step: "waiting", match, blocked })
 
-  function onStorage(event: StorageEvent) {
-    if (event.key !== ATTEMPT_KEY || !event.newValue) return
-    const now = store.get()
-    if (now.step !== "code") return
-    const next = JSON.parse(event.newValue) as { base: string; id: string; expiresAt: number }
-    if (next.base !== base || next.id === now.id) return
-    store.set({ ...now, id: next.id, expiresAt: next.expiresAt, busy: false, note: "replaced", tries: now.tries + 1 })
+    for (;;) {
+      const answer = await call<Partial<HostedPairingResponse>>("confirm", { id: started.data.id }, CONFIRM_MS, signal)
+      if (signal.aborted) return
+      if (!answer) return unreachable()
+      if (!answer.ok) return fail(answer)
+      const token = answer.data?.token
+      if (token) {
+        await onPaired(token)
+        // Only seen if the token didn't open the dashboard after all.
+        store.set({ step: "connect", busy: false })
+        return
+      }
+      // A server that is shutting down answers 202 at once.
+      await new Promise((resolve) => setTimeout(resolve, AGAIN_MS))
+      if (signal.aborted) return
+    }
   }
 
   return {
     store,
-    listen() {
-      window.addEventListener("storage", onStorage)
-      return () => window.removeEventListener("storage", onStorage)
-    },
-    /** Only ever from a click: it puts a code on the computer's screen. */
+    /** Only ever from a click: the browser blocks the popup otherwise. */
     async start() {
-      const before = store.get()
-      store.set({ step: "connect", busy: true })
-      const answer = await call<PairingStartResponse>("start", {})
-      if (!answer) {
-        store.set(before.step === "connect" ? { step: "connect", busy: false } : before)
-        return onUnreachable()
-      }
-      if (!answer.ok) return fail(answer)
-      const { id } = answer.data
-      const expiresAt = Date.parse(answer.data.expiresAt)
-      store.set({ step: "code", id, expiresAt, busy: false, note: null, tries: 0 })
-      try {
-        localStorage.setItem(ATTEMPT_KEY, JSON.stringify({ base, id, expiresAt }))
-      } catch {
-        // Other tabs then find out when their code is refused.
-      }
-    },
-    async confirm(text: string) {
       const now = store.get()
-      if (now.step !== "code" || now.busy) return
-      store.set({ ...now, busy: true, note: null })
-      const answer = await call<HostedPairingResponse>("confirm", { id: now.id, code: normalizeCode(text) })
-      const after = store.get()
-      // A newer code arrived meanwhile, so this answer is about the old one.
-      if (after.step !== "code" || after.id !== now.id) {
-        if (answer?.ok) await finish(answer.data.token)
-        return
-      }
-      if (!answer) {
-        store.set({ ...now, busy: false })
-        return onUnreachable()
-      }
-      if (answer.ok) return finish(answer.data.token)
-      if (answer.error?.code === "code_mismatch") {
-        return store.set({ ...now, busy: false, note: "mismatch", tries: now.tries + 1 })
-      }
-      fail(answer)
+      if (now.step === "waiting" || (now.step === "connect" && now.busy)) return
+      store.set({ step: "connect", busy: true })
+      // Opened before any await, or the click is lost. Blank for now: localhost
+      // sends an already paired browser away when nothing is pending. It keeps
+      // its opener so that it can close itself.
+      const popup = window.open("about:blank", "nightscreen-approve", "popup,width=420,height=560")
+      run = new AbortController()
+      await approve(popup, run.signal)
     },
-    expire() {
-      if (store.get().step === "code") store.set({ step: "expired", early: false })
+    stop() {
+      run?.abort()
+      const now = store.get()
+      if (now.step === "waiting" || (now.step === "connect" && now.busy)) {
+        store.set({ step: "connect", busy: false })
+      }
     },
   }
 }

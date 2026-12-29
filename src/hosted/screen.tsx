@@ -46,6 +46,19 @@ export function Body({ children }: { children: ReactNode }) {
   return <p className="text-sm text-[var(--ns-muted)]">{children}</p>
 }
 
+/** The match code, shown by both the site and the approve card for the user to compare. */
+export function MatchCode({ code }: { code: string }) {
+  return (
+    <p
+      className="flex justify-center gap-[0.35em] tabular-nums text-[clamp(2.75rem,13vw,4.5rem)] leading-none tracking-[0.08em]"
+      aria-label={[...code].join(" ")}
+    >
+      <span>{code.slice(0, 3)}</span>
+      <span>{code.slice(3)}</span>
+    </p>
+  )
+}
+
 export function Actions({ children }: { children: ReactNode }) {
   return <div className="flex flex-col items-start gap-3 sm:flex-row sm:flex-wrap sm:items-center">{children}</div>
 }

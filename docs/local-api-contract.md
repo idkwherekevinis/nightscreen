@@ -90,12 +90,12 @@ build. Rerunning the installer is not an update.
 
 ### 1.4 Will the local server keep serving the full dashboard?
 
-The local Next server serves /, /local, /remote and /unlock, including inside Electron
-(desktop/main.cjs loads http://127.0.0.1:<port>). The hosted site is the dashboard. On
-localhost, / only shows a pairing code, or opens the hosted site when any browser is
-already paired; on any other host it redirects to /remote. /local keeps the full dashboard as
-the browser fallback and the checkout development UI. /remote is the Wi-Fi phone remote.
-Local same-origin requests keep their current URLs, authentication and responses.
+**Today:** src/app/page.tsx, remote/page.tsx and unlock/page.tsx are served by the local
+Next server, including inside Electron (desktop/main.cjs loads http://127.0.0.1:<port>).
+
+**Proposed:** yes. Keep /, /remote and /unlock and their server-side reads. They remain
+the browser fallback, the Electron UI, the Wi-Fi phone remote, and the checkout development
+UI. Local same-origin requests keep their current URLs, authentication and responses.
 
 ### 1.5 How are pre-refactor installs detected?
 
@@ -324,11 +324,9 @@ responses in write receipts.
 
 ### Where the code appears (local frontend work required)
 
-- **Connect screen:** localhost / shows the pending code, the site to enter it on and a
-  countdown. It has no Cancel.
-- **Dashboard overlay:** the local dashboard at /local has a pairing overlay. It shows the
-  six characters as two groups of three, the requesting site (nightscreen.wherekevin.is), a
-  countdown, and **Cancel**.
+- **Dashboard overlay:** add a pairing overlay to the local dashboard, shared by the
+  browser at localhost and the Electron window. It shows the six characters as two groups
+  of three, the requesting site (nightscreen.wherekevin.is), a countdown, and **Cancel**.
   It calls the local-only long poll below. It opens when state becomes pending, updates
   immediately when a new start replaces the code, and closes on paired. On cancelled or
   expired it closes as well. Don't render it in the hosted frontend or on /remote.
@@ -337,8 +335,8 @@ responses in write receipts.
   the call fails, pairing still proceeds. When pairing ends early, a later mpv message
   may still be visible briefly; clearing it is optional.
 - This requires a frontend change to the local UI as well as the backend. If neither the
-  connect screen, local dashboard nor mpv is open, the hosted enter-code screen offers a
-  link to open http://localhost:3847 so the user can read the code.
+  local dashboard nor mpv is open, the hosted enter-code screen offers a link to open
+  http://localhost:3847 so the user can read the code.
 
 To show the requesting site, the local-only pending response also includes origin while
 pending.
@@ -571,7 +569,7 @@ it isn't required for this contract.
 
 | Current code | What it does | Hosted replacement |
 | --- | --- | --- |
-| src/app/local/page.tsx | Dynamic server component; readStore(), clientStore(), lanAddresses(), PORT | GET /api/status, with remoteUrls |
+| src/app/page.tsx | Dynamic server component; readStore(), clientStore(), lanAddresses(), PORT | GET /api/status, with remoteUrls |
 | src/app/remote/page.tsx | Dynamic server component; clientStore(await readStore()) | GET /api/status |
 | src/app/unlock/page.tsx | Reads next and sanitizes it with safeNextPath | No hosted unlock page; hosted users pair with a code |
 | src/app/layout.tsx, src/app/manifest.ts | Static metadata, theme bootstrap; manifest for /remote | Export as static files; keep theme behavior |
@@ -731,7 +729,7 @@ src/lib/setup-contract.ts.
 | 4. Pairing revoked or invalid | Any protected endpoint returning 401 pairing_revoked or pairing_invalid. **Connect again** starts a new code flow with POST /api/pairing/start; then follow 3a–3f. DELETE /api/pairing performs revocation. |
 | 5. Version mismatch | GET /api/version or legacy GET /api/setup/status; mid-session 426. Authenticated GET /api/status provides installDir. POST and GET /api/setup/update for in-app updates. |
 | 6. Phone or tablet | No requests. The local /remote and its existing LAN API continue to serve phones over Wi-Fi. |
-| 7. Connection lost | GET /api/version at the known address every 5 s; after 10 s without an answer the site waits, backing off to every 10 s, and 401 or 403 means pair again. When it answers again, repeat discovery, GET /api/requests/:key for unresolved writes and GET /api/status to verify the saved token, then refresh open panels. |
+| 7. Connection lost | Repeat discovery, GET /api/requests/:key for unresolved writes, GET /api/status, then refresh open panels (player, screen, sources, health or setup). |
 | 8. Browser blocked | Same endpoints and headers as every other request, with CORS on preflights and errors. The browser, not the API, reports permission, CSP and mixed-content blocks. Fallback link opens the local dashboard. |
 
 ## 11. Keeping the local UI and hosting the static site

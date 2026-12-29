@@ -1,38 +1,34 @@
 "use client"
 
 import { useEffect, useState } from "react"
-import { PairingCode, follow } from "@/components/pairing-overlay"
-import { formatCountdown, useNow } from "@/hooks/use-now"
-import { Column, HOSTED_HOST, HOSTED_URL } from "@/hosted/screen"
-import type { PendingPairingResponse } from "@/lib/local-api-contract"
-
-export function shouldOpenSite(next: PendingPairingResponse, onLoad: boolean): boolean {
-  return next.pairedBrowsers > 0 && (next.state === "paired" || (onLoad && next.state !== "pending"))
-}
+import { createApproveCard, type Card } from "@/components/approve-card"
+import { Button } from "@/components/ui/button"
+import { Column, HOSTED_HOST, HOSTED_URL, keyClass, mainButtonClass, MatchCode } from "@/hosted/screen"
+import { useStore } from "@/hosted/store"
 
 export function ConnectScreen() {
-  const [now, setNow] = useState<PendingPairingResponse | "opening" | null>(null)
+  const [card] = useState(createApproveCard)
+  const now = useStore(card.store)
 
   useEffect(() => {
     const controller = new AbortController()
-    let onLoad = true
-    void follow(controller.signal, (next) => {
-      const open = shouldOpenSite(next, onLoad)
-      onLoad = false
-      setNow(open ? "opening" : next)
-      // replace, so Back doesn't bounce straight here again.
-      if (open) window.location.replace(HOSTED_URL)
-    })
+    void card.follow(controller.signal)
     return () => controller.abort()
-  }, [])
+  }, [card])
 
-  return now === null ? <Column /> : <ConnectView now={now} />
+  return <ConnectView card={now} onApprove={() => void card.approve()} onDecline={() => void card.decline()} />
 }
 
-export function ConnectView({ now }: { now: PendingPairingResponse | "opening" }) {
-  const time = useNow()
-  const code = now !== "opening" && now.state === "pending" ? now : null
-  const left = code ? Date.parse(code.expiresAt) - time : 0
+export function ConnectView({
+  card,
+  onApprove,
+  onDecline,
+}: {
+  card: Card
+  onApprove: () => void
+  onDecline: () => void
+}) {
+  if (card.step === "looking") return <Column />
   const link = (
     <a className="text-[var(--ns-link)] underline underline-offset-4" href={HOSTED_URL} target="_blank" rel="noreferrer">
       {HOSTED_HOST}
@@ -42,16 +38,29 @@ export function ConnectView({ now }: { now: PendingPairingResponse | "opening" }
   return (
     <Column>
       <div className="flex flex-col items-center gap-5 py-6 text-center">
-        {code && left > 0 ? (
-          // Keyed by the code, so a replacement fades in too.
-          <div key={code.code} className="flex flex-col items-center gap-5 transition-opacity duration-300 starting:opacity-0">
-            <p>Enter this code at {link}</p>
-            <PairingCode code={code.code} />
-            <p className="tabular-nums text-[var(--ns-muted)]" aria-live="off">
-              Expires in {formatCountdown(left)}
-            </p>
+        {card.step === "request" ? (
+          // Keyed by the version, so a newer request fades in too.
+          <div key={card.version} className="flex flex-col items-center gap-5 transition-opacity duration-300 starting:opacity-0">
+            <p>{card.host} wants to connect</p>
+            <MatchCode code={card.match} />
+            <p className="text-[var(--ns-muted)]">Check that the site shows the same code.</p>
+            <Button className={mainButtonClass} disabled={card.busy} onClick={onApprove}>
+              approve
+            </Button>
+            <button type="button" className={keyClass} disabled={card.busy} onClick={onDecline}>
+              not me
+            </button>
+            {card.failed ? (
+              <p role="alert" className="text-[var(--ns-warn)]">
+                That didn&apos;t work. Try again.
+              </p>
+            ) : null}
           </div>
-        ) : now === "opening" ? (
+        ) : card.step === "approved" ? (
+          <p>approved, finishing on {link}</p>
+        ) : card.step === "expired" ? (
+          <p role="alert">That request expired. Try again from {link}</p>
+        ) : card.step === "leaving" ? (
           <p>Opening {link}</p>
         ) : (
           <p>open {link} to connect</p>
