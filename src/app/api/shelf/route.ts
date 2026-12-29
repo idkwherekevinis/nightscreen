@@ -51,6 +51,16 @@ export const POST = hostedRoute(async (request) => {
       s.shows = merged.shows
       added = merged.added
     }
+    if (mode === "replace") delete s.upcomingMatches
+    if (parsed.upcomingMatches) {
+      const byImdb = new Map(s.shows.map((show) => [show.imdbId, show.id]))
+      const matches = s.upcomingMatches ??= {}
+      for (const show of parsed.shows) {
+        const id = byImdb.get(show.imdbId)
+        const match = parsed.upcomingMatches[show.id]
+        if (id && typeof match === "string" && !Object.hasOwn(matches, id)) matches[id] = match
+      }
+    }
     // Channels in the file: shows they name that aren't on the shelf now are dropped.
     const incoming = parseChannels(parsed.channels, s.shows)
     if (mode === "replace" && incoming.length > 0) {

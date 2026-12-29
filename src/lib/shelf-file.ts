@@ -7,6 +7,7 @@ const MAX_SHOWS = 500
 const ID_PATTERN = /^[a-z0-9][a-z0-9:_-]{2,39}$/i
 
 export type ShelfFile = {
+  upcomingMatches?: Record<string, string>
   format: typeof SHELF_FORMAT
   version: 1
   exportedAt: string
@@ -15,12 +16,13 @@ export type ShelfFile = {
   channels?: Channel[]
 }
 
-export function exportShelf(store: Pick<AppStore, "shows" | "channels">): ShelfFile {
+export function exportShelf(store: Pick<AppStore, "shows" | "channels" | "upcomingMatches">): ShelfFile {
   return {
     format: SHELF_FORMAT,
     version: 1,
     exportedAt: new Date().toISOString(),
     shows: store.shows,
+    ...(store.upcomingMatches ? { upcomingMatches: store.upcomingMatches } : {}),
     ...(store.channels?.length ? { channels: store.channels } : {}),
   }
 }
@@ -78,6 +80,7 @@ export function parseShow(raw: unknown, now = new Date().toISOString()): Allowli
 }
 
 export type ParsedShelf = {
+  upcomingMatches?: Record<string, string>
   shows: AllowlistedShow[]
   skipped: number
   /** Channels in the file, checked; their show ids are checked against the shelf on import. */
@@ -103,7 +106,15 @@ export function parseShelf(raw: unknown): ParsedShelf | null {
   }
   skipped += Math.max(0, list.length - MAX_SHOWS)
   const channels = Array.isArray(raw) ? [] : parseChannels((raw as { channels?: unknown }).channels)
-  return { shows, skipped, channels }
+  const matches = "upcomingMatches" in raw ? raw.upcomingMatches : null
+  const parsed: ParsedShelf = { shows, skipped, channels }
+  if (matches && typeof matches === "object") {
+    const ids = new Set(shows.map((show) => show.id))
+    parsed.upcomingMatches = Object.fromEntries(Object.entries(matches).filter(([id, value]) =>
+      ids.has(id) && typeof value === "string" && /^(anilist|tmdb):[1-9]\d{0,9}$/.test(value),
+    ))
+  }
+  return parsed
 }
 
 /** Add shows that aren't on the shelf yet, keeping existing ones as they are. */

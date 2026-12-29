@@ -1,5 +1,6 @@
 import { searchCatalog, type CinemetaSearchHit } from "@/lib/cinemeta"
 import { logEvent } from "@/lib/log"
+import { mapWithConcurrency } from "@/lib/lists"
 import type { MediaKind } from "@/lib/types"
 import fs from "fs/promises"
 import path from "path"
@@ -187,23 +188,6 @@ async function imdbViaCinemeta(
     }
   }
   return null
-}
-
-async function mapWithConcurrency<T, R>(
-  items: T[],
-  concurrency: number,
-  fn: (item: T) => Promise<R>,
-): Promise<R[]> {
-  const out: R[] = new Array(items.length)
-  let i = 0
-  async function worker() {
-    while (i < items.length) {
-      const idx = i++
-      out[idx] = await fn(items[idx]!)
-    }
-  }
-  await Promise.all(Array.from({ length: Math.min(concurrency, items.length) }, () => worker()))
-  return out
 }
 
 /** Worldwide popular anime (AniList) with IMDb ids for the Stremio shelf. */

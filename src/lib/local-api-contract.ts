@@ -20,7 +20,13 @@ import type {
   SetupCommands, SetupOs, SetupStatus, TailscaleInstallResponse,
 } from "./setup-contract"
 
-export type ClientStore = Omit<AppStore, "history" | "sources"> & {
+import type {
+  Lineup, LineupRequest, UpcomingMatchRequest, UpcomingMatchResponse, UpcomingMatchSaved, UpcomingResponse,
+} from "./lineup-contract"
+
+export type PublicPolicy = Omit<PlaybackPolicy, "tmdbKey"> & { tmdbKeySet: boolean }
+export type ClientStore = Omit<AppStore, "history" | "sources" | "lineups" | "upcomingMatches" | "policy"> & {
+  policy: PublicPolicy
   sources?: PublicSource[]
 }
 export type HostedStatus = ClientStore & {
@@ -214,8 +220,13 @@ export interface LocalApi {
   "PATCH /api/channels/:id": { request: ChannelPatch; response: ClientStore & { channel: Channel } }
   "DELETE /api/channels/:id": { request: None; response: ClientStore }
 
-  "GET /api/policy": { request: None; response: { policy: PlaybackPolicy } }
-  "PUT /api/policy": { request: Partial<PlaybackPolicy>; response: { policy: PlaybackPolicy } }
+  "GET /api/lineup": { request: { channel?: string }; response: Lineup }
+  "PUT /api/lineup": { request: LineupRequest; response: Lineup }
+  "GET /api/upcoming": { request: None; response: UpcomingResponse }
+  "GET /api/upcoming/match": { request: { q: string }; response: UpcomingMatchResponse }
+  "PUT /api/upcoming/match/:showId": { request: UpcomingMatchRequest; response: UpcomingMatchSaved }
+  "GET /api/policy": { request: None; response: { policy: PublicPolicy } }
+  "PUT /api/policy": { request: Partial<PlaybackPolicy>; response: { policy: PublicPolicy } }
   "GET /api/sources": { request: None; response: SourcesResponse }
   "POST /api/sources": { request: AddSourceRequest; response: SourcesResponse }
   "PUT /api/sources": { request: { sources: SourceRow[] }; response: SourcesResponse }

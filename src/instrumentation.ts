@@ -6,4 +6,6 @@ export async function register() {
   internalToken()
   const { initOrchestrator } = await import("@/lib/orchestrator")
   await initOrchestrator()
+  const { startLineupTimers } = await import("@/lib/lineup-timers")
+  startLineupTimers()
 }

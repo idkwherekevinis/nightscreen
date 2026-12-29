@@ -60,6 +60,8 @@ export const DELETE = hostedRoute<Params>(async (request, { params }) => {
   }
 
   const store = await updateStore((s) => {
+    const removed = s.shows.find((item) => item.id === id || item.imdbId === id)
+    if (removed && s.upcomingMatches) delete s.upcomingMatches[removed.id]
     s.shows = s.shows.filter((item) => item.id !== id && item.imdbId !== id)
     delete s.progress[id]
     pruneHistory(s)

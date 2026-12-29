@@ -49,7 +49,13 @@ vi.mock("@/lib/cinemeta", () => ({
   parseRuntimeMinutes: () => 24,
 }))
 vi.mock("@/lib/discover", () => ({ discover: lib("discover", []) }))
+vi.mock("@/lib/upcoming", () => ({
+  getUpcoming: lib("getUpcoming", { events: [], stale: false, refreshedAt: null }),
+}))
+vi.mock("@/lib/upcoming-anilist", () => ({ searchAniList: lib("searchAniList", []) }))
+vi.mock("@/lib/tmdb", () => ({ searchTmdb: lib("searchTmdb", []) }))
 vi.mock("@/lib/orchestrator", () => ({
+  playableFor: lib("playableFor", []),
   NotPlayingError: class extends Error {},
   ChannelError: class extends Error {},
   startTv: lib("startTv", { shows: [] }),
@@ -104,6 +110,10 @@ const routes = {
   channels: await import("@/app/api/channels/route"),
   channel: await import("@/app/api/channels/[id]/route"),
   policy: await import("@/app/api/policy/route"),
+  lineup: await import("@/app/api/lineup/route"),
+  upcoming: await import("@/app/api/upcoming/route"),
+  searchMatches: await import("@/app/api/upcoming/match/route"),
+  match: await import("@/app/api/upcoming/match/[showId]/route"),
   sources: await import("@/app/api/sources/route"),
   access: await import("@/app/api/access/route"),
   tv: await import("@/app/api/tv/route"),
@@ -148,6 +158,13 @@ const TOKEN_ROUTES: Record<string, Route> = {
   "PATCH /api/channels/:id": { handler: routes.channel.PATCH, params: { id: "ch-a" }, body: { name: "Cosy" } },
   "DELETE /api/channels/:id": { handler: routes.channel.DELETE, params: { id: "ch-a" } },
   "GET /api/policy": { handler: routes.policy.GET },
+  "GET /api/lineup": { handler: routes.lineup.GET },
+  "PUT /api/lineup": { handler: routes.lineup.PUT, body: { channelId: null, entries: [], revision: 0 } },
+  "GET /api/upcoming": { handler: routes.upcoming.GET },
+  "GET /api/upcoming/match": { handler: routes.searchMatches.GET, url: "/api/upcoming/match?q=frieren" },
+  "PUT /api/upcoming/match/:showId": {
+    handler: routes.match.PUT, params: { showId: "a" }, body: { catalogId: null },
+  },
   "PUT /api/policy": { handler: routes.policy.PUT, body: {} },
   "GET /api/sources": { handler: routes.sources.GET },
   "POST /api/sources": { handler: routes.sources.POST, body: { rescan: true } },
@@ -286,6 +303,15 @@ describe("local callers", () => {
 
 describe("GET /api/status", () => {
   const status = async (options: Options) => (await call("GET /api/status", options)).json()
+
+  it("never sends the TMDB token to a paired or local browser", async () => {
+    memStore.policy.tmdbKey = "private"
+    for (const options of [{ token: issueToken(HOSTED) }, { origin: null }]) {
+      const result = await status(options)
+      expect(result.policy.tmdbKeySet).toBe(true)
+      expect(JSON.stringify(result)).not.toContain("private")
+    }
+  })
 
   it("tells the hosted site the remote addresses and the folder", async () => {
     vi.stubEnv("NIGHTSCREEN_APP_ROOT", "/srv/nightscreen")
