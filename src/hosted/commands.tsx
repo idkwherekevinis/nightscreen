@@ -50,7 +50,7 @@ export function InstallCommands() {
           />,
         )}
         <p className="text-xs text-[var(--ns-muted)]">
-          Then open <code className="font-mono">localhost:3847</code>.
+          Then open <code className="font-mono">nightscreen.wherekevin.is</code>.
         </p>
       </Disclosure>
     </>
