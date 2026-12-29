@@ -584,6 +584,12 @@ body,
   outline: none;
 }
 
+/* Global selection is highlighter yellow, which vanishes on the active row. */
+.ns-channel-name-input::selection {
+  background: color-mix(in srgb, var(--ns-ink) 25%, transparent);
+  color: inherit;
+}
+
 .ns-channel-name:disabled {
   cursor: wait;
 }

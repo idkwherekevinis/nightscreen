@@ -186,6 +186,7 @@ export function Channels({
                 <ChannelName
                   name={channel.name}
                   disabled={busy || paused}
+                  renameOnClick={checked}
                   onSave={(name) => rename(channel, name)}
                 />
               ) : (

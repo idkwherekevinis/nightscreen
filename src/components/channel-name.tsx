@@ -10,10 +10,16 @@ import { MAX_CHANNEL_NAME } from "@/lib/channels"
 export function ChannelName({
   name,
   disabled,
+  renameOnClick = true,
   onSave,
 }: {
   name: string
   disabled?: boolean
+  /**
+   * When false, the name is plain text and a click is left for the parent
+   * (the sidebar uses that to switch to an inactive channel).
+   */
+  renameOnClick?: boolean
   /** Persist the trimmed name. Throw to put the old name back. */
   onSave: (name: string) => Promise<void>
 }) {
@@ -96,6 +102,10 @@ export function ChannelName({
       e.preventDefault()
       cancel()
     }
+  }
+
+  if (!renameOnClick && !editing) {
+    return <span className="ns-channel-name">{shown}</span>
   }
 
   if (editing) {
