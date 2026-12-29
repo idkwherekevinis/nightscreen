@@ -1,21 +1,22 @@
 #!/usr/bin/env bash
-# Nightscreen one-command setup for macOS (Homebrew) and Arch / CachyOS (pacman).
+# Nightscreen one-command setup for macOS (Homebrew) and Linux (Debian, Ubuntu, Arch).
 #
 #   curl -fsSL https://nightscreen.wherekevin.is/setup.sh | bash
 #   bash scripts/setup.sh          (from a checkout)
 #
 # Installs what is missing (git, Node.js, mpv), installs npm dependencies,
 # builds Nightscreen, starts Stremio's streaming server with NO_CORS=1, starts
-# Nightscreen on http://localhost:3847 and opens it in the browser.
+# Nightscreen on http://localhost:3847 and opens nightscreen.wherekevin.is to pair.
 # Safe to run again: finished steps are skipped. Takes no options.
 #
 # NIGHTSCREEN_DRY_RUN=1 prints what it would do and changes nothing (for CI).
 set -euo pipefail
 
 REPO_URL="https://github.com/idkwherekevinis/nightscreen.git"
-CLONE_DIR="${NIGHTSCREEN_DIR:-$HOME/code/personal/stremio-anime-tv}"
+CLONE_DIR="${NIGHTSCREEN_DIR:-$HOME/nightscreen}"
 PORT="${NIGHTSCREEN_PORT:-3847}"
 APP_URL="http://localhost:${PORT}"
+SITE_URL="https://nightscreen.wherekevin.is"
 STREAM_PORT=11470
 STREMIO_SERVER_URL="https://dl.strem.io/server/v4.25.3/desktop/server.js"
 DATA_HOME="${XDG_DATA_HOME:-$HOME/.local/share}/nightscreen"
@@ -25,6 +26,8 @@ DRY=0
 PAIRING_TOKEN=""
 ROOT=""
 OS=""
+PKG=""
+APT_UPDATED=0
 
 say() { printf '%s\n' "$*"; }
 step() { printf '\n==> %s\n' "$*"; }
@@ -71,27 +74,37 @@ ensure_checkout() {
 
 detect_os() {
   case "$(uname -s)" in
-    Darwin) OS=mac ;;
+    Darwin) OS=mac PKG=brew ;;
     Linux)
-      if [[ -r /etc/os-release ]] && grep -qiE '^(ID|ID_LIKE)=.*arch' /etc/os-release; then
-        OS=arch
-      else
-        die "Supported: macOS and Arch-based Linux (CachyOS). On Windows use scripts/setup.ps1."
-      fi
+      OS=linux
+      if have apt-get; then PKG=apt; elif have pacman; then PKG=pacman; fi
       ;;
-    *) die "Supported: macOS and Arch-based Linux (CachyOS). On Windows use scripts/setup.ps1." ;;
+    *) die "Supported: macOS and Linux (Debian, Ubuntu, Arch). On Windows use scripts/setup.ps1." ;;
   esac
 }
 
-pkg_install() {
-  if [[ "$OS" == mac ]]; then
-    run brew install "$@"
-  elif [[ "$(id -u)" == "0" ]]; then
-    run pacman -S --needed --noconfirm "$@"
+as_root() {
+  if [[ "$(id -u)" == "0" ]]; then
+    run "$@"
   else
     have sudo || die "Installing packages needs sudo. Install git, nodejs, npm and mpv yourself, then run this again."
-    run sudo pacman -S --needed --noconfirm "$@"
+    run sudo "$@"
   fi
+}
+
+pkg_install() {
+  case "$PKG" in
+    brew) run brew install "$@" ;;
+    pacman) as_root pacman -S --needed --noconfirm "$@" ;;
+    apt)
+      if (( ! APT_UPDATED )); then
+        as_root apt-get update
+        APT_UPDATED=1
+      fi
+      as_root env DEBIAN_FRONTEND=noninteractive apt-get install -y "$@"
+      ;;
+    *) die "No apt-get or pacman found. Install git, Node.js 20.9+ (with npm), mpv and curl yourself, then run this again." ;;
+  esac
 }
 
 node_ok() {
@@ -104,6 +117,15 @@ node_ok() {
   minor="${minor%%.*}"
   [[ "$major" =~ ^[0-9]+$ && "$minor" =~ ^[0-9]+$ ]] || return 1
   (( major > 20 || (major == 20 && minor >= 9) ))
+}
+
+die_node() {
+  local msg
+  msg="Node.js 20.9 or newer with npm is required (found: $(node -v 2>/dev/null || echo none))."
+  if [[ "$PKG" == apt ]]; then
+    msg+=" Your distribution's packaged Node.js may be too old. Get a newer one from https://nodejs.org/en/download or a version manager such as nvm, then run this again."
+  fi
+  die "$msg"
 }
 
 ensure_tools() {
@@ -121,10 +143,8 @@ ensure_tools() {
     skip "Node.js $(node -v)"
   else
     step "Installing Node.js"
-    if [[ "$OS" == mac ]]; then pkg_install node; else pkg_install nodejs npm; fi
-    if (( ! DRY )) && { ! node_ok || ! have npm; }; then
-      die "Node.js 20.9 or newer with npm is required (found: $(node -v 2>/dev/null || echo none))."
-    fi
+    if [[ "$OS" == mac ]]; then pkg_install node || die_node; else pkg_install nodejs npm || die_node; fi
+    if (( ! DRY )) && { ! node_ok || ! have npm; }; then die_node; fi
   fi
 
   if have mpv || [[ "$OS" == mac && ( -d /Applications/mpv.app || -d "$HOME/Applications/mpv.app" ) ]]; then
@@ -307,11 +327,11 @@ start_app() {
 }
 
 open_app() {
-  if (( DRY )); then plan "open $APP_URL in the browser"; return; fi
+  if (( DRY )); then plan "open $SITE_URL in the browser"; return; fi
   if [[ "$OS" == mac ]]; then
-    open "$APP_URL" >/dev/null 2>&1 || true
+    open "$SITE_URL" >/dev/null 2>&1 || true
   elif have xdg-open; then
-    xdg-open "$APP_URL" >/dev/null 2>&1 || true
+    xdg-open "$SITE_URL" >/dev/null 2>&1 || true
   fi
 }
 

@@ -6,16 +6,17 @@
 # Installs what is missing (Git, Node.js, mpv) with winget, or Chocolatey if
 # winget isn't available. Installs npm dependencies, builds Nightscreen, starts
 # Stremio's streaming server with NO_CORS=1, starts Nightscreen on
-# http://localhost:3847 and opens it in the browser.
+# http://localhost:3847 and opens nightscreen.wherekevin.is to pair.
 # Safe to run again: finished steps are skipped. Takes no options.
 #
 # $env:NIGHTSCREEN_DRY_RUN = "1" prints what it would do and changes nothing (for CI).
 
 $ErrorActionPreference = "Stop"
 $RepoUrl = "https://github.com/idkwherekevinis/nightscreen.git"
-$CloneDir = if ($env:NIGHTSCREEN_DIR) { $env:NIGHTSCREEN_DIR } else { Join-Path $HOME "code\personal\stremio-anime-tv" }
+$CloneDir = if ($env:NIGHTSCREEN_DIR) { $env:NIGHTSCREEN_DIR } else { Join-Path $HOME "nightscreen" }
 $Port = if ($env:NIGHTSCREEN_PORT) { $env:NIGHTSCREEN_PORT } else { "3847" }
 $AppUrl = "http://localhost:$Port"
+$SiteUrl = "https://nightscreen.wherekevin.is"
 $StreamPort = 11470
 $ServerUrl = "https://dl.strem.io/server/v4.25.3/desktop/server.js"
 $DataHome = Join-Path $(if ($env:LOCALAPPDATA) { $env:LOCALAPPDATA } else { Join-Path $HOME ".local/share" }) "Nightscreen"
@@ -251,7 +252,7 @@ if ($Dry -and -not (Test-Checkout $Root)) {
 }
 Ensure-StreamServer
 Start-App $Root
-if ($Dry) { Plan "open $AppUrl in the browser" } else { Start-Process $AppUrl }
+if ($Dry) { Plan "open $SiteUrl in the browser" } else { Start-Process $SiteUrl }
 Step "Done"
 Say "Nightscreen: $AppUrl"
 if ($PairingToken) {
