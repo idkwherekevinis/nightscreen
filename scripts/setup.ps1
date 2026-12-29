@@ -252,9 +252,9 @@ if ($Dry -and -not (Test-Checkout $Root)) {
 }
 Ensure-StreamServer
 Start-App $Root
-if ($Dry) { Plan "open $SiteUrl in the browser" } else { Start-Process $SiteUrl }
 Step "Done"
-Say "Nightscreen: $AppUrl"
+Say "Nightscreen is running at $AppUrl"
+Say "Open $SiteUrl when you want it. Nothing opens by itself."
 if ($PairingToken) {
   Say "Pairing token (shown only this once; paste it into the website if it asks):"
   Say "  $PairingToken"
