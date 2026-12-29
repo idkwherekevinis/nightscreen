@@ -48,3 +48,8 @@ export function revokeAll(): number {
   write(list.map((p) => ({ ...p, revokedAt: p.revokedAt ?? now })))
   return list.filter((p) => !p.revokedAt).length
 }
+
+/** How many browsers are paired right now, so the local page can send people to the hosted site. */
+export function activePairings(): number {
+  return read().filter((p) => !p.revokedAt).length
+}

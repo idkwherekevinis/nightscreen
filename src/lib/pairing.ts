@@ -1,5 +1,5 @@
 import { randomBytes, randomInt } from "crypto"
-import { issueToken } from "@/lib/hosted-pairings"
+import { activePairings, issueToken } from "@/lib/hosted-pairings"
 import type { PendingPairingResponse } from "@/lib/local-api-contract"
 import { showText } from "@/lib/mpv-ipc"
 import { tokensMatch } from "@/lib/setup"
@@ -126,9 +126,10 @@ export function pendingPairing(): PendingPairingResponse {
   expireOverdue()
   const { prefix, seq, pending, ended } = state()
   const version = `${prefix}-${seq}`
-  if (!pending) return { version, state: ended }
+  const pairedBrowsers = activePairings()
+  if (!pending) return { version, state: ended, pairedBrowsers }
   const { code, origin, expiresAt } = pending
-  return { version, state: "pending", code, expiresAt: new Date(expiresAt).toISOString(), origin }
+  return { version, state: "pending", code, expiresAt: new Date(expiresAt).toISOString(), origin, pairedBrowsers }
 }
 
 export function cancelPairing(): PendingPairingResponse {

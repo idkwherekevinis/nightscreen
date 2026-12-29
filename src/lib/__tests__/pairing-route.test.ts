@@ -284,12 +284,20 @@ describe("hosted tokens", () => {
 })
 
 describe("/api/pairing/pending", () => {
+  it("counts paired browsers, and drops them when access is revoked", async () => {
+    expect((await localState()).pairedBrowsers).toBe(0)
+    await pair()
+    expect(await localState()).toMatchObject({ state: "paired", pairedBrowsers: 1 })
+    await revoke(req("/api/pairing", { method: "DELETE", origin: LOCAL }))
+    expect((await localState()).pairedBrowsers).toBe(0)
+  })
+
   const poll = (query: string, options: Options = {}) =>
     pending(req("/api/pairing/pending" + query, { origin: null, ...options }))
 
   it("answers at once without since, then holds until something changes", async () => {
     const first = await localState()
-    expect(first).toEqual({ version: expect.any(String), state: "idle" })
+    expect(first).toEqual({ version: expect.any(String), state: "idle", pairedBrowsers: 0 })
 
     const held = poll(`?since=${first.version}`)
     await start()
@@ -305,7 +313,7 @@ describe("/api/pairing/pending", () => {
     const { version: since } = await localState()
     const held = poll(`?since=${since}&wait=2`)
     await vi.advanceTimersByTimeAsync(2000)
-    expect(await (await held).json()).toEqual({ version: since, state: "idle" })
+    expect(await (await held).json()).toEqual({ version: since, state: "idle", pairedBrowsers: 0 })
   })
 
   it("wakes with a new version when the code expires", async () => {
