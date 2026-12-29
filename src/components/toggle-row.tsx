@@ -1,5 +1,6 @@
 "use client"
 
+import { usePaused } from "@/components/session"
 import {
   switchThumbClass,
   switchThumbOff,
@@ -17,13 +18,14 @@ export function ToggleRow(props: {
   onChange: (value: boolean) => void
   disabled?: boolean
 }) {
+  const paused = usePaused()
   return (
     <button
       type="button"
       id={props.id}
       role="switch"
       aria-checked={props.checked}
-      disabled={props.disabled}
+      disabled={props.disabled || paused}
       className="flex w-full min-w-0 items-center justify-between gap-4 rounded-lg py-1.5 text-left hover:bg-[var(--ns-hover)] disabled:cursor-not-allowed disabled:opacity-50"
       onClick={() => props.onChange(!props.checked)}
     >

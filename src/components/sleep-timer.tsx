@@ -2,7 +2,9 @@
 
 import { useRef, useState, useTransition } from "react"
 import { Moon } from "lucide-react"
+import { usePaused } from "@/components/session"
 import { usePoll } from "@/hooks/use-poll"
+import { apiErrorMessage, apiFetch } from "@/lib/api"
 import type { AppStore, SleepTimer as SleepState } from "@/lib/types"
 
 type Choice = { label: string; value: number | "episode" | null }
@@ -44,7 +46,8 @@ export function SleepTimer({
   onError: (message: string) => void
   compact?: boolean
 }) {
-  const [pending, startTransition] = useTransition()
+  const [sending, startTransition] = useTransition()
+  const pending = usePaused() || sending
   const [now, setNow] = useState<number | null>(null)
   // The chip picked here, tied to the stop time it produced, so "1 hr" stays
   // lit while that timer runs even though less than an hour is left.
@@ -56,13 +59,13 @@ export function SleepTimer({
   function choose(value: Choice["value"]) {
     startTransition(async () => {
       try {
-        const res = await fetch("/api/tv", {
+        const res = await apiFetch("/api/tv", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ action: "sleep", value }),
         })
         const data = await res.json()
-        if (!res.ok) throw new Error(data.error || "Couldn't set the sleep timer")
+        if (!res.ok) throw new Error(apiErrorMessage(data, "Couldn't set the sleep timer"))
         const next = data as AppStore
         const at = next.runtime?.sleep?.at
         setPicked(typeof value === "number" && at ? { minutes: value, at } : null)

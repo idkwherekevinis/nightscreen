@@ -3,19 +3,21 @@
 import { useEffect, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import { usePaused, useSession } from "@/components/session"
 import { ToggleRow } from "@/components/toggle-row"
+import { apiErrorMessage, apiFetch } from "@/lib/api"
 
 type Access = { lan: boolean; pinSet: boolean; canChange: boolean; addresses: string[] }
 
 async function call(method: string, body?: unknown): Promise<Access> {
-  const res = await fetch("/api/access", {
+  const res = await apiFetch("/api/access", {
     method,
     cache: "no-store",
     headers: body === undefined ? undefined : { "Content-Type": "application/json" },
     body: body === undefined ? undefined : JSON.stringify(body),
   })
   const data = (await res.json().catch(() => ({}))) as Partial<Access> & { error?: string }
-  if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`)
+  if (!res.ok) throw new Error(apiErrorMessage(data, `Request failed (${res.status})`))
   return data as Access
 }
 
@@ -26,9 +28,15 @@ export function LanAccess() {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
+  const epoch = useSession()?.epoch
   useEffect(() => {
-    call("GET").then(setAccess).catch((err: unknown) => setError(String(err)))
-  }, [])
+    call("GET")
+      .then((next) => {
+        setAccess(next)
+        setError(null)
+      })
+      .catch((err: unknown) => setError(String(err)))
+  }, [epoch])
 
   async function save(patch: { lan?: boolean; pin?: string }) {
     setBusy(true)
@@ -43,6 +51,7 @@ export function LanAccess() {
     }
   }
 
+  const paused = usePaused()
   const disabled = busy || !access?.canChange
   const typed = pin.trim()
 
@@ -79,7 +88,7 @@ export function LanAccess() {
           disabled={disabled}
           onChange={(e) => setPin(e.target.value)}
         />
-        <Button type="submit" disabled={disabled || !typed}>
+        <Button type="submit" disabled={disabled || paused || !typed}>
           {access?.pinSet ? "Change PIN" : "Set PIN"}
         </Button>
       </form>

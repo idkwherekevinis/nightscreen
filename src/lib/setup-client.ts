@@ -1,3 +1,4 @@
+import { apiErrorMessage, apiFetch, readApiError } from "./api"
 import {
   SETUP_COMMANDS,
   SETUP_TOKEN_HEADER,
@@ -5,7 +6,6 @@ import {
   type AutostartRequest,
   type AutostartResponse,
   type PairingTokenResponse,
-  type SetupError,
   type SetupStatus,
   type TailscaleInstallResponse,
 } from "./setup-contract"
@@ -24,18 +24,19 @@ export function setupClient(hostname: string) {
   const base = local ? "/api/setup" : "http://localhost:3847/api/setup"
 
   async function request<T extends object>(path: string, init: RequestInit): Promise<T> {
-    const response = await fetch(`${base}/${path}`, { cache: "no-store", redirect: "error", ...init })
+    const response = await apiFetch(`${base}/${path}`, { cache: "no-store", redirect: "error", ...init })
     if (response.status === 401) {
       const body = await response.json().catch(() => null)
-      const message = typeof body?.error === "string"
-        ? body.error
-        : typeof body?.error?.message === "string"
-          ? body.error.message
-          : undefined
-      throw new SetupAuthError(message)
+      throw new SetupAuthError(apiErrorMessage(body, "") || undefined)
     }
-    const body: T | SetupError = await response.json()
-    if ("error" in body) throw new Error(body.error.message)
+    const body: T = await response.json()
+    const error = readApiError(body)
+    if (error) {
+      // To the hosted site, a failed action comes with its log in details.
+      const { details } = error
+      if (details && typeof details === "object" && "log" in details) return details as T
+      throw new Error(error.message)
+    }
     const failedAction = "log" in body && "state" in body && body.state === "error"
     if (!response.ok && !failedAction) {
       throw new Error(`Setup request failed (${response.status}).`)

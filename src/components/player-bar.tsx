@@ -2,7 +2,9 @@
 
 import { useEffect, useRef, useState, useTransition } from "react"
 import { ChevronsRight, FastForward, Pause, Play, Rewind, Volume1, Volume2 } from "lucide-react"
+import { usePaused } from "@/components/session"
 import { usePoll } from "@/hooks/use-poll"
+import { apiErrorMessage, apiFetch } from "@/lib/api"
 import type { PlaybackState } from "@/lib/mpv-ipc"
 import type { SkipRange } from "@/lib/types"
 
@@ -85,13 +87,15 @@ export function PlayerBar({
 }) {
   const [playback, setPlayback] = useState<PlaybackState | null>(null)
   const [misses, setMisses] = useState(0)
-  const [pending, startTransition] = useTransition()
+  const [sending, startTransition] = useTransition()
+  const paused = usePaused()
+  const pending = paused || sending
   const bar = useRef<HTMLDivElement>(null)
 
   usePoll(
     async () => {
       try {
-        const res = await fetch("/api/player", { cache: "no-store" })
+        const res = await apiFetch("/api/player", { cache: "no-store" })
         if (!res.ok) throw new Error("player poll failed")
         const next = ((await res.json()).playback ?? null) as PlaybackState | null
         setPlayback(next)
@@ -107,13 +111,13 @@ export function PlayerBar({
   function send(action: "pause" | "seek" | "volume" | "skip", value?: number) {
     startTransition(async () => {
       try {
-        const res = await fetch("/api/player", {
+        const res = await apiFetch("/api/player", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ action, value }),
         })
         const data = await res.json().catch(() => ({}))
-        if (!res.ok) throw new Error(data.error || "The player didn't answer")
+        if (!res.ok) throw new Error(apiErrorMessage(data, "The player didn't answer"))
         setPlayback(data.playback ?? null)
       } catch (err) {
         onError(err instanceof Error ? err.message : "The player didn't answer")
@@ -126,7 +130,7 @@ export function PlayerBar({
   const disconnected = mock || misses >= MISSES_BEFORE_DISCONNECTED
 
   useEffect(() => {
-    if (!live) return
+    if (!live || paused) return
     const onKey = (event: KeyboardEvent) => {
       if (event.altKey || event.ctrlKey || event.metaKey || event.defaultPrevented) return
       const actions: Record<string, () => void> = {
@@ -155,7 +159,7 @@ export function PlayerBar({
     return () => window.removeEventListener("keydown", onKey)
     // send only closes over stable setters.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [live])
+  }, [live, paused])
 
   if (!active) return null
 

@@ -4,6 +4,7 @@ import { useEffect, useState } from "react"
 import { RotateCcw } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { PosterArt } from "@/components/poster-art"
+import { apiErrorMessage, apiFetch } from "@/lib/api"
 import type { DiscoverHit, DiscoverSort, DiscoverType } from "@/lib/discover"
 
 const TYPES: { value: DiscoverType; label: string }[] = [
@@ -54,10 +55,10 @@ export function Discover({
   useEffect(() => {
     let cancelled = false
     const params = new URLSearchParams({ type, sort, limit: "40", ...(genre ? { genre } : {}) })
-    void fetch(`/api/discover?${params}`)
+    void apiFetch(`/api/discover?${params}`)
       .then(async (res) => {
         const data = await res.json().catch(() => ({}))
-        if (!res.ok) throw new Error(data.error || "Failed to load discovery")
+        if (!res.ok) throw new Error(apiErrorMessage(data, "Failed to load discovery"))
         if (!cancelled) {
           setHits(data.results ?? [])
           setError(null)

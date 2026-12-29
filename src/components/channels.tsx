@@ -3,6 +3,8 @@
 import { useEffect, useId, useRef, useState, type CSSProperties, type KeyboardEvent } from "react"
 import { Pencil, Plus, SkipForward, Trash2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
+import { usePaused } from "@/components/session"
+import { clearDrafts, useDraft } from "@/hooks/use-draft"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import {
@@ -16,19 +18,20 @@ import {
   enabledInChannel,
   type ChannelPatch,
 } from "@/lib/channels"
+import { apiErrorMessage, apiFetch } from "@/lib/api"
 import { MAX_BINGE, MIN_BINGE } from "@/lib/show-settings"
 import type { AppStore, Channel } from "@/lib/types"
 
 const BINGE_CHOICES = Array.from({ length: MAX_BINGE - MIN_BINGE + 1 }, (_, i) => MIN_BINGE + i)
 
 async function send(url: string, method: string, body?: unknown): Promise<AppStore> {
-  const res = await fetch(url, {
+  const res = await apiFetch(url, {
     method,
     headers: { "Content-Type": "application/json" },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   })
   const data = await res.json().catch(() => ({}))
-  if (!res.ok) throw new Error(data.error || "That didn't work")
+  if (!res.ok) throw new Error(apiErrorMessage(data, "That didn't work"))
   return data as AppStore
 }
 
@@ -49,6 +52,7 @@ export function Channels({
   const channels = store.channels ?? []
   const active = activeChannel(store)
   const [busy, setBusy] = useState(false)
+  const paused = usePaused()
   // "new", a channel id being edited, or null.
   const [editing, setEditing] = useState<string | null>(null)
   const [managing, setManaging] = useState(false)
@@ -134,7 +138,7 @@ export function Channels({
               aria-checked={checked}
               tabIndex={checked ? 0 : -1}
               data-empty={on === 0}
-              disabled={busy}
+              disabled={busy || paused}
               className="ns-channel"
               title={
                 on === 0
@@ -186,7 +190,7 @@ export function Channels({
           </Button>
         ) : null}
         {fromElsewhere ? (
-          <Button size="sm" variant="outline" disabled={busy} onClick={() => pick(active?.id ?? null, true)}>
+          <Button size="sm" variant="outline" disabled={busy || paused} onClick={() => pick(active?.id ?? null, true)}>
             <SkipForward /> Switch now
           </Button>
         ) : null}
@@ -291,13 +295,14 @@ export function Channels({
 }
 
 function DeleteConfirm(props: { name: string; busy: boolean; onKeep: () => void; onDelete: () => void }) {
+  const paused = usePaused()
   const keep = useRef<HTMLButtonElement>(null)
   // The question replaces the button that was pressed: put focus on its safe answer.
   useEffect(() => keep.current?.focus(), [])
   return (
     <div className="flex basis-full flex-wrap items-center gap-2 sm:basis-auto" role="group" aria-label={`Delete ${props.name}?`}>
       <span className="text-xs text-[var(--ns-warn)]">Delete “{props.name}”? Its shows stay on the shelf.</span>
-      <Button size="xs" variant="destructive" disabled={props.busy} onClick={props.onDelete}>
+      <Button size="xs" variant="destructive" disabled={props.busy || paused} onClick={props.onDelete}>
         Delete
       </Button>
       <Button ref={keep} size="xs" variant="outline" disabled={props.busy} onClick={props.onKeep}>
@@ -323,13 +328,18 @@ function ChannelForm({
   onCancel: () => void
 }) {
   const base = useId()
-  const [name, setName] = useState(channel?.name ?? "")
-  const [picked, setPicked] = useState<Set<string>>(
-    () => new Set(store.shows.filter((s) => channel && channelHasShow(channel, s)).map((s) => s.imdbId)),
+  const paused = usePaused()
+  const draft = `channel.${channel?.id ?? "new"}`
+  const [name, setName] = useDraft(`${draft}.name`, channel?.name ?? "")
+  const [pickedIds, setPickedIds] = useDraft<string[]>(
+    `${draft}.shows`,
+    store.shows.filter((s) => channel && channelHasShow(channel, s)).map((s) => s.imdbId),
   )
-  const [binge, setBinge] = useState<string>(channel?.bingeCount ? String(channel.bingeCount) : "")
-  const [order, setOrder] = useState<string>(channel?.order ?? "")
-  const [specials, setSpecials] = useState<string>(
+  const picked = new Set(pickedIds)
+  const [binge, setBinge] = useDraft(`${draft}.binge`, channel?.bingeCount ? String(channel.bingeCount) : "")
+  const [order, setOrder] = useDraft<string>(`${draft}.order`, channel?.order ?? "")
+  const [specials, setSpecials] = useDraft(
+    `${draft}.specials`,
     channel?.skipSpecials === undefined ? "" : channel.skipSpecials ? "skip" : "play",
   )
   const [error, setError] = useState<string | null>(null)
@@ -341,12 +351,7 @@ function ChannelForm({
   const hasOverrides = !!(channel?.bingeCount || channel?.order || channel?.skipSpecials !== undefined)
 
   function toggle(imdbId: string, on: boolean) {
-    setPicked((prev) => {
-      const next = new Set(prev)
-      if (on) next.add(imdbId)
-      else next.delete(imdbId)
-      return next
-    })
+    setPickedIds((prev) => (on ? [...prev, imdbId] : prev.filter((id) => id !== imdbId)))
   }
 
   async function submit() {
@@ -370,6 +375,12 @@ function ChannelForm({
       skipSpecials: specials === "" ? null : specials === "skip",
     })
     if (failed) setError(failed)
+    else clearDrafts(draft)
+  }
+
+  function cancel() {
+    clearDrafts(draft)
+    onCancel()
   }
 
   return (
@@ -383,7 +394,7 @@ function ChannelForm({
       onKeyDown={(e) => {
         if (e.key === "Escape") {
           e.preventDefault()
-          onCancel()
+          cancel()
         }
       }}
     >
@@ -411,10 +422,10 @@ function ChannelForm({
         </legend>
         {store.shows.length > 0 ? (
           <div className="flex justify-end gap-1">
-            <Button size="xs" variant="ghost" onClick={() => setPicked(new Set(store.shows.map((s) => s.imdbId)))}>
+            <Button size="xs" variant="ghost" onClick={() => setPickedIds(store.shows.map((s) => s.imdbId))}>
               All
             </Button>
-            <Button size="xs" variant="ghost" onClick={() => setPicked(new Set())}>
+            <Button size="xs" variant="ghost" onClick={() => setPickedIds([])}>
               None
             </Button>
           </div>
@@ -496,10 +507,10 @@ function ChannelForm({
       ) : null}
 
       <div className="flex flex-wrap gap-2">
-        <Button type="submit" disabled={busy}>
+        <Button type="submit" disabled={busy || paused}>
           {channel ? "Save channel" : "Make channel"}
         </Button>
-        <Button type="button" variant="ghost" disabled={busy} onClick={onCancel}>
+        <Button type="button" variant="ghost" disabled={busy} onClick={cancel}>
           Cancel
         </Button>
       </div>

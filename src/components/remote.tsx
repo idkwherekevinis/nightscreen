@@ -19,9 +19,11 @@ import {
 import { NotThisOne } from "@/components/not-this-one"
 import { ProgressBar, currentSkip, formatClock } from "@/components/player-bar"
 import { PosterArt } from "@/components/poster-art"
+import { useSession } from "@/components/session"
 import { SleepTimer } from "@/components/sleep-timer"
 import { ThemeToggle } from "@/components/theme-toggle"
 import { usePoll } from "@/hooks/use-poll"
+import { apiErrorMessage, apiFetch, isConnectionMessage } from "@/lib/api"
 import type { AppStore } from "@/lib/types"
 import type { PlaybackState } from "@/lib/mpv-ipc"
 import type { ScreenStatus } from "@/lib/screen"
@@ -51,23 +53,25 @@ const ACTION_NAMES: Record<string, string> = {
 async function postJson(url: string, body: unknown) {
   let res: Response
   try {
-    res = await fetch(url, {
+    res = await apiFetch(url, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
     })
-  } catch {
+  } catch (err) {
+    if (err instanceof Error && isConnectionMessage(err.message)) throw err
     // The request never reached the server.
     throw new Error("unreachable")
   }
   const data = await res.json().catch(() => ({}))
-  if (!res.ok) throw new Error(data.error || "Request failed")
+  if (!res.ok) throw new Error(apiErrorMessage(data, "Request failed"))
   return data
 }
 
-function describeError(action: string, err: unknown): string {
+function describeError(action: string, err: unknown): string | null {
   const what = ACTION_NAMES[action] ?? "do that"
   const message = err instanceof Error ? err.message : ""
+  if (isConnectionMessage(message)) return null
   if (message === "unreachable" || message === "Request failed" || !message) {
     return `Couldn't ${what}. Is Nightscreen running?`
   }
@@ -80,12 +84,14 @@ export function Remote({ initial }: { initial: AppStore }) {
   const [screen, setScreen] = useState<ScreenStatus | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [statusFails, setStatusFails] = useState(0)
-  const [pending, startTransition] = useTransition()
+  const [sending, startTransition] = useTransition()
+  const session = useSession()
+  const pending = sending || !!session?.paused
   const onAir = store.runtime.running
 
   async function refreshStatus() {
     try {
-      const res = await fetch("/api/status", { cache: "no-store" })
+      const res = await apiFetch("/api/status", { cache: "no-store" })
       if (goToUnlockIfLocked(res)) return
       if (!res.ok) throw new Error("status failed")
       setStore(await res.json())
@@ -100,7 +106,7 @@ export function Remote({ initial }: { initial: AppStore }) {
   // mpv only exists while TV mode runs; don't ask it otherwise.
   usePoll(
     async () => {
-      const res = await fetch("/api/player", { cache: "no-store" })
+      const res = await apiFetch("/api/player", { cache: "no-store" })
       if (res.ok) setPlayback((await res.json()).playback ?? null)
     },
     POLL_MS,
@@ -108,7 +114,7 @@ export function Remote({ initial }: { initial: AppStore }) {
   )
 
   usePoll(async () => {
-    const res = await fetch("/api/screen", { cache: "no-store" })
+    const res = await apiFetch("/api/screen", { cache: "no-store" })
     if (res.ok) setScreen(await res.json())
   }, POLL_MS)
 
@@ -180,7 +186,9 @@ export function Remote({ initial }: { initial: AppStore }) {
           <ThemeToggle />
         </header>
 
-        {lostConnection ? (
+        {session ? (
+          session.banner
+        ) : lostConnection ? (
           <p
             className="rounded-xl border border-[var(--ns-warn)] bg-[var(--ns-panel)] px-3 py-2 text-center text-sm text-[var(--ns-warn)]"
             role="status"
@@ -353,7 +361,7 @@ export function Remote({ initial }: { initial: AppStore }) {
             startTransition={startTransition}
             onStore={setStore}
             onRefresh={refreshStatus}
-            onError={(message) => setError(`Couldn't do that. ${message}`)}
+            onError={(message) => setError(isConnectionMessage(message) ? null : `Couldn't do that. ${message}`)}
           />
         ) : null}
 
@@ -389,7 +397,7 @@ export function Remote({ initial }: { initial: AppStore }) {
               sleep={store.runtime.sleep}
               running={onAir}
               onStore={setStore}
-              onError={setError}
+              onError={(message) => setError(isConnectionMessage(message) ? null : message)}
             />
           </section>
         ) : null}

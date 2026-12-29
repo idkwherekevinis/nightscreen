@@ -10,9 +10,13 @@ import { Drawer } from "@/components/drawer"
 import { Hero } from "@/components/hero"
 import { PhoneRemote } from "@/components/phone-remote"
 import { SettingsDrawer } from "@/components/settings"
+import { Logo } from "@/components/logo"
+import { useSession } from "@/components/session"
 import { Shelf } from "@/components/shelf"
 import { ThemeToggle } from "@/components/theme-toggle"
+import { useDraft } from "@/hooks/use-draft"
 import { usePoll } from "@/hooks/use-poll"
+import { apiErrorMessage, apiFetch, isConnectionMessage } from "@/lib/api"
 import { goToUnlockIfLocked } from "@/lib/locked"
 import { activeChannel, enabledInChannel } from "@/lib/channels"
 import type { HealthReport } from "@/lib/health"
@@ -41,7 +45,7 @@ export function Dashboard({
   remoteUrls?: string[]
 }) {
   const [store, setStore] = useState(initial)
-  const [query, setQuery] = useState("")
+  const [query, setQuery] = useDraft("search", "")
   const [results, setResults] = useState<SearchHit[]>([])
   const [searchedFor, setSearchedFor] = useState<string | null>(null)
   const [searching, setSearching] = useState(false)
@@ -49,17 +53,22 @@ export function Dashboard({
   const [actionError, setActionError] = useState<string | null>(null)
   const [statusFails, setStatusFails] = useState(0)
   const [setupFailures, setSetupFailures] = useState(0)
-  const [pending, startTransition] = useTransition()
+  const [sending, startTransition] = useTransition()
+  const session = useSession()
+  const pending = sending || !!session?.paused
   // One drawer at a time over the canvas.
   const [drawer, setDrawer] = useState<"settings" | "add" | null>(null)
   const searchInput = useRef<HTMLInputElement>(null)
   const lastStatusText = useRef<string | null>(null)
+  // Behavior as the server last confirmed it, to go back to when a save fails.
+  const savedPolicy = useRef(initial.policy)
+  const [unsaved, setUnsaved] = useDraft<Partial<PlaybackPolicy>>("policy", {})
   const trimmedQuery = query.trim()
   const searchActive = trimmedQuery.length >= 2
 
   async function refreshStatus() {
     try {
-      const res = await fetch("/api/status", { cache: "no-store" })
+      const res = await apiFetch("/api/status", { cache: "no-store" })
       if (goToUnlockIfLocked(res)) return
       if (!res.ok) throw new Error("status failed")
       const text = await res.text()
@@ -67,23 +76,33 @@ export function Dashboard({
       // Most polls change nothing; skip the re-render when they don't.
       if (text === lastStatusText.current) return
       lastStatusText.current = text
-      setStore(JSON.parse(text) as AppStore)
+      const next = JSON.parse(text) as AppStore
+      savedPolicy.current = next.policy
+      setStore(next)
+      // A save whose answer got lost may have worked after all.
+      setUnsaved((prev) =>
+        omit(prev, Object.keys(prev).filter((k) => prev[k as keyof PlaybackPolicy] === next.policy[k as keyof PlaybackPolicy])),
+      )
     } catch {
       setStatusFails((n) => n + 1)
     }
   }
 
   usePoll(refreshStatus, STATUS_POLL_MS, { immediate: false })
+  useOnChange(String(session?.epoch), () => {
+    lastStatusText.current = null
+    void refreshStatus()
+  })
 
   useEffect(() => {
     // Short queries just hide the results (see searchActive below).
     if (trimmedQuery.length < 2) return
     const handle = setTimeout(() => {
       setSearching(true)
-      void fetch(`/api/search?q=${encodeURIComponent(trimmedQuery)}`)
+      void apiFetch(`/api/search?q=${encodeURIComponent(trimmedQuery)}`)
         .then(async (res) => {
           const data = await res.json().catch(() => ({}))
-          if (!res.ok) throw new Error(data.error || "Search failed")
+          if (!res.ok) throw new Error(apiErrorMessage(data, "Search failed"))
           setResults(data.results ?? [])
           setSearchError(null)
         })
@@ -107,13 +126,13 @@ export function Dashboard({
     setActionError(null)
     startTransition(async () => {
       try {
-        const res = await fetch("/api/tv", {
+        const res = await apiFetch("/api/tv", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ action }),
         })
         const data = await res.json()
-        if (!res.ok) throw new Error(data.error || "Action failed")
+        if (!res.ok) throw new Error(apiErrorMessage(data, "Action failed"))
         setStore(data)
       } catch (err) {
         setActionError(err instanceof Error ? err.message : "Action failed")
@@ -125,13 +144,13 @@ export function Dashboard({
     setActionError(null)
     startTransition(async () => {
       try {
-        const res = await fetch("/api/shows", {
+        const res = await apiFetch("/api/shows", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ imdbId }),
         })
         const data = await res.json()
-        if (!res.ok) throw new Error(data.error || "Could not add show")
+        if (!res.ok) throw new Error(apiErrorMessage(data, "Could not add show"))
         setStore((prev) => ({ ...prev, shows: data.shows }))
         setQuery("")
         setResults([])
@@ -145,22 +164,22 @@ export function Dashboard({
   }
 
   async function patchShow(id: string, patch: Partial<AllowlistedShow> | SettingsPatch) {
-    const res = await fetch(`/api/shows/${encodeURIComponent(id)}`, {
+    const res = await apiFetch(`/api/shows/${encodeURIComponent(id)}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(patch),
     })
     const data = await res.json()
-    if (!res.ok) throw new Error(data.error || "Update failed")
+    if (!res.ok) throw new Error(apiErrorMessage(data, "Update failed"))
     setStore((prev) => ({ ...prev, shows: data.shows }))
   }
 
   async function removeShow(id: string) {
-    const res = await fetch(`/api/shows/${encodeURIComponent(id)}`, {
+    const res = await apiFetch(`/api/shows/${encodeURIComponent(id)}`, {
       method: "DELETE",
     })
     const data = await res.json()
-    if (!res.ok) throw new Error(data.error || "Remove failed")
+    if (!res.ok) throw new Error(apiErrorMessage(data, "Remove failed"))
     setStore((prev) => ({ ...prev, shows: data.shows }))
     // The show also left its channels: fetch them as the server has them now.
     if (store.channels?.length) void refreshStatus()
@@ -169,14 +188,28 @@ export function Dashboard({
   async function savePolicy(patch: Partial<PlaybackPolicy>) {
     // Optimistic UI so toggles feel instant / don't look stuck.
     setStore((prev) => ({ ...prev, policy: { ...prev.policy, ...patch } }))
-    const res = await fetch("/api/policy", {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(patch),
-    })
-    const data = await res.json()
-    if (!res.ok) throw new Error(data.error || "Policy update failed")
-    setStore((prev) => ({ ...prev, policy: data.policy }))
+    try {
+      const res = await apiFetch("/api/policy", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(patch),
+      })
+      const data = await res.json()
+      if (!res.ok) throw new Error(apiErrorMessage(data, "Policy update failed"))
+      savedPolicy.current = data.policy
+      setStore((prev) => ({ ...prev, policy: data.policy }))
+      setUnsaved((prev) => omit(prev, Object.keys(patch)))
+    } catch (err) {
+      if (session) {
+        // Show what's really saved again, and keep the attempt next to it.
+        const saved = Object.fromEntries(
+          Object.keys(patch).map((key) => [key, savedPolicy.current[key as keyof PlaybackPolicy]]),
+        )
+        setStore((prev) => ({ ...prev, policy: { ...prev.policy, ...saved } }))
+        setUnsaved((prev) => ({ ...prev, ...patch }))
+      }
+      throw err
+    }
   }
 
   const reportError = (err: Error) => setActionError(err.message)
@@ -193,7 +226,7 @@ export function Dashboard({
   // What Start can pick from: the shows that are on in the active channel.
   const enabledCount = enabledInChannel(store, channel)
   const lostConnection = statusFails >= FAILS_BEFORE_LOST
-  const errorText = actionError || store.runtime.lastError
+  const errorText = (isConnectionMessage(actionError) ? null : actionError) || store.runtime.lastError
   const noResults =
     searchActive && !searching && !searchError && searchedFor === trimmedQuery && results.length === 0
 
@@ -240,15 +273,22 @@ export function Dashboard({
 
         <div className="flex min-h-8 flex-wrap items-center justify-between gap-3">
           <p className="ns-kicker">Movies and shows, in the background</p>
-          {onAir ? (
-            <div className="ns-signal ns-signal-live" aria-live="polite">
-              <Radio className="size-4" aria-hidden />
-              {mock ? "On air · mock" : "On air"}
-            </div>
-          ) : null}
+          <div className="flex items-center gap-3">
+            {session ? (
+              <span className="font-mono text-xs text-[var(--ns-muted)]">{session.address}</span>
+            ) : null}
+            {onAir ? (
+              <div className="ns-signal ns-signal-live" aria-live="polite">
+                <Radio className="size-4" aria-hidden />
+                {mock ? "On air · mock" : "On air"}
+              </div>
+            ) : null}
+          </div>
         </div>
 
-        {lostConnection ? (
+        {session ? (
+          session.banner
+        ) : lostConnection ? (
           <p
             className="mt-4 flex items-center gap-2 rounded-xl border border-[var(--ns-warn)] bg-[var(--ns-panel)] px-3 py-2 text-sm text-[var(--ns-warn)]"
             role="status"
@@ -385,6 +425,8 @@ export function Dashboard({
         open={drawer === "settings"}
         onClose={() => setDrawer(null)}
         store={store}
+        unsaved={unsaved}
+        onDiscard={(key) => setUnsaved((prev) => omit(prev, [key]))}
         savePolicy={(patch) => void savePolicy(patch).catch(reportError)}
         onShows={(shows, channels) => setStore((prev) => ({ ...prev, shows, ...(channels ? { channels } : {}) }))}
         onSetupReport={onSetupReport}
@@ -393,13 +435,6 @@ export function Dashboard({
   )
 }
 
-function Logo() {
-  return (
-    <svg width="40" height="40" viewBox="0 0 100 100" aria-hidden="true" className="shrink-0">
-      <rect x="6" y="10" width="88" height="80" fill="#3f9e6a" stroke="var(--ns-ink)" strokeWidth="4" />
-      <circle cx="52" cy="44" r="22" fill="#ff9bb8" />
-      <circle cx="62" cy="38" r="19" fill="#3f9e6a" />
-      <path d="M18 76 L44 62 L56 72 L82 56" fill="none" stroke="#ffcf3f" strokeWidth="8" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  )
+function omit<T extends object>(from: T, keys: string[]): T {
+  return Object.fromEntries(Object.entries(from).filter(([key]) => !keys.includes(key))) as T
 }

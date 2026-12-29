@@ -6,6 +6,7 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Drawer } from "@/components/drawer"
 import { SystemCheck } from "@/components/system-check"
+import { usePaused } from "@/components/session"
 import { ToggleRow } from "@/components/toggle-row"
 import type { HealthReport } from "@/lib/health"
 import type { AllowlistedShow, AppStore, Channel, PlaybackPolicy } from "@/lib/types"
@@ -38,6 +39,8 @@ export function SettingsDrawer({
   onClose,
   store,
   savePolicy,
+  unsaved,
+  onDiscard,
   onShows,
   onSetupReport,
 }: {
@@ -45,15 +48,26 @@ export function SettingsDrawer({
   onClose: () => void
   store: AppStore
   savePolicy: SavePolicy
+  /** Changes that didn't save, kept until they do or are discarded. */
+  unsaved: Partial<PlaybackPolicy>
+  onDiscard: (key: keyof PlaybackPolicy) => void
   onShows: (shows: AllowlistedShow[], channels?: Channel[]) => void
   onSetupReport: (report: HealthReport) => void
 }) {
   const recent = store.runtime.recentLaunches
+  const notSaved: NotSaved = (key, describe = String) =>
+    unsaved[key] === undefined || unsaved[key] === store.policy[key] ? null : (
+      <UnsavedNote
+        value={describe(unsaved[key])}
+        onSave={() => savePolicy({ [key]: unsaved[key] })}
+        onDiscard={() => onDiscard(key)}
+      />
+    )
   return (
     <Drawer open={open} onClose={onClose} kicker="Nightscreen" title="Settings">
       <div className="space-y-6">
         <SystemCheck onReport={onSetupReport} />
-        <Behavior policy={store.policy} savePolicy={savePolicy} />
+        <Behavior policy={store.policy} savePolicy={savePolicy} notSaved={notSaved} />
         {open ? <StreamSources /> : null}
         <div className="ns-panel space-y-4 p-5 md:p-6">
           <div>
@@ -63,13 +77,55 @@ export function SettingsDrawer({
           {open ? <ShelfTransfer onShows={onShows} /> : null}
         </div>
         {recent.length > 0 ? <Recent launches={recent} /> : null}
-        <Developer mock={store.policy.mockLaunch} savePolicy={savePolicy} />
+        <Developer mock={store.policy.mockLaunch} savePolicy={savePolicy} notSaved={notSaved} />
       </div>
     </Drawer>
   )
 }
 
-function Behavior({ policy, savePolicy }: { policy: PlaybackPolicy; savePolicy: SavePolicy }) {
+/** The "Not saved" line for one setting, or null when it is saved. */
+type NotSaved = (key: keyof PlaybackPolicy, describe?: (value: unknown) => string) => React.ReactNode
+
+const onOff = (value: unknown) => (value ? "on" : "off")
+const MODES = { "continue-then-hop": "Continue each show, then hop", "random-episode": "Fully random episodes" }
+const AUDIO = { original: "Original language", dub: "English dub when there is one" }
+const SKIP_INTROS = { off: "Off", button: "Show a skip prompt", auto: "Skip automatically" }
+const named = (names: Record<string, string>) => (value: unknown) => names[String(value)] ?? String(value)
+
+function options(names: Record<string, string>) {
+  return Object.entries(names).map(([value, label]) => (
+    <option key={value} value={value}>
+      {label}
+    </option>
+  ))
+}
+
+function UnsavedNote(props: { value: string; onSave: () => void; onDiscard: () => void }) {
+  const paused = usePaused()
+  const link = "text-[var(--ns-link)] underline underline-offset-4 disabled:opacity-50"
+  return (
+    <p className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-[var(--ns-muted)]">
+      <span className="break-words [overflow-wrap:anywhere]">Not saved: {props.value || "blank"}.</span>
+      <button type="button" className={link} disabled={paused} onClick={props.onSave}>
+        Save again
+      </button>
+      <button type="button" className={link} onClick={props.onDiscard}>
+        Discard
+      </button>
+    </p>
+  )
+}
+
+function Behavior({
+  policy,
+  savePolicy,
+  notSaved,
+}: {
+  policy: PlaybackPolicy
+  savePolicy: SavePolicy
+  notSaved: NotSaved
+}) {
+  const paused = usePaused()
   return (
     <div className="ns-panel space-y-5 p-5 md:p-6">
       <div>
@@ -87,6 +143,7 @@ function Behavior({ policy, savePolicy }: { policy: PlaybackPolicy; savePolicy: 
         max={12}
         onSave={(bingeCount) => savePolicy({ bingeCount })}
       />
+      {notSaved("bingeCount")}
 
       <PolicyField
         label="Extra minutes before moving on"
@@ -95,6 +152,7 @@ function Behavior({ policy, savePolicy }: { policy: PlaybackPolicy; savePolicy: 
         max={30}
         onSave={(advanceBufferMinutes) => savePolicy({ advanceBufferMinutes })}
       />
+      {notSaved("advanceBufferMinutes")}
 
       <div className="space-y-2">
         <Label htmlFor="mode">Episode picking</Label>
@@ -102,11 +160,12 @@ function Behavior({ policy, savePolicy }: { policy: PlaybackPolicy; savePolicy: 
           id="mode"
           className="ns-select"
           value={policy.mode}
+          disabled={paused}
           onChange={(e) => savePolicy({ mode: e.target.value as PlaybackPolicy["mode"] })}
         >
-          <option value="continue-then-hop">Continue each show, then hop</option>
-          <option value="random-episode">Fully random episodes</option>
+          {options(MODES)}
         </select>
+        {notSaved("mode", named(MODES))}
       </div>
 
       <div className="space-y-2">
@@ -115,13 +174,14 @@ function Behavior({ policy, savePolicy }: { policy: PlaybackPolicy; savePolicy: 
           id="audio"
           className="ns-select"
           value={policy.audioPreference}
+          disabled={paused}
           onChange={(e) =>
             savePolicy({ audioPreference: e.target.value as PlaybackPolicy["audioPreference"] })
           }
         >
-          <option value="original">Original language</option>
-          <option value="dub">English dub when there is one</option>
+          {options(AUDIO)}
         </select>
+        {notSaved("audioPreference", named(AUDIO))}
       </div>
 
       <div className="space-y-2">
@@ -136,6 +196,7 @@ function Behavior({ policy, savePolicy }: { policy: PlaybackPolicy; savePolicy: 
             if (originalAudio !== policy.originalAudio) savePolicy({ originalAudio })
           }}
         />
+        {notSaved("originalAudio")}
       </div>
 
       <ToggleRow
@@ -144,6 +205,7 @@ function Behavior({ policy, savePolicy }: { policy: PlaybackPolicy; savePolicy: 
         checked={policy.subtitles}
         onChange={(subtitles) => savePolicy({ subtitles })}
       />
+      {notSaved("subtitles", onOff)}
 
       <div className="space-y-2">
         <Label htmlFor="sub-langs">Subtitle languages, in order</Label>
@@ -158,6 +220,7 @@ function Behavior({ policy, savePolicy }: { policy: PlaybackPolicy; savePolicy: 
             if (subtitleLanguages !== policy.subtitleLanguages) savePolicy({ subtitleLanguages })
           }}
         />
+        {notSaved("subtitleLanguages")}
         <p id="sub-langs-hint" className="text-xs text-[var(--ns-muted)]">
           Language codes such as eng, spa, por, fre or ger. Applies from the next episode.
         </p>
@@ -169,6 +232,7 @@ function Behavior({ policy, savePolicy }: { policy: PlaybackPolicy; savePolicy: 
         checked={policy.upNext}
         onChange={(upNext) => savePolicy({ upNext })}
       />
+      {notSaved("upNext", onOff)}
       <div className="space-y-2">
         <Label htmlFor="skip-intros">Skip openings and endings</Label>
         <select
@@ -176,14 +240,14 @@ function Behavior({ policy, savePolicy }: { policy: PlaybackPolicy; savePolicy: 
           className="ns-select"
           aria-describedby="skip-intros-hint"
           value={policy.skipIntros ?? "button"}
+          disabled={paused}
           onChange={(e) =>
             savePolicy({ skipIntros: e.target.value as NonNullable<PlaybackPolicy["skipIntros"]> })
           }
         >
-          <option value="off">Off</option>
-          <option value="button">Show a skip prompt</option>
-          <option value="auto">Skip automatically</option>
+          {options(SKIP_INTROS)}
         </select>
+        {notSaved("skipIntros", named(SKIP_INTROS))}
         <p id="skip-intros-hint" className="text-xs text-[var(--ns-muted)]">
           Uses AniSkip&apos;s community timestamps; auto can be wrong for some releases.
         </p>
@@ -195,6 +259,7 @@ function Behavior({ policy, savePolicy }: { policy: PlaybackPolicy; savePolicy: 
           checked={!!policy.discordPresence}
           onChange={(discordPresence) => savePolicy({ discordPresence })}
         />
+        {notSaved("discordPresence", onOff)}
         <p className="text-xs text-[var(--ns-muted)]">Needs NIGHTSCREEN_DISCORD_CLIENT_ID; see README.</p>
       </div>
       <ToggleRow
@@ -203,6 +268,7 @@ function Behavior({ policy, savePolicy }: { policy: PlaybackPolicy; savePolicy: 
         checked={policy.skipSpecials}
         onChange={(skipSpecials) => savePolicy({ skipSpecials })}
       />
+      {notSaved("skipSpecials", onOff)}
       <div className="space-y-1">
         <ToggleRow
           id="skip-filler"
@@ -210,12 +276,14 @@ function Behavior({ policy, savePolicy }: { policy: PlaybackPolicy; savePolicy: 
           checked={!!policy.skipFiller}
           onChange={(skipFiller) => savePolicy({ skipFiller })}
         />
+        {notSaved("skipFiller", onOff)}
         <ToggleRow
           id="skip-recaps"
           label="Skip recap episodes"
           checked={!!policy.skipRecaps}
           onChange={(skipRecaps) => savePolicy({ skipRecaps })}
         />
+        {notSaved("skipRecaps", onOff)}
         <p className="text-xs text-[var(--ns-muted)]">
           Uses MyAnimeList&apos;s episode list through Jikan. Unknown episodes still play.
         </p>
@@ -226,6 +294,7 @@ function Behavior({ policy, savePolicy }: { policy: PlaybackPolicy; savePolicy: 
         checked={policy.stayAwake}
         onChange={(stayAwake) => savePolicy({ stayAwake })}
       />
+      {notSaved("stayAwake", onOff)}
     </div>
   )
 }
@@ -259,7 +328,7 @@ function Recent({ launches }: { launches: AppStore["runtime"]["recentLaunches"] 
   )
 }
 
-function Developer({ mock, savePolicy }: { mock: boolean; savePolicy: SavePolicy }) {
+function Developer({ mock, savePolicy, notSaved }: { mock: boolean; savePolicy: SavePolicy; notSaved: NotSaved }) {
   return (
     <div className="ns-panel space-y-3 p-5 md:p-6">
       <h3 className="ns-title">Developer</h3>
@@ -269,6 +338,7 @@ function Developer({ mock, savePolicy }: { mock: boolean; savePolicy: SavePolicy
         checked={mock}
         onChange={(mockLaunch) => savePolicy({ mockLaunch })}
       />
+      {notSaved("mockLaunch", onOff)}
       <p className="text-xs text-[var(--ns-muted)]">
         Mock launches log each pick instead of opening it. From a terminal:{" "}
         <code className="font-mono text-[var(--ns-ink)]">anime</code> or{" "}

@@ -5,6 +5,7 @@ import { CircleAlert, CircleCheck, CircleX, LoaderCircle, RefreshCw } from "luci
 import { Button } from "@/components/ui/button"
 import { InstallGuide } from "@/components/install-guide"
 import { RichText } from "@/components/rich-text"
+import { apiFetch } from "@/lib/api"
 import type { HealthCheck, HealthReport } from "@/lib/health"
 
 const ICONS = {
@@ -35,7 +36,7 @@ export function SystemCheck({
     setLoading(true)
     setError(null)
     try {
-      const res = await fetch("/api/health", { cache: "no-store" })
+      const res = await apiFetch("/api/health", { cache: "no-store" })
       if (!res.ok) throw new Error(`Couldn't run the setup check (${res.status}).`)
       const next = (await res.json()) as HealthReport
       setReport(next)
