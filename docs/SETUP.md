@@ -2,7 +2,7 @@
 
 ## Quick setup
 
-One command installs what is missing, starts Stremio's streaming server with `NO_CORS=1`, starts Nightscreen at [http://localhost:3847](http://localhost:3847) and opens it. It takes no options, and running it again skips steps that are already done.
+One command installs what is missing, starts Stremio's streaming server with `NO_CORS=1`, starts Nightscreen at [http://localhost:3847](http://localhost:3847) and prints where to open it; it never opens a browser tab by itself. It takes no options, and running it again skips steps that are already done.
 
 macOS or Linux:
 

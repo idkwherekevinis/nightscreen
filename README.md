@@ -51,7 +51,7 @@ On Linux, `scripts/anime` can keep the server warm as a systemd user service. De
 
 The desktop app stores the shelf in your user folder (`~/.config/Nightscreen/data` on Linux, `~/Library/Application Support/Nightscreen/data` on macOS, `%APPDATA%\Nightscreen\data` on Windows). From source it uses `data/` in the checkout.
 
-**One-command setup.** One command installs what's missing, starts Stremio's streaming server, starts Nightscreen and opens it. Details: [docs/SETUP.md](docs/SETUP.md).
+**One-command setup.** One command installs what's missing, starts Stremio's streaming server, starts Nightscreen and prints where to open it. It never opens a browser tab by itself. Details: [docs/SETUP.md](docs/SETUP.md).
 
 ```bash
 curl -fsSL https://nightscreen.wherekevin.is/setup.sh | bash

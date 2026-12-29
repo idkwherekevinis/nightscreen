@@ -326,15 +326,6 @@ start_app() {
   die "Nightscreen didn't start. See $STATE_HOME/server.log"
 }
 
-open_app() {
-  if (( DRY )); then plan "open $SITE_URL in the browser"; return; fi
-  if [[ "$OS" == mac ]]; then
-    open "$SITE_URL" >/dev/null 2>&1 || true
-  elif have xdg-open; then
-    xdg-open "$SITE_URL" >/dev/null 2>&1 || true
-  fi
-}
-
 main() {
   if (( $# )); then
     die "This script takes no options. Set NIGHTSCREEN_DRY_RUN=1 to preview it."
@@ -354,9 +345,9 @@ main() {
   fi
   ensure_stream_server
   start_app
-  open_app
   step "Done"
-  say "Nightscreen: $APP_URL"
+  say "Nightscreen is running at $APP_URL"
+  say "Open $SITE_URL when you want it. Nothing opens by itself."
   if [[ -n "$PAIRING_TOKEN" ]]; then
     say "Pairing token (shown only this once; paste it into the website if it asks):"
     say "  $PAIRING_TOKEN"
