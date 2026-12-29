@@ -64,7 +64,7 @@ npm install
 npm run dev
 ```
 
-Open [http://localhost:3847](http://localhost:3847), check the shelf, and press **Start TV mode**.
+Open [http://localhost:3847](http://localhost:3847), follow it to [nightscreen.wherekevin.is](https://nightscreen.wherekevin.is) and click **Connect**. Approve in the small window that opens. Then check the shelf and press **Start TV mode**. If your browser blocks the site from reaching this computer, use the local dashboard at `localhost:3847/local`.
 
 ### The `anime` command
 

@@ -1,10 +1,9 @@
 import type { ReactNode } from "react"
 import { WifiOff } from "lucide-react"
 import { hasDrafts } from "@/hooks/use-draft"
-import { InstallCommands } from "./commands"
 import type { Connection, ConnectionController } from "./connection"
 import { DEFAULT_PORT } from "./local-server"
-import { Disclosure, HOSTED_HOST, keyClass } from "./screen"
+import { HOSTED_HOST, keyClass } from "./screen"
 import { reloadSite, reloadedInVain } from "./screens"
 import type { Write } from "./writes"
 
@@ -41,28 +40,6 @@ function LinkMessage({ state, connection }: { state: Connection; connection: Con
       return null
     case "restored":
       return <p>Connected again.</p>
-    case "lost":
-      return (
-        <>
-          <Row
-            icon={<WifiOff className="mt-0.5 size-4 shrink-0" aria-hidden />}
-            title={
-              state.longLost ? "Still can't reach Nightscreen." : "Lost connection to Nightscreen. Reconnecting…"
-            }
-            action={retry}
-          >
-            {state.longLost
-              ? "Start it on this computer. This page will reconnect when it's running."
-              : "Start Nightscreen again if you closed it. Your saved shelf and settings are safe."}
-            {drafts ? " Unsaved changes are still here." : ""}
-          </Row>
-          {state.longLost ? (
-            <Disclosure label="Show install commands">
-              <InstallCommands />
-            </Disclosure>
-          ) : null}
-        </>
-      )
     case "blocked":
       return (
         <Row
@@ -72,7 +49,7 @@ function LinkMessage({ state, connection }: { state: Connection; connection: Con
         >
           Allow {HOSTED_HOST} to access apps and devices on this computer in your browser&apos;s site settings.
           {state.retryFailed ? " Still can't connect. " : " "}
-          <a className={linkClass} href={state.found?.base ?? `http://localhost:${DEFAULT_PORT}`}>
+          <a className={linkClass} href={`${state.found?.base ?? `http://localhost:${DEFAULT_PORT}`}/local`}>
             Open Nightscreen directly
           </a>
         </Row>

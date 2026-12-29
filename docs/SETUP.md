@@ -18,7 +18,7 @@ irm https://nightscreen.wherekevin.is/setup.ps1 | iex
 
 From a checkout: `bash scripts/setup.sh`, or on Windows `powershell -ExecutionPolicy Bypass -File scripts\setup.ps1`.
 
-The first run prints a **pairing token** once. It is stored in `data/.setup-token`. The local page can read it from `GET /api/setup/token`. A page on nightscreen.wherekevin.is never uses it: that site pairs with a six-character code shown on this computer and gets its own token. With Wi-Fi access on, local callers of the setup routes also need the PIN, same as every other route, because their localhost check reads the Host header and a device on the network can fake it.
+The first run prints a **pairing token** once. It is stored in `data/.setup-token`. The local page can read it from `GET /api/setup/token`. A page on nightscreen.wherekevin.is never uses it. You click **Connect** there and approve in the small window that opens, and the site gets its own token. With Wi-Fi access on, local callers of the setup routes also need the PIN, same as every other route, because their localhost check reads the Host header and a device on the network can fake it.
 
 macOS needs [Homebrew](https://brew.sh). Linux uses the system package manager (and `sudo` when you aren't root). Windows uses winget, or Chocolatey if winget isn't there. Docker is used for the streaming server only when it is installed and running; otherwise the script downloads Stremio's standalone `server.js` and runs it with Node.
 

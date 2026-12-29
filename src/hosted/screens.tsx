@@ -59,6 +59,16 @@ export function LookingScreen({ prompting }: { prompting: boolean }) {
   )
 }
 
+export function DisconnectedScreen() {
+  return (
+    <Column>
+      <p role="status" className="text-[var(--ns-muted)]">
+        can&apos;t reach your nightscreen, waiting for it to come back
+      </p>
+    </Column>
+  )
+}
+
 /** True for a few seconds after a check the visitor asked for failed. */
 function useJustFailed({ checking, retryFailed }: Connection): boolean {
   const [hidden, setHidden] = useState(false)
@@ -100,7 +110,7 @@ export function OfflineScreen({ state, connection }: Props) {
 
 export function BlockedScreen({ state, connection }: Props) {
   const confirmed = state.view === "blocked"
-  const direct = state.found?.base ?? `http://localhost:${DEFAULT_PORT}`
+  const direct = `${state.found?.base ?? `http://localhost:${DEFAULT_PORT}`}/local`
   return (
     <Column>
       <Heading focus={state.byUser}>

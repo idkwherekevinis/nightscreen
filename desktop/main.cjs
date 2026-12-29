@@ -419,7 +419,7 @@ async function relaunchServer() {
   logLine(`server restarted on port ${port}`)
   if (port !== before) {
     trustOwnWindow()
-    if (win && !win.isDestroyed()) void win.loadURL(baseUrl())
+    if (win && !win.isDestroyed()) void win.loadURL(`${baseUrl()}/local`)
     notifyPortChanged(before)
   }
   void pollStatus()
@@ -602,7 +602,7 @@ function showWindow() {
     if (IS_MAC && tray && !quitting) app.dock?.hide()
     if (!quitting) schedulePoll()
   })
-  void w.loadURL(baseUrl())
+  void w.loadURL(`${baseUrl()}/local`)
   schedulePoll()
 }
 

@@ -8,6 +8,7 @@ import { PairScreen } from "./pair-screen"
 import { HOSTED_HOST } from "./screen"
 import {
   BlockedScreen,
+  DisconnectedScreen,
   LookingScreen,
   OfflineScreen,
   PhoneScreen,
@@ -78,6 +79,8 @@ function Screen({ state, connection }: { state: Connection; connection: Connecti
     case "blocked":
     case "browser-help":
       return <BlockedScreen key={state.view} state={state} connection={connection} />
+    case "disconnected":
+      return <DisconnectedScreen />
     case "dashboard":
       return null
   }
