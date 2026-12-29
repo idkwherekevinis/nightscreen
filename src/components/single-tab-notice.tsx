@@ -14,7 +14,12 @@ export function SingleTabNotice({ onUse }: { onUse?: () => void }) {
       </div>
       <p className="mt-8 text-[var(--ns-ink)]">moved to another tab</p>
       <p className="mt-2 text-sm text-[var(--ns-muted)]">only one tab can run it at a time.</p>
-      <Button className="mt-6" size="lg" variant="secondary" onClick={onUse}>
+      <Button
+        className="mt-6 border border-[var(--ns-muted)] bg-transparent text-[var(--ns-ink)] hover:border-[var(--ns-muted)] hover:bg-transparent hover:text-[var(--ns-ink)]"
+        size="lg"
+        variant="secondary"
+        onClick={onUse}
+      >
         use this tab
       </Button>
     </main>
