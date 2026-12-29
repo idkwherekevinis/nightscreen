@@ -472,7 +472,8 @@ function installCommand(): { cmd: string; args: string[]; privilege: string } | 
   const osName = setupOs()
   if (osName === "macos") return { cmd: "brew", args: ["install", "tailscale"], privilege: "brew install tailscale" }
   if (osName === "linux") {
-    return { cmd: "sudo", args: ["-n", "pacman", "-S", "--needed", "--noconfirm", "tailscale"], privilege: "sudo pacman -S tailscale && sudo systemctl enable --now tailscaled" }
+    // Tailscale's own installer picks the right package manager on any common distro.
+    return { cmd: "sh", args: ["-c", "curl -fsSL https://tailscale.com/install.sh | sudo -n sh"], privilege: "curl -fsSL https://tailscale.com/install.sh | sh" }
   }
   return { cmd: "winget", args: ["install", "--id", "tailscale.tailscale", "-e", "--accept-source-agreements", "--accept-package-agreements"], privilege: "winget install --id tailscale.tailscale -e" }
 }

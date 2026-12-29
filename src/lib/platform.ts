@@ -188,7 +188,7 @@ export function installHint(tool: "mpv" | "stremio", osName: OsName = currentOs(
     if (osName === "windows") {
       return "Install mpv (https://mpv.io/installation, or `scoop install mpv`), or set NIGHTSCREEN_MPV to mpv.exe."
     }
-    return "Install mpv from your package manager, e.g. `sudo pacman -S mpv` or `sudo apt install mpv`."
+    return "Install mpv with your package manager, or set NIGHTSCREEN_MPV to the mpv program."
   }
   return "Install Stremio from https://www.stremio.com/downloads (it includes the streaming server), or set NIGHTSCREEN_STREAM_SERVER to a running one."
 }

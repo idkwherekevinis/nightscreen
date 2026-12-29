@@ -4,7 +4,7 @@
 
 One command installs what is missing, starts Stremio's streaming server with `NO_CORS=1`, starts Nightscreen at [http://localhost:3847](http://localhost:3847) and opens it. It takes no options, and running it again skips steps that are already done.
 
-macOS or Arch / CachyOS:
+macOS or Linux:
 
 ```bash
 curl -fsSL https://nightscreen.wherekevin.is/setup.sh | bash
@@ -20,7 +20,7 @@ From a checkout: `bash scripts/setup.sh`, or on Windows `powershell -ExecutionPo
 
 The first run prints a **pairing token** once. It is stored in `data/.setup-token`. The local page can read it from `GET /api/setup/token`. A page on nightscreen.wherekevin.is never uses it: that site pairs with a six-character code shown on this computer and gets its own token. With Wi-Fi access on, local callers of the setup routes also need the PIN, same as every other route, because their localhost check reads the Host header and a device on the network can fake it.
 
-macOS needs [Homebrew](https://brew.sh). Linux uses `pacman` (and `sudo` when you aren't root). Windows uses winget, or Chocolatey if winget isn't there. Docker is used for the streaming server only when it is installed and running; otherwise the script downloads Stremio's standalone `server.js` and runs it with Node.
+macOS needs [Homebrew](https://brew.sh). Linux uses the system package manager (and `sudo` when you aren't root). Windows uses winget, or Chocolatey if winget isn't there. Docker is used for the streaming server only when it is installed and running; otherwise the script downloads Stremio's standalone `server.js` and runs it with Node.
 
 Tailscale and starting at login are not part of this command. They are actions on the local setup API below.
 
