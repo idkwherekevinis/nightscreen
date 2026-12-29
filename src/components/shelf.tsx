@@ -9,6 +9,7 @@ import { PosterArt } from "@/components/poster-art"
 import { ShowSettings } from "@/components/show-settings"
 import { channelHasShow, channelsForShow } from "@/lib/channels"
 import { enter, glide, useOnChange } from "@/lib/motion"
+import { watchOverflowMore } from "@/lib/overflow-more"
 import type { SettingsPatch } from "@/lib/show-settings"
 import type { AllowlistedShow, AppStore, Channel, PlaybackPolicy } from "@/lib/types"
 
@@ -44,18 +45,7 @@ export function Shelf({
   useLayoutEffect(() => {
     const view = scroller.current
     if (!view) return
-    const syncMore = () => {
-      view.toggleAttribute("data-more", view.scrollLeft + view.clientWidth < view.scrollWidth - 1)
-    }
-    syncMore()
-    view.addEventListener("scroll", syncMore, { passive: true })
-    const observer = new ResizeObserver(syncMore)
-    observer.observe(view)
-    if (track.current) observer.observe(track.current)
-    return () => {
-      view.removeEventListener("scroll", syncMore)
-      observer.disconnect()
-    }
+    return watchOverflowMore(view, track.current)
   }, [store.shows.length])
 
   /** Bring a poster to the middle of the row; the row glides there. */

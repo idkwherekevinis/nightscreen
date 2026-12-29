@@ -1,9 +1,10 @@
 "use client"
 
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import { usePaused, useSession } from "@/components/session"
 import { ToggleRow } from "@/components/toggle-row"
 import { apiFetch } from "@/lib/api"
+import { watchOverflowMore } from "@/lib/overflow-more"
 import type { UpdateStatus } from "@/lib/local-api-contract"
 import { SetupAuthError, setupClient, type SetupAction } from "@/lib/setup-client"
 import {
@@ -48,11 +49,17 @@ export function Command({
   copyName?: string
 }) {
   const [feedback, setFeedback] = useState("")
+  const code = useRef<HTMLElement>(null)
   useEffect(() => {
     if (!feedback) return
     const timeout = setTimeout(() => setFeedback(""), 2400)
     return () => clearTimeout(timeout)
   }, [feedback])
+  useLayoutEffect(() => {
+    const el = code.current
+    if (!el) return
+    return watchOverflowMore(el)
+  }, [shown])
 
   async function copy() {
     try {
@@ -71,7 +78,9 @@ export function Command({
           {feedback || "Copy"}
         </button>
       </div>
-      <code className="block max-w-full overflow-x-auto whitespace-nowrap select-all text-xs">{shown}</code>
+      <code ref={code} className="ns-command block max-w-full overflow-x-auto whitespace-nowrap select-all text-xs">
+        {shown}
+      </code>
     </div>
   )
 }

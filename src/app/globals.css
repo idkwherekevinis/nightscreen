@@ -649,6 +649,12 @@ body,
   -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 48px), transparent);
 }
 
+/* Same hint on a one-line install command, which phones show without a scrollbar. */
+.ns-command[data-more] {
+  mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent);
+  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent);
+}
+
 .ns-track {
   display: flex;
   gap: 1.5rem;
