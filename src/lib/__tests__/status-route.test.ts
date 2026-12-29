@@ -44,7 +44,7 @@ describe("GET /api/status", () => {
     const snapshot = JSON.stringify(store)
 
     for (let i = 0; i < 5; i++) {
-      const res = await GET()
+      const res = await GET(new Request("http://127.0.0.1:3847/api/status"))
       expect(res.status).toBe(200)
       expect((await res.json()).runtime.running).toBe(true)
     }

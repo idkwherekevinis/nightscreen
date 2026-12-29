@@ -1,8 +1,8 @@
 import { NextResponse, type NextRequest } from "next/server"
 import { ACCESS_COOKIE, TOKEN_HEADER, hasAccess } from "@/lib/access"
-import { hostedPreflight, isHostedPath, isLocalOnlyPath } from "@/lib/hosted-api"
+import { hostedMethods, hostedPreflight, isLocalOnlyPath } from "@/lib/hosted-api"
 import { isAllowedHost } from "@/lib/lan"
-import { hostedOrigin, rejectNonLocal } from "@/lib/setup"
+import { hostedOrigin, isLegacySetupRead, rejectNonLocal } from "@/lib/setup"
 
 /** Reachable without the PIN: the PIN page itself and the files it needs.
  * Setup routes are not on this list: their localhost check reads the Host
@@ -26,11 +26,13 @@ export function proxy(request: NextRequest) {
     )
   }
   const { pathname } = request.nextUrl
-  if (request.method === "OPTIONS" && (isHostedPath(pathname) || isLocalOnlyPath(pathname))) {
+  const methods = hostedMethods(pathname)
+  if (request.method === "OPTIONS" && (methods.length > 0 || isLocalOnlyPath(pathname))) {
     return hostedPreflight(request, pathname)
   }
   // The hosted site can't send the PIN cookie.
-  if (isHostedPath(pathname) && hostedOrigin(request) && !rejectNonLocal(request)) return NextResponse.next()
+  const hosted = methods.includes(request.method) && hostedOrigin(request) && !rejectNonLocal(request)
+  if (hosted && !isLegacySetupRead(request)) return NextResponse.next()
   if (PUBLIC_PATH.test(pathname)) return NextResponse.next()
 
   const ok = hasAccess({

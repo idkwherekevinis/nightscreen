@@ -1,5 +1,6 @@
 import { activeChannel, channelPolicy } from "@/lib/channels"
 import { stopPresence } from "@/lib/discord"
+import { hostedRoute } from "@/lib/hosted-api"
 import { logEvent } from "@/lib/log"
 import { clearEpisodeCache, refreshPresence } from "@/lib/orchestrator"
 import { cleanLanguageList } from "@/lib/playback-prefs"
@@ -12,12 +13,12 @@ import type { PlaybackPolicy } from "@/lib/types"
 export const runtime = "nodejs"
 export const dynamic = "force-dynamic"
 
-export async function GET() {
+export const GET = hostedRoute(async () => {
   const store = await readStore()
   return Response.json({ policy: store.policy })
-}
+})
 
-export async function PUT(request: Request) {
+export const PUT = hostedRoute(async (request) => {
   const blocked = rejectCrossSite(request)
   if (blocked) return blocked
   const raw = (await request.json().catch(() => null)) as Record<string, unknown> | null
@@ -72,7 +73,7 @@ export async function PUT(request: Request) {
     }
   }
   return Response.json({ policy: store.policy })
-}
+})
 
 const BOOLEAN_KEYS = [
   "skipSpecials",

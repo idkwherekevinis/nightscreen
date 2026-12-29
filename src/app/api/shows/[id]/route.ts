@@ -1,4 +1,5 @@
 import { activeChannel, channelPolicy, pruneChannels } from "@/lib/channels"
+import { hostedRoute } from "@/lib/hosted-api"
 import { rejectCrossSite } from "@/lib/request-guard"
 import { applySettingsPatch, effectiveBinge, validateSettingsPatch } from "@/lib/show-settings"
 import { pruneHistory } from "@/lib/shuffle"
@@ -9,7 +10,7 @@ export const dynamic = "force-dynamic"
 
 type Params = { params: Promise<{ id: string }> }
 
-export async function PATCH(request: Request, { params }: Params) {
+export const PATCH = hostedRoute<Params>(async (request, { params }) => {
   const blocked = rejectCrossSite(request)
   if (blocked) return blocked
   const { id } = await params
@@ -44,11 +45,11 @@ export async function PATCH(request: Request, { params }: Params) {
     const status = message === NOT_FOUND ? 404 : 400
     return Response.json({ error: message }, { status })
   }
-}
+})
 
 const NOT_FOUND = "Show not found"
 
-export async function DELETE(request: Request, { params }: Params) {
+export const DELETE = hostedRoute<Params>(async (request, { params }) => {
   const blocked = rejectCrossSite(request)
   if (blocked) return blocked
   const { id } = await params
@@ -67,4 +68,4 @@ export async function DELETE(request: Request, { params }: Params) {
   })
 
   return Response.json({ shows: store.shows })
-}
+})

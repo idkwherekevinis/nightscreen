@@ -144,7 +144,7 @@ describe("pairing", () => {
 
     const found = await lookup(paired.token)
     expect(found.status).toBe(200)
-    expect(await found.json()).toEqual({ state: "not_received" })
+    expect(await found.json()).toEqual({ state: "unknown" })
 
     const file = path.join(dir, ".hosted-pairings.json")
     expect(fs.readFileSync(file, "utf8")).not.toContain(paired.token)

@@ -1,10 +1,9 @@
 import { autostartStatus, setupOs, streamStatus, tailscaleStatus } from "@/lib/setup"
 import type { SetupStatus } from "@/lib/setup-contract"
-import { handleSetup, OPTIONS as preflight } from "../handler"
+import { handleSetup } from "../handler"
 
 export const runtime = "nodejs"
 export const dynamic = "force-dynamic"
-export const OPTIONS = preflight
 
 export async function GET(request: Request) {
   return handleSetup(request, { mutate: false }, async () => {

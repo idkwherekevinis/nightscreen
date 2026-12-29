@@ -5,6 +5,7 @@ import {
   movieAsEpisode,
   parseRuntimeMinutes,
 } from "@/lib/cinemeta"
+import { hostedRoute } from "@/lib/hosted-api"
 import { logEvent } from "@/lib/log"
 import { rejectCrossSite } from "@/lib/request-guard"
 import { readStore, updateStore } from "@/lib/store"
@@ -18,7 +19,7 @@ export async function GET() {
   return Response.json({ shows: store.shows })
 }
 
-export async function POST(request: Request) {
+export const POST = hostedRoute(async (request) => {
   const blocked = rejectCrossSite(request)
   if (blocked) return blocked
   const body = ((await request.json().catch(() => null)) ?? {}) as { imdbId?: unknown }
@@ -63,7 +64,7 @@ export async function POST(request: Request) {
     logEvent("shelf", "add failed", { imdbId, error: message })
     return Response.json({ error: message }, { status: 400 })
   }
-}
+})
 
 async function resolveShow(imdbId: string): Promise<{
   meta: Awaited<ReturnType<typeof getSeriesMeta>>

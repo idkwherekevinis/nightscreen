@@ -13,7 +13,7 @@ export function GET(request: Request, { params }: Params) {
   return handleHosted(request, { access: "token" }, async () => {
     const { key } = await params
     if (!UUID.test(key)) return setupError("bad_request", "The key must be a UUID.", 400)
-    // True only while no route accepts a hosted write. Adding one needs receipts (contract section 6).
-    return Response.json({ state: "not_received" } satisfies WriteReceipt)
+    // Writes keep no receipts yet (contract section 6), so nobody can say whether one ran.
+    return Response.json({ state: "unknown" } satisfies WriteReceipt)
   })
 }

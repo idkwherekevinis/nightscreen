@@ -1,4 +1,5 @@
 import { discover, type DiscoverSort, type DiscoverType } from "@/lib/discover"
+import { hostedRoute } from "@/lib/hosted-api"
 
 export const runtime = "nodejs"
 export const dynamic = "force-dynamic"
@@ -6,7 +7,7 @@ export const dynamic = "force-dynamic"
 const TYPES: readonly DiscoverType[] = ["all", "anime", "series", "movie"]
 const SORTS: readonly DiscoverSort[] = ["popular", "year"]
 
-export async function GET(request: Request) {
+export const GET = hostedRoute(async (request) => {
   const params = new URL(request.url).searchParams
   const type = TYPES.find((t) => t === params.get("type")) ?? "all"
   const sort = SORTS.find((s) => s === params.get("sort")) ?? "popular"
@@ -18,4 +19,4 @@ export async function GET(request: Request) {
     const message = err instanceof Error ? err.message : "Failed to load discovery"
     return Response.json({ error: message }, { status: 502 })
   }
-}
+})

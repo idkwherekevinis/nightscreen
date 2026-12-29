@@ -3,10 +3,28 @@
 Status: proposed. Baseline: main at ef44115. Shared types: src/lib/local-api-contract.ts.
 This is a contract only; nothing is deployed until Kevin says deploy.
 
-**Implemented so far:** GET /api/version, POST /api/pairing/start, POST /api/pairing/confirm,
-GET and DELETE /api/pairing/pending, DELETE /api/pairing and GET /api/requests/:key. The
-other hosted endpoints and the write receipts in sections 6 and 9 are not implemented, so
-GET /api/requests/:key always answers not_received.
+**Implemented so far.** A paired hosted browser may call exactly these (HOSTED_ENDPOINTS in
+src/lib/hosted-api.ts):
+
+- GET /api/version, POST /api/pairing/start and POST /api/pairing/confirm (no token)
+- DELETE /api/pairing, GET /api/requests/:key
+- GET /api/status, /api/health, /api/search and /api/discover
+- POST /api/shows; PATCH and DELETE /api/shows/:id
+- GET and POST /api/shelf
+- POST /api/channels; PATCH and DELETE /api/channels/:id
+- GET and PUT /api/policy; GET, POST, PUT and DELETE /api/sources; GET and PUT /api/access
+- POST /api/tv; GET and POST /api/player; GET and POST /api/screen
+- GET /api/setup/status; PUT /api/setup/autostart; POST /api/setup/stremio/:action,
+  /api/setup/tailscale/install and /api/setup/update
+
+GET and DELETE /api/pairing/pending are implemented for the local dashboard only.
+
+Not implemented:
+
+- The write receipts in section 6. GET /api/requests/:key always answers unknown.
+- GET /api/setup/update and the 202 background update. POST /api/setup/update is
+  synchronous for hosted callers too.
+- Converting old string errors to coded errors. The site reads both.
 
 The static site at https://nightscreen.wherekevin.is calls **http://localhost:3847**
 on the same computer. No tunnel, website account, or Cloudflare proxy for local data.
@@ -46,10 +64,12 @@ screen.
 | Loopback only | Code shown locally | Hosted pairing token |
 | Wi-Fi access on (bound wide) | Code shown locally; no PIN | Valid hosted pairing token, only for the endpoints in this contract |
 
-The proxy exempts only GET /api/version, POST /api/pairing/start and
-POST /api/pairing/confirm from the PIN check, and only for allowed hosted origins on a
-loopback Host. These exceptions don't grant access to data. Every other hosted API call
-needs a valid hosted pairing token. A LAN device that forges localhost and an allowed
+The proxy exempts a request from the PIN check only when its method and path are a hosted
+endpoint, its Origin is an allowed hosted origin and its Host is loopback. The one hosted
+endpoint it doesn't exempt is the tokenless setup-status read in section 3. Only GET
+/api/version, POST /api/pairing/start and POST /api/pairing/confirm work without a token,
+and they don't grant access to data. Every other hosted API call needs a valid hosted
+pairing token. A LAN device that forges localhost and an allowed
 Origin can at most start a rate-limited pairing and display a code; it can't read the
 code or get a token without it.
 
@@ -398,7 +418,7 @@ Access-Control-Allow-Credentials; the hosted client doesn't use cookies.
 Handle OPTIONS in src/proxy.ts before the PIN and pairing checks, because preflights
 carry no credentials. Still check Host first.
 
-- Allowed origin, documented path, and allowed method and headers: return **204** with
+- Allowed origin, documented path, a method that path has, and allowed headers: return **204** with
   the CORS headers above plus:
   - Access-Control-Allow-Methods: GET, POST, PUT, PATCH, DELETE, OPTIONS
   - Access-Control-Allow-Headers: Content-Type, X-Nightscreen-Setup-Token, X-Nightscreen-API-Version, Idempotency-Key
@@ -713,7 +733,8 @@ Next.js static export doesn't support the existing server pages, API routes and
 src/proxy.ts, so don't switch the local build itself to output: "export". Exclude the
 local-only unlock page from the hosted build or make its query handling client-side.
 Serve assets, the manifest and icons from Cloudflare. Keep frame denial headers and add
-a CSP allowing connections to http://localhost:3847. Don't deploy until Kevin says deploy.
+a CSP allowing connections to any port on http://localhost and http://127.0.0.1, so the
+site reaches a desktop app that moved ports. Don't deploy until Kevin says deploy.
 
 ## 12. Risks and open questions
 
@@ -725,9 +746,8 @@ a CSP allowing connections to http://localhost:3847. Don't deploy until Kevin sa
   can't be fixed by more CORS headers; the local dashboard remains the fallback.
   Safari also blocks third-party cookies, another reason to use a header rather than cookies.
 - **Port and address:** the server defaults to 127.0.0.1. localhost can resolve to IPv6
-  ::1 first in some browsers. Verify localhost connectivity; the hosted CSP need only add
-  http://127.0.0.1:3847 if testing shows a fallback is necessary. Don't automatically send
-  tokens to other ports.
+  ::1 first in some browsers. Verify localhost connectivity. The hosted CSP allows
+  127.0.0.1 too. Don't automatically send tokens to other ports.
 - **Code pairing:** a compromised hosted page could still start pairing and trick the user
   into entering the displayed code, or steal a token already stored in the browser. Another
   allowed origin can replace a pending code by starting again, within the rate limit.

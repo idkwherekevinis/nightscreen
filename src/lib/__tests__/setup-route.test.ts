@@ -19,7 +19,6 @@ const { GET: status } = await import("@/app/api/setup/status/route")
 const { GET: commands } = await import("@/app/api/setup/commands/route")
 const { GET: token } = await import("@/app/api/setup/token/route")
 const { PUT: autostart } = await import("@/app/api/setup/autostart/route")
-const { OPTIONS: preflight } = await import("@/app/api/setup/status/route")
 const { pairingToken } = await import("@/lib/setup")
 
 function req(url: string, init: RequestInit & { host?: string } = {}) {
@@ -44,33 +43,6 @@ describe("setup API", () => {
     expect(await res.json()).toEqual({
       error: { code: "localhost_only", message: expect.any(String) },
     })
-  })
-
-  it("allows the hosted origin and answers private network preflight", async () => {
-    const res = await preflight(
-      req("http://localhost:3847/api/setup/status", {
-        method: "OPTIONS",
-        headers: {
-          origin: "https://nightscreen.wherekevin.is",
-          "access-control-request-private-network": "true",
-        },
-      }),
-    )
-    expect(res.status).toBe(204)
-    expect(res.headers.get("access-control-allow-origin")).toBe("https://nightscreen.wherekevin.is")
-    expect(res.headers.get("access-control-allow-private-network")).toBe("true")
-  })
-
-  it("does not allow another origin", async () => {
-    const res = await preflight(
-      req("http://localhost:3847/api/setup/status", {
-        method: "OPTIONS",
-        headers: { origin: "https://evil.example", "access-control-request-private-network": "true" },
-      }),
-    )
-    expect(res.status).toBe(403)
-    expect(res.headers.get("access-control-allow-origin")).toBeNull()
-    expect(res.headers.get("access-control-allow-private-network")).toBeNull()
   })
 
   it("requires the pairing token to change autostart", async () => {

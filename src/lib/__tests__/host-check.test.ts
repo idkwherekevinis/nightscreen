@@ -32,6 +32,7 @@ vi.mock("os", async (importOriginal) => {
 const { hostnameFromHeader, isAllowedHost, lanAddresses, resetHostCache } = await import("@/lib/lan")
 const { NextRequest } = await import("next/server")
 const { proxy, config } = await import("@/proxy")
+const { HOSTED_ENDPOINTS } = await import("@/lib/hosted-api")
 const { hashPin, writeAccess } = await import("@/lib/access")
 
 beforeEach(() => resetHostCache())
@@ -132,17 +133,60 @@ describe("proxy with the hosted site, bound wide", () => {
     writeAccess({ lan: true, pin: hashPin("246810") })
   })
 
-  it("skips the PIN only for the hosted endpoints", () => {
-    for (const path of ["/api/version", "/api/pairing", "/api/pairing/start", "/api/pairing/confirm", "/api/requests/abc"]) {
-      expect(call(path, { origin: HOSTED }).headers.get("x-middleware-next"), path).toBe("1")
+  const passes = (res: Response) => res.headers.get("x-middleware-next") === "1"
+  const concrete = (path: string) => path.replace(":id", "tt1").replace(":key", "abc").replace(":action", "start")
+  const table = HOSTED_ENDPOINTS.map((endpoint) => {
+    const [method, path] = endpoint.split(" ")
+    return { method, path: concrete(path) }
+  })
+  // A tokenless setup status is the old landing page's read, so it carries the version here.
+  const paired = { origin: HOSTED, "x-nightscreen-api-version": "1" }
+
+  it("skips the PIN for every hosted endpoint, by method", () => {
+    for (const { method, path } of table) {
+      expect(passes(call(path, paired, method)), `${method} ${path}`).toBe(true)
+      for (const other of ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"]) {
+        if (table.some((route) => route.path === path && route.method === other)) continue
+        expect(call(path, paired, other).status, `${other} ${path}`).toBe(401)
+      }
     }
-    for (const path of ["/api/pairing/pending", "/api/status", "/api/setup/token"]) {
+  })
+
+  it("keeps the PIN on everything else", () => {
+    for (const path of [
+      "/api/shows",
+      "/api/channels",
+      "/api/setup/token",
+      "/api/setup/commands",
+      "/api/setup/status",
+      "/api/pairing/pending",
+      "/api/setup/update",
+    ]) {
       expect(call(path, { origin: HOSTED }).status, path).toBe(401)
     }
+    // The PIN page's own endpoint is public to everyone, and gains no CORS approval.
+    expect(call("/api/unlock", { origin: HOSTED }, "OPTIONS").headers.get("access-control-allow-origin")).toBeNull()
     expect(call("/api/version", {}).status).toBe(401)
     expect(call("/api/version", { origin: "http://localhost:3847" }).status).toBe(401)
     expect(call("/api/version", { origin: "https://evil.example" }).status).toBe(401)
     expect(call("/api/version", { origin: HOSTED, host: "tv.local:3847" }).status).toBe(401)
+  })
+
+  it("approves a preflight for every hosted endpoint", () => {
+    for (const { method, path } of table) {
+      const res = preflightFor(path, { origin: HOSTED, "access-control-request-method": method })
+      expect(res.status, `${method} ${path}`).toBe(204)
+      expect(res.headers.get("access-control-allow-origin")).toBe(HOSTED)
+    }
+  })
+
+  it("preflights the development origins and refuses a non-loopback Host", () => {
+    const headers = { "access-control-request-method": "PUT" }
+    for (const origin of ["http://localhost:3000", "http://127.0.0.1:3000"]) {
+      expect(preflightFor("/api/setup/autostart", { ...headers, origin }).status, origin).toBe(204)
+    }
+    const res = preflightFor("/api/setup/autostart", { ...headers, origin: HOSTED, host: "tv.local:3847" })
+    expect(res.status).toBe(403)
   })
 
   const preflightFor = (path: string, headers: Record<string, string>) => call(path, headers, "OPTIONS")
@@ -173,6 +217,8 @@ describe("proxy with the hosted site, bound wide", () => {
       ["/api/pairing/pending", { origin: HOSTED }, "same_origin_only", null],
       ["/api/setup/token", { origin: "https://evil.example" }, "same_origin_only", null],
       ["/api/version", { origin: HOSTED, "access-control-request-method": "TRACE" }, "forbidden", HOSTED],
+      ["/api/shows", { origin: HOSTED, "access-control-request-method": "GET" }, "forbidden", HOSTED],
+      ["/api/channels", { origin: HOSTED, "access-control-request-method": "GET" }, "forbidden", HOSTED],
       ["/api/version", { origin: HOSTED, "access-control-request-headers": "x-other" }, "forbidden", HOSTED],
     ]
     for (const [path, headers, code, cors] of cases) {

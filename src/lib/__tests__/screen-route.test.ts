@@ -33,7 +33,7 @@ beforeEach(() => {
 
 describe("/api/screen", () => {
   it("reports the screen", async () => {
-    expect(await (await GET()).json()).toEqual({ available: true, on: true, pausedByScreenOff: false })
+    expect(await (await GET(new Request("http://127.0.0.1:3847/api/screen"))).json()).toEqual({ available: true, on: true, pausedByScreenOff: false })
   })
 
   it("turns the screen off and on", async () => {
