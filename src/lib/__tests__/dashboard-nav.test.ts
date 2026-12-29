@@ -105,11 +105,21 @@ describe("dashboard channel drawer", () => {
   it("opens from the channel trigger and closes on Esc, returning focus", async () => {
     await render()
     expect(trigger().getAttribute("aria-expanded")).toBe("false")
+    expect(trigger().getAttribute("aria-haspopup")).toBe("dialog")
+    expect(trigger().getAttribute("aria-label")).toBe("Channels, Everything")
+    expect(trigger().querySelector(".ns-side-chevron")).not.toBeNull()
+    expect(trigger().querySelector(".ns-side-chevron-open")).toBeNull()
+    expect(host.querySelector("#ns-side-panel")?.getAttribute("role")).toBeNull()
     expect(aside().classList.contains("ns-side-open")).toBe(false)
 
     await openNav()
     expect(trigger().getAttribute("aria-expanded")).toBe("true")
+    expect(trigger().querySelector(".ns-side-chevron-open")).not.toBeNull()
     expect(aside().classList.contains("ns-side-open")).toBe(true)
+    const panel = host.querySelector("#ns-side-panel")
+    expect(panel?.getAttribute("role")).toBe("dialog")
+    expect(panel?.getAttribute("aria-modal")).toBe("true")
+    expect(panel?.getAttribute("aria-label")).toBe("Channels")
     expect(host.querySelector(".ns-side-backdrop")).not.toBeNull()
 
     await act(async () => {
@@ -117,6 +127,8 @@ describe("dashboard channel drawer", () => {
     })
     expect(trigger().getAttribute("aria-expanded")).toBe("false")
     expect(aside().classList.contains("ns-side-open")).toBe(false)
+    expect(trigger().querySelector(".ns-side-chevron-open")).toBeNull()
+    expect(host.querySelector("#ns-side-panel")?.getAttribute("role")).toBeNull()
     expect(document.activeElement).toBe(trigger())
   })
 

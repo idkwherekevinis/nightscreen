@@ -1,7 +1,7 @@
 "use client"
 
 import { useCallback, useEffect, useRef, useState, useTransition } from "react"
-import { Plus, Radio, Settings, WifiOff } from "lucide-react"
+import { ChevronDown, Plus, Radio, Settings, WifiOff } from "lucide-react"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Channels } from "@/components/channels"
@@ -314,12 +314,26 @@ export function Dashboard({
           className="ns-side-trigger"
           aria-expanded={navOpen}
           aria-controls="ns-side-panel"
+          aria-haspopup="dialog"
+          aria-label={`Channels, ${channelLabel(channel)}`}
           onClick={() => (navOpen ? closeNav() : setNavOpen(true))}
         >
           <Logo />
           <span className="ns-side-trigger-name">{channelLabel(channel)}</span>
+          <ChevronDown
+            aria-hidden
+            className={`ns-side-chevron${navOpen ? " ns-side-chevron-open" : ""}`}
+            size={16}
+          />
         </button>
-        <div ref={navPanel} id="ns-side-panel" className="ns-side-panel">
+        <div
+          ref={navPanel}
+          id="ns-side-panel"
+          className="ns-side-panel"
+          role={navOpen ? "dialog" : undefined}
+          aria-modal={navOpen ? true : undefined}
+          aria-label={navOpen ? "Channels" : undefined}
+        >
           <div className="ns-side-brand">
             <Logo />
             <span className="ns-wordmark text-[1.6rem]">
