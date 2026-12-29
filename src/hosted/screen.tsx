@@ -13,7 +13,7 @@ export const mainButtonClass = "max-sm:h-11 max-sm:w-full"
 /** The single column every screen before the dashboard uses. */
 export function Column({ children }: { children?: ReactNode }) {
   return (
-    <main className="mx-auto w-full max-w-[36rem] space-y-6 px-5 pb-16 pt-8 sm:px-0 sm:pt-16">
+    <main className="mx-auto w-full max-w-[36rem] space-y-6 px-5 pb-16 pt-8 sm:my-auto sm:px-0 sm:pb-26 sm:pt-16">
       <div className="flex items-center gap-3">
         <Logo />
         <span className="ns-wordmark text-[1.6rem]">
@@ -23,7 +23,7 @@ export function Column({ children }: { children?: ReactNode }) {
       <div aria-live="polite">
         {children ? <div className="ns-panel space-y-4 p-4 text-sm sm:p-6">{children}</div> : null}
       </div>
-      {children ? <ThemeToggle /> : null}
+      {children ? <ThemeToggle className="sm:absolute sm:right-6 sm:top-6" /> : null}
     </main>
   )
 }

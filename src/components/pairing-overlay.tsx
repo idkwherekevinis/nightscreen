@@ -118,7 +118,7 @@ function CodeCard({ code, onClose }: { code: PendingCode; onClose: () => void })
           Enter this code on <span className="text-[var(--ns-ink)]">{new URL(code.origin).host}</span>
         </p>
         <p
-          className="flex gap-[0.35em] font-mono text-[clamp(2.75rem,13vw,4.5rem)] leading-none tracking-[0.08em]"
+          className="flex gap-[0.35em] tabular-nums text-[clamp(2.75rem,13vw,4.5rem)] leading-none tracking-[0.08em]"
           aria-label={[...code.code].join(" ")}
         >
           <span>{code.code.slice(0, 3)}</span>
