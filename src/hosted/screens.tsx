@@ -62,9 +62,11 @@ export function LookingScreen({ prompting }: { prompting: boolean }) {
 export function PromptScreen() {
   return (
     <Column>
-      <p role="status" className="text-[var(--ns-muted)]">
-        allow nightscreen to reach this computer when your browser asks
-      </p>
+      <Heading focus={false}>Allow access to this computer</Heading>
+      <Body>
+        Your browser will ask to let nightscreen.wherekevin.is reach apps on this device. Choose Allow and this page
+        connects by itself.
+      </Body>
     </Column>
   )
 }
