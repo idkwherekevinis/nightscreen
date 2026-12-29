@@ -258,3 +258,6 @@ if ($PairingToken) {
   Say "Pairing token (shown only this once; paste it into the website if it asks):"
   Say "  $PairingToken"
 }
+# Test-Docker's "docker info" leaves a nonzero code when Docker isn't running, and CI reports it as
+# a failure. Don't use "exit 0" here: under "irm | iex" it closes the user's PowerShell window.
+$global:LASTEXITCODE = 0
