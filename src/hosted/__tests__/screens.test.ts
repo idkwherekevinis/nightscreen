@@ -5,11 +5,16 @@ import { DeniedScreen, PromptScreen } from "../screens"
 
 const text = (html: string) => html.replace(/<[^>]+>/g, "")
 
-it("asks quietly while the browser permission prompt is pending", () => {
+it("asks to allow access while the browser permission prompt is pending", () => {
   const html = renderToStaticMarkup(createElement(PromptScreen))
-  expect(text(html)).toContain("allow nightscreen to reach this computer when your browser asks")
-  expect(text(html)).not.toContain("isn't running")
+  const shown = text(html)
+  expect(shown).toContain("Allow access to this computer")
+  expect(shown).toContain(
+    "Your browser will ask to let nightscreen.wherekevin.is reach apps on this device. Choose Allow and this page connects by itself.",
+  )
+  expect(shown).not.toContain("isn't running")
   expect(html).toContain("ns-theme-toggle")
+  expect(html).toContain("<h1")
 })
 
 it("explains how to allow local network access after a denial", () => {
