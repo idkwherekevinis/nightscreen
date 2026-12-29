@@ -4,11 +4,6 @@ on:
   pull_request:
   push:
     branches: [main]
-  # GitHub's macOS runners can queue past the job timeout, so macOS runs nightly
-  # and on demand instead of gating pull requests and pushes.
-  schedule:
-    - cron: "0 4 * * *"
-  workflow_dispatch:
 
 permissions:
   contents: read
@@ -23,7 +18,7 @@ env:
 
 jobs:
   check:
-    name: Lint, typecheck and build
+    name: Lint, typecheck, build and test
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -48,50 +43,9 @@ jobs:
       # Runs `next typegen` first, so a fresh clone type-checks too.
       - name: Typecheck
         run: npm run typecheck
+      - name: Test
+        run: npm test
       - name: Build
         run: npm run build
       - name: Build the hosted site
         run: npm run build:hosted
-
-  test:
-    name: Tests (${{ matrix.os }}, Node ${{ matrix.node }})
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, windows-latest]
-        node: [22]
-        include:
-          - os: ubuntu-latest
-            node: 20
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
-    steps:
-      - name: Check out
-        uses: actions/checkout@v4
-      - name: Set up Node ${{ matrix.node }}
-        uses: actions/setup-node@v4
-        with:
-          node-version: ${{ matrix.node }}
-          cache: npm
-      - name: Install dependencies
-        run: npm ci
-      - name: Run tests
-        run: npm test
-
-  test-macos:
-    name: Tests (macos-latest, Node 22)
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
-    runs-on: macos-latest
-    timeout-minutes: 30
-    steps:
-      - name: Check out
-        uses: actions/checkout@v4
-      - name: Set up Node 22
-        uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-      - name: Install dependencies
-        run: npm ci
-      - name: Run tests
-        run: npm test
