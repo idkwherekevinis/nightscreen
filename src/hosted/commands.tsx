@@ -14,7 +14,7 @@ function ownFirst<T>(unix: T, windows: T): T[] {
 export function InstallCommands() {
   return (
     <>
-      <div className="space-y-3">
+      <div className="space-y-2 sm:space-y-3">
         {ownFirst(
           <Command
             key="unix"
