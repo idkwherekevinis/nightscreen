@@ -14,6 +14,8 @@ const eslintConfig = defineConfig([
     "next-env.d.ts",
     // Desktop build output (npm run desktop:prepare / desktop:dist).
     "dist-desktop/**",
+    // Hosted site build output (npm run build:hosted).
+    "hosted/dist/**",
   ]),
   {
     // The Electron main process and the launch scripts are plain CommonJS.

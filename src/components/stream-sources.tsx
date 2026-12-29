@@ -13,7 +13,10 @@ import {
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import { usePaused, useSession } from "@/components/session"
 import { ToggleRow } from "@/components/toggle-row"
+import { apiErrorMessage, apiFetch } from "@/lib/api"
+import { useDraft } from "@/hooks/use-draft"
 import type { FolderSummary } from "@/lib/local-library"
 import type { FolderSource, SourceRow, StreamSource } from "@/lib/types"
 
@@ -27,14 +30,14 @@ type SourcesPayload = {
 }
 
 async function call(method: string, body?: unknown): Promise<SourcesPayload> {
-  const res = await fetch("/api/sources", {
+  const res = await apiFetch("/api/sources", {
     method,
     cache: "no-store",
     headers: body === undefined ? undefined : { "Content-Type": "application/json" },
     body: body === undefined ? undefined : JSON.stringify(body),
   })
   const data = (await res.json().catch(() => ({}))) as Partial<SourcesPayload>
-  if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`)
+  if (!res.ok) throw new Error(apiErrorMessage(data, `Request failed (${res.status})`))
   return data as SourcesPayload
 }
 
@@ -91,8 +94,10 @@ export function describeFolder(
 export function StreamSources() {
   const [data, setData] = useState<SourcesPayload | null>(null)
   const [draft, setDraft] = useState("")
-  const [folderDraft, setFolderDraft] = useState("")
-  const [busy, setBusy] = useState(false)
+  const [folderDraft, setFolderDraft] = useDraft("folder", "")
+  const [sending, setBusy] = useState(false)
+  const busy = usePaused() || sending
+  const epoch = useSession()?.epoch
   const [error, setError] = useState<string | null>(null)
   const [localOnly, setLocalOnly] = useState<boolean | null>(null)
   const polls = useRef(0)
@@ -100,9 +105,13 @@ export function StreamSources() {
   useEffect(() => {
     let alive = true
     call("GET")
-      .then((next) => alive && setData(next))
+      .then((next) => {
+        if (!alive) return
+        setData(next)
+        setError(null)
+      })
       .catch((err: Error) => alive && setError(err.message))
-    fetch("/api/policy", { cache: "no-store" })
+    apiFetch("/api/policy", { cache: "no-store" })
       .then((res) => (res.ok ? res.json() : null))
       .then((body: { policy?: { localOnly?: boolean } } | null) => {
         if (alive && body?.policy) setLocalOnly(!!body.policy.localOnly)
@@ -111,7 +120,7 @@ export function StreamSources() {
     return () => {
       alive = false
     }
-  }, [])
+  }, [epoch])
 
   // A first scan of a big folder can take a moment: look again a few times.
   const scanning = data?.folders?.some((f) => f.scanning) ?? false
@@ -162,7 +171,7 @@ export function StreamSources() {
     const before = localOnly
     setLocalOnly(value)
     try {
-      const res = await fetch("/api/policy", {
+      const res = await apiFetch("/api/policy", {
         method: "PUT",
         cache: "no-store",
         headers: { "Content-Type": "application/json" },
@@ -290,13 +299,13 @@ export function StreamSources() {
               className="font-mono"
               value={folderDraft}
               onChange={(e) => setFolderDraft(e.target.value)}
-              disabled={busy}
+              disabled={sending}
               spellCheck={false}
               autoCapitalize="off"
               autoCorrect="off"
             />
             <Button type="submit" disabled={busy || !folderDraft.trim()}>
-              {busy ? <LoaderCircle /> : <FolderPlus />}
+              {sending ? <LoaderCircle /> : <FolderPlus />}
               Add a folder
             </Button>
           </form>
@@ -309,7 +318,7 @@ export function StreamSources() {
                 disabled={busy}
                 onClick={() => void run(() => call("POST", { rescan: true }))}
               >
-                <RefreshCw className={busy ? "opacity-60" : undefined} />
+                <RefreshCw className={sending ? "opacity-60" : undefined} />
                 Rescan
               </Button>
               {localOnly !== null ? (
@@ -411,10 +420,10 @@ export function StreamSources() {
               placeholder="https://…/manifest.json"
               value={draft}
               onChange={(e) => setDraft(e.target.value)}
-              disabled={busy}
+              disabled={sending}
             />
             <Button type="submit" disabled={busy || !draft.trim()}>
-              {busy ? <LoaderCircle /> : <Plus />}
+              {sending ? <LoaderCircle /> : <Plus />}
               Add
             </Button>
           </form>

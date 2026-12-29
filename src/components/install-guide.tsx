@@ -1,10 +1,14 @@
 "use client"
 
 import { useEffect, useRef, useState } from "react"
+import { usePaused, useSession } from "@/components/session"
 import { ToggleRow } from "@/components/toggle-row"
+import { apiFetch } from "@/lib/api"
+import type { UpdateStatus } from "@/lib/local-api-contract"
 import { SetupAuthError, setupClient, type SetupAction } from "@/lib/setup-client"
 import {
   SETUP_COMMANDS,
+  stopCommand,
   type ActionResponse,
   type SetupOs,
   type SetupStatus,
@@ -25,12 +29,24 @@ const actions = [
 const tokenKey = "nightscreen.setup-token"
 const keyClass = "ns-key px-3 py-1.5 text-sm"
 
-function browserOs(): SetupOs {
+export function browserOs(): SetupOs {
   if (/win/i.test(navigator.platform)) return "windows"
   return /mac/i.test(navigator.platform) ? "macos" : "linux"
 }
 
-function Command({ label, command }: { label: string; command: string }) {
+export function Command({
+  label,
+  command,
+  shown = command,
+  copyName,
+}: {
+  label: string
+  command: string
+  /** What the block shows, when that isn't exactly what Copy copies. */
+  shown?: string
+  /** The Copy button's own name, for pages with more than one. */
+  copyName?: string
+}) {
   const [feedback, setFeedback] = useState("")
   useEffect(() => {
     if (!feedback) return
@@ -51,11 +67,11 @@ function Command({ label, command }: { label: string; command: string }) {
     <div className="space-y-2 rounded-xl bg-[var(--ns-panel-2)] p-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="font-medium">{label}</span>
-        <button type="button" className={keyClass} onClick={copy} aria-live="polite">
+        <button type="button" className={keyClass} onClick={copy} aria-live="polite" aria-label={feedback || copyName}>
           {feedback || "Copy"}
         </button>
       </div>
-      <code className="block select-all text-xs">{command}</code>
+      <code className="block select-all text-xs [overflow-wrap:anywhere]">{shown}</code>
     </div>
   )
 }
@@ -82,10 +98,13 @@ type Task = SetupAction | "tailscale" | "autostart"
 
 function InstallDialog({ onClose }: { onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null)
-  const [client] = useState(() => setupClient(location.hostname))
+  // On the hosted site the transport finds Nightscreen and adds its own token.
+  const hosted = useSession() !== null
+  const paused = usePaused()
+  const [client] = useState(() => setupClient(hosted ? "localhost" : location.hostname))
   const [status, setStatus] = useState<SetupStatus | "checking" | "locked" | "offline">("checking")
   const [override, setOverride] = useState<SetupOs>()
-  const [autoToken, setAutoToken] = useState<string | null>()
+  const [autoToken, setAutoToken] = useState<string | null | undefined>(hosted ? "added by the transport" : undefined)
   const [manualToken, setManualToken] = useState(() => {
     try {
       return localStorage.getItem(tokenKey) ?? ""
@@ -101,17 +120,18 @@ function InstallDialog({ onClose }: { onClose: () => void }) {
   const os = override ?? live?.os ?? browserOs()
   const { oneLiner, fromCheckout } = SETUP_COMMANDS[os]
   const token = autoToken === null ? manualToken.trim() : autoToken
-  const disabled = !live || !token || pending !== null
+  const disabled = paused || !live || !token || pending !== null
 
   useEffect(() => {
     dialog.current?.showModal()
+    if (hosted) return
     const controller = new AbortController()
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(5000)])
     client.token(signal).catch(() => null).then((value) => {
       if (!controller.signal.aborted) setAutoToken(value)
     })
     return () => controller.abort()
-  }, [client])
+  }, [client, hosted])
 
   useEffect(() => {
     if (pending) return
@@ -136,6 +156,23 @@ function InstallDialog({ onClose }: { onClose: () => void }) {
       clearTimeout(timer)
     }
   }, [client, pending])
+
+  // To the hosted site an update answers at once and goes on in the background.
+  const updating = hosted && result?.state === "running"
+  useEffect(() => {
+    if (!updating) return
+    const timer = setInterval(async () => {
+      try {
+        const res = await apiFetch("/api/setup/update")
+        if (!res.ok) return
+        const { state, log } = (await res.json()) as UpdateStatus
+        setResult({ state: state === "error" ? "error" : state === "idle" ? "ok" : "running", log })
+      } catch {
+        // Expected while it restarts.
+      }
+    }, 2000)
+    return () => clearInterval(timer)
+  }, [updating])
 
   async function run(task: Task) {
     if (!token || !live || pending) return
@@ -237,6 +274,10 @@ function InstallDialog({ onClose }: { onClose: () => void }) {
           onChange={() => void run("autostart")}
         />
         {live && !live.autostart.supported && <p>Starting at login isn’t supported on this computer.</p>}
+      </div>
+      <div className="space-y-2">
+        <Command label="Stop Nightscreen" command={stopCommand(live?.os ?? browserOs())} copyName="Copy stop command" />
+        <p className="text-xs text-[var(--ns-muted)]">It starts again at login unless Start at login is off.</p>
       </div>
       <div className="space-y-2">
         <button type="button" className={keyClass} disabled={disabled || live?.tailscale.loggedIn} onClick={() => void run("tailscale")}>

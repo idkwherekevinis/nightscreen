@@ -1,0 +1,214 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { NOT_SENT, UNCONFIRMED } from "@/lib/api"
+import { createConnection } from "../connection"
+import { saveToken } from "../pairing-token"
+import { VERSION, apiError, fakeBrowser, fakeFetch, refused } from "./browser"
+
+const BASE = "http://localhost:3847"
+const STATUS = { shows: [], remoteUrls: [], installDir: null }
+
+/** A stand-in for Nightscreen whose answers each test can change. */
+function nightscreen() {
+  const server = {
+    up: true,
+    version: VERSION as object,
+    status: () => Response.json(STATUS),
+    write: () => Response.json({ policy: {} }) as Response,
+    receipt: { state: "not_received" } as object,
+  }
+  const calls = fakeFetch(({ url, init }) => {
+    if (!server.up || url.port !== "3847") return refused()
+    if (url.pathname === "/api/version") return Response.json(server.version)
+    if (url.pathname === "/api/status") return server.status()
+    if (url.pathname.startsWith("/api/requests/")) return Response.json(server.receipt)
+    if (init.method) return server.write()
+    return apiError(404, "not_found")
+  })
+  return { server, calls }
+}
+
+const settle = () => vi.advanceTimersByTimeAsync(0)
+const put = { method: "PUT", body: '{"bingeCount":5}' }
+
+let browser: ReturnType<typeof fakeBrowser>
+beforeEach(() => {
+  vi.useFakeTimers()
+  browser = fakeBrowser()
+})
+afterEach(() => {
+  vi.useRealTimers()
+  vi.unstubAllGlobals()
+})
+
+async function opened() {
+  const { server, calls } = nightscreen()
+  saveToken(BASE, "token")
+  const connection = createConnection({ phone: false })
+  connection.start()
+  await settle()
+  expect(connection.store.get().view).toBe("dashboard")
+  calls.length = 0
+  return { server, calls, connection }
+}
+
+it("sends nothing from a phone", async () => {
+  const { calls } = nightscreen()
+  const connection = createConnection({ phone: true })
+  connection.start()
+  await vi.advanceTimersByTimeAsync(60_000)
+  expect(connection.store.get().view).toBe("phone")
+  expect(calls).toHaveLength(0)
+})
+
+it("keeps checking from the install screen and moves on by itself", async () => {
+  const { server } = nightscreen()
+  server.up = false
+  const connection = createConnection({ phone: false })
+  connection.start()
+  await settle()
+  expect(connection.store.get().view).toBe("offline")
+  server.up = true
+  await vi.advanceTimersByTimeAsync(3000)
+  expect(connection.store.get().view).toBe("pair")
+})
+
+it("doesn't check while the tab is hidden, and does as soon as it shows", async () => {
+  const { server, calls } = nightscreen()
+  server.up = false
+  const connection = createConnection({ phone: false })
+  connection.start()
+  await settle()
+  browser.document.hidden = true
+  browser.document.dispatchEvent(new Event("visibilitychange"))
+  calls.length = 0
+  await vi.advanceTimersByTimeAsync(60_000)
+  expect(calls).toHaveLength(0)
+  browser.document.hidden = false
+  browser.document.dispatchEvent(new Event("visibilitychange"))
+  await settle()
+  expect(calls.length).toBeGreaterThan(0)
+})
+
+it("never sends the token to a port that didn't issue it", async () => {
+  saveToken(BASE, "token")
+  const calls = fakeFetch(({ url }) => (url.port === "3850" ? Response.json(VERSION) : refused()))
+  const connection = createConnection({ phone: false })
+  connection.start()
+  await settle()
+  expect(connection.store.get()).toMatchObject({ view: "pair", found: { base: "http://127.0.0.1:3850" } })
+  expect(calls.some((call) => call.headers.has("X-Nightscreen-Setup-Token"))).toBe(false)
+})
+
+describe("with the dashboard open", () => {
+  it("says the connection is lost after two failed polls, and recovers", async () => {
+    const { server, connection } = await opened()
+    server.up = false
+    await expect(connection.transport("/api/status")).rejects.toThrow()
+    expect(connection.store.get().link).toBe("ok")
+    await expect(connection.transport("/api/status")).rejects.toThrow()
+    expect(connection.store.get()).toMatchObject({ view: "dashboard", link: "lost" })
+
+    server.up = true
+    const { epoch } = connection.store.get()
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(connection.store.get().link).toBe("restored")
+    expect(connection.store.get().epoch).toBeGreaterThan(epoch)
+    await vi.advanceTimersByTimeAsync(3000)
+    expect(connection.store.get().link).toBe("ok")
+  })
+
+  it("gives every write its own key", async () => {
+    const { calls, connection } = await opened()
+    await connection.transport("/api/policy", put)
+    await connection.transport("/api/policy", put)
+    const keys = calls.map((call) => call.headers.get("Idempotency-Key"))
+    expect(keys.every(Boolean)).toBe(true)
+    expect(new Set(keys).size).toBe(2)
+    expect(connection.writes.store.get()).toEqual([])
+  })
+
+  it("asks what became of an unanswered write instead of sending it again", async () => {
+    const { server, calls, connection } = await opened()
+    server.write = refused
+    await expect(connection.transport("/api/policy", put)).rejects.toThrow(UNCONFIRMED)
+    expect(connection.writes.store.get()).toMatchObject([{ label: "Settings", state: "unconfirmed" }])
+
+    server.receipt = { state: "completed", status: 200, body: {} }
+    const [{ key }] = connection.writes.store.get()
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(connection.writes.store.get()).toMatchObject([{ key, state: "saved" }])
+    expect(calls.filter((call) => call.method === "PUT")).toHaveLength(1)
+    expect(calls.some((call) => call.url === `${BASE}/api/requests/${key}`)).toBe(true)
+  })
+
+  it("treats a write the server is still running as unconfirmed", async () => {
+    const { server, connection } = await opened()
+    server.write = () => apiError(409, "request_in_progress")
+    await expect(connection.transport("/api/tv", { method: "POST" })).rejects.toThrow(UNCONFIRMED)
+    expect(connection.store.get().link).toBe("ok")
+    expect(connection.writes.store.get()).toMatchObject([{ state: "unconfirmed" }])
+  })
+
+  it("holds writes back while the connection is lost", async () => {
+    const { server, calls, connection } = await opened()
+    server.write = refused
+    await expect(connection.transport("/api/policy", put)).rejects.toThrow(UNCONFIRMED)
+    calls.length = 0
+    await expect(connection.transport("/api/policy", put)).rejects.toThrow(NOT_SENT)
+    expect(calls).toHaveLength(0)
+  })
+
+  it.each(["pairing_invalid", "pairing_revoked"])("asks to connect again on %s", async (code) => {
+    const { server, connection } = await opened()
+    server.status = () => apiError(401, code)
+    await expect(connection.transport("/api/status")).rejects.toThrow()
+    expect(connection.store.get().view).toBe("pair-again")
+    expect(connection.store.get().initial).not.toBeNull()
+    expect(localStorage.getItem("nightscreen.hosted-pairing-token")).toBeNull()
+  })
+
+  it("doesn't trust a receipt lookup made with another pairing", async () => {
+    const { server, connection } = await opened()
+    server.write = refused
+    server.receipt = { state: "pending" }
+    await expect(connection.transport("/api/tv", { method: "POST" })).rejects.toThrow(UNCONFIRMED)
+    server.status = () => apiError(401, "pairing_revoked")
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(connection.store.get().view).toBe("pair-again")
+    server.status = () => Response.json(STATUS)
+    server.receipt = { state: "not_received" }
+    await connection.paired("new token")
+    expect(connection.store.get().view).toBe("dashboard")
+    expect(connection.writes.store.get()).toMatchObject([{ state: "unknown" }])
+  })
+
+  it("stays on the pairing screen when an earlier write fails late", async () => {
+    const { server, connection } = await opened()
+    let fail = () => {}
+    server.write = () => new Promise((_, no) => (fail = () => no(new TypeError("Failed to fetch")))) as never
+    const write = connection.transport("/api/tv", { method: "POST" })
+    write.catch(() => undefined)
+    await settle()
+    server.status = () => apiError(401, "pairing_revoked")
+    await expect(connection.transport("/api/status")).rejects.toThrow()
+    fail()
+    await expect(write).rejects.toThrow(UNCONFIRMED)
+    expect(connection.store.get().view).toBe("pair-again")
+  })
+
+  it("asks to connect, not for a PIN, when the token is missing", async () => {
+    const { server, connection } = await opened()
+    server.status = () => apiError(401, "pairing_required")
+    await expect(connection.transport("/api/status")).rejects.toThrow()
+    expect(connection.store.get().view).toBe("pair")
+  })
+
+  it("keeps the dashboard and asks for a reload when the site is too old", async () => {
+    const { server, connection } = await opened()
+    server.version = { ...VERSION, apiVersion: 3, minApiVersion: 2 }
+    server.status = () => apiError(426, "api_incompatible")
+    await connection.transport("/api/status")
+    await settle()
+    expect(connection.store.get()).toMatchObject({ view: "dashboard", link: "outdated" })
+  })
+})

@@ -1,6 +1,7 @@
 "use client"
 
 import { useEffect, useId, useRef, type ReactNode } from "react"
+import { useSession } from "@/components/session"
 
 /**
  * A native modal dialog, opened and closed by `open`. It stays mounted while
@@ -24,6 +25,7 @@ export function Drawer({
 }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const titleId = useId()
+  const session = useSession()
 
   useEffect(() => {
     const el = dialog.current
@@ -55,6 +57,8 @@ export function Drawer({
             Close
           </button>
         </header>
+        {/* The page behind a modal can't be read, so the message shows here too. */}
+        {open ? session?.banner : null}
         {children}
       </div>
     </dialog>

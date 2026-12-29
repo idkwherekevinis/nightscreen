@@ -4,6 +4,8 @@ import { useId, useState } from "react"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Button } from "@/components/ui/button"
+import { usePaused } from "@/components/session"
+import { useDraft } from "@/hooks/use-draft"
 import {
   MAX_BINGE,
   MIN_BINGE,
@@ -36,9 +38,10 @@ export function ShowSettings({
   onError: (err: Error) => void
 }) {
   const base = useId()
+  const paused = usePaused()
   const [seasonError, setSeasonError] = useState<string | null>(null)
   // null while not editing, so changes from elsewhere show straight away.
-  const [seasonDraft, setSeasonDraft] = useState<string | null>(null)
+  const [seasonDraft, setSeasonDraft] = useDraft<string | null>(`seasons.${show.id}`, null)
   const excluded = show.excludedEpisodes?.length ?? 0
   const globalOrder = effectiveOrder({}, policy) === "inOrder" ? "in order" : "random"
   const isFilm = show.kind === "movie"
@@ -103,6 +106,7 @@ export function ShowSettings({
               id={`${base}-order`}
               className="ns-select"
               value={show.order ?? ""}
+              disabled={paused}
               onChange={(e) => {
                 const value = e.target.value
                 void onPatch({ order: value === "inOrder" || value === "random" ? value : null }).catch(onError)
@@ -120,6 +124,7 @@ export function ShowSettings({
               id={`${base}-binge`}
               className="ns-select"
               value={show.bingeCount ?? ""}
+              disabled={paused}
               onChange={(e) => {
                 const value = e.target.value
                 void onPatch({ bingeCount: value === "" ? null : Number(value) }).catch(onError)
@@ -146,6 +151,7 @@ export function ShowSettings({
           <Button
             size="xs"
             variant="outline"
+            disabled={paused}
             onClick={() => {
               void onPatch({ excludedEpisodes: [] }).catch(onError)
             }}

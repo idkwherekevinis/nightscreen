@@ -26,13 +26,15 @@ To try the desktop app from a checkout: `npm run desktop:prepare && npm run desk
 | `npm run lint` | ESLint |
 | `npm run typecheck` | Next route types, then `tsc --noEmit` |
 | `npm run build` | Production build |
+| `npm run build:hosted` | Static site for nightscreen.wherekevin.is, into `hosted/dist` |
+| `npm run dev:hosted` | The same site at `localhost:3000`, talking to the Nightscreen on this computer |
 | `npm run desktop:dist` | Desktop app for the system you're on |
 
 Run `npm test`, `npm run lint` and `npm run typecheck` before you push. CI runs the tests on Linux, macOS and Windows.
 
 ## Tests
 
-Tests live in `src/lib/__tests__/`. Route tests import the route handler and call it with a `Request`, mocking `@/lib/store` and anything that would reach the network or start a program. `policy-route.test.ts` and `unlock-route.test.ts` are good examples. Add a test for every bug you fix.
+Tests live in `src/lib/__tests__/`, and in `src/hosted/__tests__/` for the hosted site. Route tests import the route handler and call it with a `Request`, mocking `@/lib/store` and anything that would reach the network or start a program. `policy-route.test.ts` and `unlock-route.test.ts` are good examples. Add a test for every bug you fix.
 
 ## Style
 
