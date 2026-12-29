@@ -3,6 +3,11 @@
 Status: proposed. Baseline: main at ef44115. Shared types: src/lib/local-api-contract.ts.
 This is a contract only; nothing is deployed until Kevin says deploy.
 
+**Implemented so far:** GET /api/version, POST /api/pairing/start, POST /api/pairing/confirm,
+GET and DELETE /api/pairing/pending, DELETE /api/pairing and GET /api/requests/:key. The
+other hosted endpoints and the write receipts in sections 6 and 9 are not implemented, so
+GET /api/requests/:key always answers not_received.
+
 The static site at https://nightscreen.wherekevin.is calls **http://localhost:3847**
 on the same computer. No tunnel, website account, or Cloudflare proxy for local data.
 Cloudflare serves only static files.
@@ -261,8 +266,8 @@ this attempt.
 - Wrong code: **400 { "error": { "code": "code_mismatch", "message": "That code didn't match." } }**. After 5 failed attempts, invalidate
   the code and set the local state to cancelled. The fifth failure returns the 429 body below with retryAfterSeconds: 60. Later confirmations of that id return 410.
 - Rate limit: also allow at most 10 confirmation attempts per 10 minutes across all
-  pairing attempts, counting successful and failed ones. This prevents repeated starts
-  from giving unlimited guesses. While limited, return
+  pairing attempts. Every well-formed attempt counts, successful, failed or answered with
+  410. This prevents repeated starts from giving unlimited guesses. While limited, return
   **429 { "error": { "code": "rate_limited", "message": "Too many attempts.", "retryAfterSeconds": <seconds> } }** and a Retry-After
   header, without checking the code.
 - Expired, replaced, cancelled, invalidated, already used, unknown, or from another
@@ -345,15 +350,13 @@ on browser requests and is never returned to the website.
 ### DELETE /api/pairing (new)
 
 - Hosted caller with a valid token: revoke that browser's token.
-- Local same-origin dashboard, subject to the existing PIN check: revoke all hosted
+- Local same-origin dashboard, on a loopback Host and subject to the existing PIN check: revoke all hosted
   pairings, cancel any pending code, and atomically replace data/.setup-token,
   invalidating previously copied setup tokens.
   Expose this as a "Disconnect hosted browsers" control in the local Settings.
 - Return 200 { "revoked": <number> }.
 - Keep revoked token hashes for 30 days so the next request returns pairing_revoked.
   After that, or for an unknown token, return pairing_invalid. Both lead to state 4.
-
-### GET /api/setup/token (local only)
 
 ### GET /api/setup/token (local only)
 
@@ -700,8 +703,9 @@ The shared UI components can use one small fetch adapter: relative URLs on the l
 origin, the hosted base URL and headers on the static site.
 
 **Desktop:** Electron continues to load its local server and inject the internal token.
-It may choose a port from 3847 to 3866 if 3847 is busy. The hosted site only contacts
-3847; if Electron moved to another port, use the desktop window or free port 3847.
+It may choose a port from 3847 to 3866 if 3847 is busy. The hosted site tries 3847 first,
+then GET /api/version on the others. It sends a token only to the port that issued it, so
+an app that moved has to be paired again.
 
 **Static hosting:** build a separate static frontend for the #34 Cloudflare Worker in
 hosted/. Serve / and /remote; the hosted /remote page uses the same pairing flow.
