@@ -44,10 +44,13 @@ export function Channels({
   store,
   onStore,
   onError,
+  onPicked,
 }: {
   store: AppStore
   onStore: (store: AppStore) => void
   onError: (message: string | null) => void
+  /** Called after a channel row is chosen, including the one already on. */
+  onPicked?: () => void
 }) {
   const headingId = useId()
   const channels = store.channels ?? []
@@ -171,12 +174,16 @@ export function Channels({
               onClick={() => {
                 if (busy || paused) return
                 pick(channel?.id ?? null)
+                onPicked?.()
               }}
               onKeyDown={(e) => {
                 if (e.target !== e.currentTarget) return
                 if (e.key === "Enter" || e.key === " ") {
                   e.preventDefault()
-                  if (!(busy || paused)) pick(channel?.id ?? null)
+                  if (!(busy || paused)) {
+                    pick(channel?.id ?? null)
+                    onPicked?.()
+                  }
                   return
                 }
                 onChipKey(e, index)
