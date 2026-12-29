@@ -16,6 +16,7 @@ const { POST: startRoute } = await import("@/app/api/pairing/start/route")
 const { POST: confirmRoute } = await import("@/app/api/pairing/confirm/route")
 const { DELETE: revoke } = await import("@/app/api/pairing/route")
 const { GET: pending, DELETE: cancel } = await import("@/app/api/pairing/pending/route")
+const { POST: approveRoute } = await import("@/app/api/pairing/approve/route")
 const { GET: receipt } = await import("@/app/api/requests/[key]/route")
 const { GET: setupToken } = await import("@/app/api/setup/token/route")
 const { resetPairing } = await import("@/lib/pairing")
@@ -241,6 +242,78 @@ describe("pairing", () => {
     expect(await errorOf(await confirm({ id: "x", code: 123456 }))).toEqual([400, "bad_request"])
     expect(await errorOf(await start({ body: JSON.stringify("x".repeat(70_000)) }))).toEqual([413, "payload_too_large"])
     expect((await localState()).state).toBe("idle")
+  })
+})
+
+describe("approve pairing", () => {
+  const approve = (version: unknown, options: Options = {}) =>
+    approveRoute(
+      req("/api/pairing/approve", { method: "POST", origin: LOCAL, body: JSON.stringify({ version }), headers: json, ...options }),
+    )
+
+  it("hands the hosted site a token once the local card is approved", async () => {
+    const started = await (await start({ body: JSON.stringify({ match: "ABC234" }) })).json()
+    expect(started.code).toBeUndefined()
+    const local = await localState()
+    expect(local).toMatchObject({ state: "pending", match: "ABC234" })
+
+    const held = confirm({ id: started.id })
+    expect((await approve(local.version)).status).toBe(200)
+    const res = await held
+    expect(res.status).toBe(200)
+    const { token } = await res.json()
+    expect(token).toMatch(/^[0-9a-f]{64}$/)
+    expect(await localState()).toMatchObject({ state: "paired", pairedBrowsers: 1 })
+  })
+
+  it("keeps the hosted site waiting until the click, then gives up at 25 seconds", async () => {
+    const { id } = await (await start()).json()
+    const held = confirm({ id })
+    await vi.advanceTimersByTimeAsync(25_000)
+    const res = await held
+    expect(res.status).toBe(202)
+    expect(await res.json()).toEqual({ state: "waiting" })
+    expect((await localState()).state).toBe("pending")
+  })
+
+  it("refuses a stale card, a cancelled request and an expired one", async () => {
+    const first = await (await start()).json()
+    const stale = (await localState()).version
+    const second = await (await start()).json()
+    expect(await errorOf(await approve(stale))).toEqual([410, "code_expired"])
+    expect(await errorOf(await confirm({ id: first.id }))).toEqual([410, "code_expired"])
+
+    await cancel(req("/api/pairing/pending", { method: "DELETE", origin: LOCAL }))
+    expect(await errorOf(await confirm({ id: second.id }))).toEqual([410, "code_expired"])
+
+    await start()
+    const live = (await localState()).version
+    await vi.advanceTimersByTimeAsync(120_000)
+    expect(await errorOf(await approve(live))).toEqual([410, "code_expired"])
+    expect((await localState()).pairedBrowsers).toBe(0)
+  })
+
+  it("can't be approved from another site, the hosted origin or another computer", async () => {
+    await start()
+    const { version } = await localState()
+    for (const options of [
+      { origin: HOSTED },
+      { origin: "https://evil.example" },
+      { headers: { ...json, "sec-fetch-site": "cross-site" } },
+    ] as Options[]) {
+      const res = await approve(version, options)
+      expect(res.headers.get("access-control-allow-origin")).toBeNull()
+      expect(await errorOf(res)).toEqual([403, "same_origin_only"])
+    }
+    expect(await errorOf(await approve(version, { headers: { ...json, host: "tv.local:3847" } }))).toEqual([
+      403,
+      "localhost_only",
+    ])
+    expect(await errorOf(await approve(123))).toEqual([400, "bad_request"])
+    for (const match of ["abc234", "ABC23", "ABC2340", 7]) {
+      expect(await errorOf(await start({ body: JSON.stringify({ match }) })), String(match)).toEqual([400, "bad_request"])
+    }
+    expect((await localState()).state).toBe("pending")
   })
 })
 

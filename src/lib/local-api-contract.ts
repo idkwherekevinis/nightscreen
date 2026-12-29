@@ -80,10 +80,26 @@ export interface PairingStartResponse {
   /** ISO time, 120 seconds after start. */
   expiresAt: string
 }
+/**
+ * Optional. Six characters from the code alphabet, picked by the hosted site and shown
+ * there; the local approve card shows it too so the user can check they match.
+ * It is not the secret pairing code, which never leaves this computer.
+ */
+export interface PairingStartRequest {
+  match?: string
+}
 export interface PairingConfirmRequest {
   id: string
-  /** Six characters from 23456789ABCDEFGHJKMNPQRSTUVWXYZ; case-insensitive. */
-  code: string
+  /**
+   * Six characters from 23456789ABCDEFGHJKMNPQRSTUVWXYZ; case-insensitive.
+   * Omit it to wait (up to 25 seconds) for the click on the local approve card:
+   * 200 with the token, 202 { state: "waiting" } to call again, 410 when gone.
+   */
+  code?: string
+}
+/** Local approve card only. version comes from GET /api/pairing/pending. */
+export interface PairingApproveRequest {
+  version: string
 }
 export type PairingError =
   | { error: LocalApiError["error"] & { code: "code_mismatch" | "code_expired" } }
@@ -96,7 +112,15 @@ export interface PendingPairingQuery {
   wait?: number
 }
 export type PendingPairingResponse =
-  | { version: string; state: "pending"; code: string; expiresAt: string; origin: string; pairedBrowsers: number }
+  | {
+      version: string
+      state: "pending"
+      code: string
+      match: string | null
+      expiresAt: string
+      origin: string
+      pairedBrowsers: number
+    }
   | { version: string; state: "idle" | "paired" | "cancelled" | "expired"; pairedBrowsers: number }
 
 export interface HostedPairingResponse {
@@ -157,8 +181,9 @@ type None = undefined
 /** Key: "METHOD /path". Paths are relative to http://localhost:3847. */
 export interface LocalApi {
   "GET /api/version": { request: None; response: VersionResponse }
-  "POST /api/pairing/start": { request: Record<string, never>; response: PairingStartResponse }
+  "POST /api/pairing/start": { request: PairingStartRequest; response: PairingStartResponse }
   "POST /api/pairing/confirm": { request: PairingConfirmRequest; response: HostedPairingResponse }
+  "POST /api/pairing/approve": { request: PairingApproveRequest; response: { approved: true } }
   "GET /api/pairing/pending": { request: PendingPairingQuery; response: PendingPairingResponse }
   "DELETE /api/pairing/pending": { request: None; response: PendingPairingResponse }
   "DELETE /api/pairing": { request: None; response: RevokePairingResponse }

@@ -256,7 +256,7 @@ Include a random per-process prefix so a restart also changes the version.
 
 ### POST /api/pairing/start (new, no token)
 
-Body: {}. Requires JSON, X-Nightscreen-API-Version, a loopback Host and an exact allowed
+Body: {} or **{ "match": "<6 chars>" }**. Requires JSON, X-Nightscreen-API-Version, a loopback Host and an exact allowed
 origin from section 5. Missing or disallowed origins return 403.
 
 1. Apply a global limit of 5 starts per 10 minutes. Above it, return 429 and leave the
@@ -268,6 +268,10 @@ origin from section 5. Missing or disallowed origins return 403.
 4. Update the local overlay and, if mpv is open, show the code on the TV.
 5. Return 200 **{ "id": "<random id>", "expiresAt": "<ISO time>" }**. Never return the
    pairing code or a token from this endpoint.
+
+match is optional: six characters from the same alphabet, picked by the hosted site and
+shown there. GET /api/pairing/pending returns it so the local approve card can show the
+same characters. It is only a visual check, never the secret code; anything else is 400.
 
 The frontend calls start only when the user clicks **Connect**, **Connect again** or
 **Get a new code**. Never start automatically, including after revocation or expiry.
@@ -297,6 +301,20 @@ this attempt.
   the origin and creation time in data/.hosted-pairings.json, mode 0600, written
   atomically. Set the local state to paired.
 - Return 200 **{ "token": "<64 hex characters>", "expiresAt": null }**.
+
+### Approve instead of typing
+
+Body **{ "id" }** with no code makes confirm wait up to 25 seconds for the click on the
+local approve card. It returns 200 with the token (state becomes paired), **202
+{ "state": "waiting" }** to call again, or 410 code_expired when the attempt expired, was
+replaced or cancelled, or came from another origin. These calls don't count toward the
+confirmation limit, since there is nothing to guess.
+
+**POST /api/pairing/approve** is local only: loopback Host and the same-origin check used
+by GET /api/pairing/pending, no CORS, never in the hosted endpoint list. Body
+**{ "version" }** from the latest pending poll, so a stale card can't approve a newer
+request. It returns 200 **{ "approved": true }**, or 410 code_expired when nothing is
+pending or the version moved. "Not me" is DELETE /api/pairing/pending.
 
 All pairing errors use the standard body in section 2. None of them removes a different
 saved token.
