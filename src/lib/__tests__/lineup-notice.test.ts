@@ -90,6 +90,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount())
   host.remove()
+  session.updateNightscreen = async () => ({ state: "ok", log: "" })
 })
 
 async function render(initial: AppStore, hosted: boolean) {
@@ -130,6 +131,61 @@ describe("hosted lineup notice", () => {
 
   it("does not show the hosted notice on the local dashboard", async () => {
     await render(store(false), false)
+    expect(host.textContent).not.toContain("too old for the lineup")
+  })
+
+  it("does not treat a failed status poll as a stale copy", async () => {
+    apiFetch.mockImplementation(async (input: unknown) => {
+      const url = String(input)
+      if (url.includes("/api/health")) {
+        return Response.json({ checkedAt: "2026-01-01T00:00:00.000Z", ok: true, checks: [] })
+      }
+      if (url.startsWith("/api/status")) throw new Error("network")
+      return Response.json(store(true))
+    })
+    await render(store(true), true)
+    await act(async () => {
+      await Promise.resolve()
+    })
+    expect(host.textContent).not.toContain("too old for the lineup")
+  })
+
+  it("shows one notice inside the lineup view", async () => {
+    await render(store(false), true)
+    const lineup = [...host.querySelectorAll("button")].find((button) => button.textContent?.includes("Lineup"))
+    expect(lineup).toBeTruthy()
+    await act(async () => {
+      lineup!.click()
+    })
+    expect(host.textContent?.split("too old for the lineup").length).toBe(2)
+    expect(host.textContent).toContain("Update Nightscreen to load this lineup.")
+  })
+
+  it("keeps the success state after the lineup becomes available", async () => {
+    let current = store(false)
+    apiFetch.mockImplementation(async (input: unknown) => {
+      const url = String(input)
+      if (url.includes("/api/health")) {
+        return Response.json({ checkedAt: "2026-01-01T00:00:00.000Z", ok: true, checks: [] })
+      }
+      if (url.startsWith("/api/lineup")) {
+        return Response.json({ channelId: null, entries: [], reserve: [], updatedAt: "", revision: 0 })
+      }
+      return Response.json(current)
+    })
+    session.updateNightscreen = async () => {
+      current = store(true)
+      return { state: "ok", log: "build ok" }
+    }
+    await render(store(false), true)
+    const update = [...host.querySelectorAll("button")].find((button) => button.textContent === "Update Nightscreen")
+    expect(update).toBeTruthy()
+    await act(async () => {
+      update!.click()
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+    expect(host.textContent).toContain("The update finished. Nightscreen is running again.")
     expect(host.textContent).not.toContain("too old for the lineup")
   })
 })

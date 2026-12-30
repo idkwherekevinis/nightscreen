@@ -79,7 +79,8 @@ function DashboardView({
   const [sending, startTransition] = useTransition()
   const session = useSession()
   const lineupReady = useLineupReady(store)
-  const [holdLineupNotice, setHoldLineupNotice] = useState(false)
+  const [lineupUpdate, setLineupUpdate] = useState<"idle" | "working" | "ok" | "error">("idle")
+  const [lineupUpdateLog, setLineupUpdateLog] = useState("")
   const pending = sending || !!session?.paused
   // One drawer at a time over the canvas.
   const [drawer, setDrawer] = useState<"settings" | "add" | null>(null)
@@ -470,10 +471,23 @@ function DashboardView({
           </p>
         ) : null}
 
-        {session && ((!lineupReady && !lineupOpen) || holdLineupNotice) ? (
+        {session && (!lineupReady || lineupUpdate !== "idle") ? (
           <LineupUpdateNotice
-            onUpdating={() => setHoldLineupNotice(true)}
-            onUpdated={() => setHoldLineupNotice(true)}
+            phase={lineupUpdate}
+            log={lineupUpdateLog}
+            onUpdate={() => {
+              if (!session.updateNightscreen || lineupUpdate === "working") return
+              setLineupUpdate("working")
+              setLineupUpdateLog("")
+              void session
+                .updateNightscreen()
+                .then((result) => {
+                  setLineupUpdateLog(result.log)
+                  setLineupUpdate(result.state === "ok" ? "ok" : "error")
+                  if (result.state === "ok") void refreshStatus()
+                })
+                .catch(() => setLineupUpdate("error"))
+            }}
           />
         ) : null}
 
@@ -483,6 +497,7 @@ function DashboardView({
             store={store}
             channel={channel}
             hours={lineupHoursOf((store.policy as { lineupHours?: unknown }).lineupHours)}
+            lineupReady={lineupReady}
             onBack={() => setLineupView(false)}
             onStart={() => runAction("start")}
             onAddTitles={() => setDrawer("add")}

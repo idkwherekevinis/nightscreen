@@ -216,8 +216,8 @@ export function UpdateScreen({ state, connection }: Props) {
   async function start() {
     setJob({ state: "running", log: "" })
     const res = await connection.update("POST")
-    if (res?.ok || res === null) return
-    const error = readApiError(await res.json().catch(() => null))
+    if (res?.ok) return
+    const error = readApiError(await res?.json().catch(() => null))
     setJob({ state: "error", log: error?.message ?? "" })
   }
 

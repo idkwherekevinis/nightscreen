@@ -1,63 +1,26 @@
 "use client"
 
-import { useEffect, useState } from "react"
 import { useSession } from "@/components/session"
-import { apiFetch } from "@/lib/api"
-import { isLineupBody, statusHasLineup } from "@/lib/lineup-ready"
+import { statusHasLineup } from "@/lib/lineup-ready"
 
 type Phase = "idle" | "working" | "ok" | "error"
 
 /** Hosted dashboard: true when this local copy can serve the lineup tab. */
 export function useLineupReady(status: { policy?: object }): boolean {
   const session = useSession()
-  const hosted = session !== null
-  const fromStatus = statusHasLineup(status)
-  const [probed, setProbed] = useState(false)
-
-  useEffect(() => {
-    if (!hosted || fromStatus) return
-    let cancelled = false
-    void apiFetch("/api/lineup", { cache: "no-store" })
-      .then(async (res) => {
-        const body = await res.json().catch(() => null)
-        if (!cancelled) setProbed(res.ok && isLineupBody(body))
-      })
-      .catch(() => {
-        if (!cancelled) setProbed(false)
-      })
-    return () => {
-      cancelled = true
-    }
-  }, [hosted, fromStatus, session?.epoch])
-
-  return !hosted || fromStatus || probed
+  return session === null || statusHasLineup(status)
 }
 
 export function LineupUpdateNotice({
-  onUpdating,
-  onUpdated,
+  phase,
+  log,
+  onUpdate,
 }: {
-  onUpdating?: () => void
-  onUpdated?: () => void
+  phase: Phase
+  log: string
+  onUpdate: () => void
 }) {
   const session = useSession()
-  const [phase, setPhase] = useState<Phase>("idle")
-  const [log, setLog] = useState("")
-
-  async function update() {
-    if (!session?.updateNightscreen || phase === "working") return
-    setPhase("working")
-    setLog("")
-    onUpdating?.()
-    try {
-      const result = await session.updateNightscreen()
-      setLog(result.log)
-      setPhase(result.state === "ok" ? "ok" : "error")
-      if (result.state === "ok") onUpdated?.()
-    } catch {
-      setPhase("error")
-    }
-  }
 
   return (
     <div
@@ -76,9 +39,9 @@ export function LineupUpdateNotice({
       {phase !== "ok" && session?.updateNightscreen ? (
         <button
           type="button"
-          className="ns-key px-3 py-1.5 text-sm"
+          className="ns-key px-3 py-1.5 text-sm max-sm:min-h-11"
           disabled={phase === "working"}
-          onClick={() => void update()}
+          onClick={onUpdate}
         >
           {phase === "working" ? "Updating Nightscreen…" : "Update Nightscreen"}
         </button>

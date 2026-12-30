@@ -6,14 +6,11 @@ export function hasLineupHours(value: unknown): value is LineupHours {
 }
 
 /** True when GET /api/status came from an install that can plan a lineup. */
-export function statusHasLineup(status: { policy?: object } | null | undefined): boolean {
-  const hours = status?.policy && "lineupHours" in status.policy ? status.policy.lineupHours : undefined
+export function statusHasLineup(status: unknown): boolean {
+  if (!status || typeof status !== "object") return false
+  const policy = "policy" in status ? status.policy : undefined
+  if (!policy || typeof policy !== "object") return false
+  const hours = "lineupHours" in policy ? policy.lineupHours : undefined
   return hasLineupHours(hours)
 }
 
-/** True when GET /api/lineup returned a lineup the current site can show. */
-export function isLineupBody(body: unknown): boolean {
-  if (!body || typeof body !== "object") return false
-  const row = body as { entries?: unknown; revision?: unknown }
-  return Array.isArray(row.entries) && typeof row.revision === "number"
-}

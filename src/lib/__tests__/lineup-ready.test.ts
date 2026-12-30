@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { hasLineupHours, isLineupBody, statusHasLineup } from "../lineup-ready"
+import { hasLineupHours, statusHasLineup } from "../lineup-ready"
 
 describe("lineup capability", () => {
   it("accepts the hours a current install stores", () => {
@@ -11,11 +11,5 @@ describe("lineup capability", () => {
     expect(statusHasLineup({ policy: { bingeCount: 3 } })).toBe(false)
     expect(statusHasLineup({ policy: {} })).toBe(false)
     expect(statusHasLineup(null)).toBe(false)
-  })
-
-  it("recognizes a lineup response and rejects an old 404 body", () => {
-    expect(isLineupBody({ entries: [], revision: 0 })).toBe(true)
-    expect(isLineupBody({ error: "not found" })).toBe(false)
-    expect(isLineupBody(null)).toBe(false)
   })
 })
