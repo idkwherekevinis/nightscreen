@@ -89,6 +89,34 @@ const sameOriginOnly = () => setupError("same_origin_only", "Only Nightscreen on
 const originNotAllowed = () => setupError("origin_not_allowed", "This site may not use Nightscreen.", 403)
 const internalError = () => setupError("internal_error", "Something went wrong in Nightscreen.", 500)
 
+function logInternalError(request: Request, error: unknown) {
+  let route = request.method
+  try {
+    route = `${request.method} ${new URL(request.url).pathname}`
+  } catch {
+    // Keep the method if the URL cannot be parsed.
+  }
+  console.error(route, error)
+}
+
+/**
+ * Next.js wraps `dynamic: 'auto'` handlers' request in a Proxy. Cloning that
+ * object with `new Request(request)` throws, so strip the cross-site headers
+ * on a Proxy that still forwards to the original request.
+ */
+function withoutCrossSiteHeaders(request: Request): Request {
+  const headers = new Headers(request.headers)
+  headers.delete("origin")
+  headers.delete("sec-fetch-site")
+  return new Proxy(request, {
+    get(target, prop) {
+      if (prop === "headers") return headers
+      const value = Reflect.get(target, prop, target)
+      return typeof value === "function" ? value.bind(target) : value
+    },
+  })
+}
+
 function finish(response: Response): Response {
   response.headers.set("Cache-Control", "no-store")
   return response
@@ -153,7 +181,13 @@ export async function handleHosted(
     }
     return fn({ origin: origin ?? "", token })
   }
-  const response = withCors(request, await respond().catch(internalError))
+  const response = withCors(
+    request,
+    await respond().catch((error) => {
+      logInternalError(request, error)
+      return internalError()
+    }),
+  )
   response.headers.set("X-Nightscreen-API-Version", String(API_VERSION))
   return finish(response)
 }
@@ -170,10 +204,7 @@ export function hostedRoute<Context = unknown>(
   return async (request: Request, context?: Context): Promise<Response> => {
     if (hostedOrigin(request)) {
       return handleHosted(request, { access: "token" }, () => {
-        const headers = new Headers(request.headers)
-        headers.delete("origin")
-        headers.delete("sec-fetch-site")
-        return handler(new Request(request, { headers }), context as Context, true)
+        return handler(withoutCrossSiteHeaders(request), context as Context, true)
       })
     }
     // Only the origin checks: a GET passes them without a content type, and
@@ -195,7 +226,12 @@ export async function handleLocal(
     if (rejectCrossSite(request)) return sameOriginOnly()
     return fn()
   }
-  return finish(await respond().catch(internalError))
+  return finish(
+    await respond().catch((error) => {
+      logInternalError(request, error)
+      return internalError()
+    }),
+  )
 }
 
 export async function readObjectBody(request: Request): Promise<Record<string, unknown> | Response> {

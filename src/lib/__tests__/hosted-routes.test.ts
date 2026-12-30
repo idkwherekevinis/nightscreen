@@ -184,9 +184,30 @@ const TOKEN_ROUTES: Record<string, Route> = {
   "POST /api/setup/update": { handler: routes.update.POST, body: {} },
 }
 
-type Options = { origin?: string | null; token?: string; headers?: Record<string, string>; body?: unknown }
+type Options = {
+  origin?: string | null
+  token?: string
+  headers?: Record<string, string>
+  body?: unknown
+  /** Next.js wraps `dynamic: 'auto'` handlers in a Proxy around NextRequest. */
+  proxied?: boolean
+}
 
-function call(endpoint: string, { origin = HOSTED, token, headers, body }: Options = {}) {
+/**
+ * Next.js hands `dynamic: 'auto'` route handlers a Proxy around NextRequest so
+ * it can track dynamic APIs. Cloning that object with `new Request(proxy)`
+ * cannot read Request's private fields and throws.
+ */
+function asAutoDynamicRequest(request: Request): Request {
+  return new Proxy(request, {
+    get(target, prop) {
+      const value = Reflect.get(target, prop, target)
+      return typeof value === "function" ? value.bind(target) : value
+    },
+  })
+}
+
+function call(endpoint: string, { origin = HOSTED, token, headers, body, proxied }: Options = {}) {
   const route = TOKEN_ROUTES[endpoint]!
   const [method, pattern] = endpoint.split(" ") as [string, string]
   const url = route.url ?? pattern.replace(/:(\w+)/g, (_, name: string) => route.params![name]!)
@@ -203,7 +224,9 @@ function call(endpoint: string, { origin = HOSTED, token, headers, body }: Optio
     headers: all,
     body: sent === undefined ? undefined : JSON.stringify(sent),
   })
-  return route.handler(request, { params: Promise.resolve(route.params ?? {}) } as never)
+  return route.handler(proxied ? asAutoDynamicRequest(request) : request, {
+    params: Promise.resolve(route.params ?? {}),
+  } as never)
 }
 
 let dir: string
@@ -379,5 +402,21 @@ describe("setup from the hosted site", () => {
     })
     expect(res.status).toBe(426)
     expect(reached).toEqual([])
+  })
+})
+
+describe("hosted upcoming through Next's auto-dynamic Request proxy", () => {
+  it.each([
+    "GET /api/upcoming",
+    "GET /api/upcoming/match",
+    "PUT /api/upcoming/match/:showId",
+  ] as const)("%s matches the local response", async (endpoint) => {
+    const token = issueToken(HOSTED)
+    const hosted = await call(endpoint, { token, proxied: true })
+    const hostedBody = await hosted.text()
+    const local = await call(endpoint, { origin: null })
+    expect(hosted.status, hostedBody).toBe(local.status)
+    expect(hostedBody).toBe(await local.text())
+    expect(hosted.headers.get("access-control-allow-origin")).toBe(HOSTED)
   })
 })
