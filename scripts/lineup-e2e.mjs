@@ -120,6 +120,10 @@ function makeFake(store, options = {}) {
 
   function getLineup(channelId) {
     const key = keyOf(channelId)
+    if (fake.cachedHours !== hours()) {
+      fake.lineups.clear()
+      fake.cachedHours = hours()
+    }
     if (!fake.lineups.has(key)) {
       const playingShow =
         options.playing === false
@@ -291,7 +295,10 @@ function makeFake(store, options = {}) {
           fake.policy.tmdbKeySet = body.tmdbKey !== ""
           return route.fulfill({ json: { lineupHours: fake.policy.lineupHours, tmdbKeySet: fake.policy.tmdbKeySet } })
         }
-        if (body.lineupHours) fake.policy.lineupHours = body.lineupHours
+        if (body.lineupHours) {
+          fake.policy.lineupHours = body.lineupHours
+          fake.lineups.clear()
+        }
         const response = await route.fetch()
         const data = await response.json().catch(() => ({ policy: store.policy }))
         if (data.policy) data.policy.lineupHours = fake.policy.lineupHours

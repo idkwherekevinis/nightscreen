@@ -1185,7 +1185,9 @@ html.ns-lineup-open .ns-channel[aria-checked="true"] {
 }
 
 .ns-lineup-now {
+  display: block;
   color: var(--ns-moss-text);
+  margin-bottom: 2px;
 }
 
 .ns-lineup-added {
@@ -1247,6 +1249,10 @@ html.ns-lineup-open .ns-channel[aria-checked="true"] {
 .ns-lineup-mobile-time,
 .ns-lineup-mobile-duration {
   display: none;
+}
+
+.ns-lineup-mobile-duration {
+  white-space: nowrap;
 }
 
 .ns-lineup-gap {
@@ -1717,8 +1723,12 @@ html.ns-lineup-open .ns-channel[aria-checked="true"] {
   align-items: stretch;
 }
 
+.ns-tmdb input,
 .ns-tmdb-save {
-  min-height: 40px;
+  min-height: 44px;
+}
+
+.ns-tmdb-save {
   flex: none;
 }
 
@@ -1813,10 +1823,14 @@ html.ns-lineup-open .ns-channel[aria-checked="true"] {
   }
 
   .ns-lineup-row {
-    grid-template-columns: 32px 34px minmax(0, 1fr) 40px 40px;
+    grid-template-columns: 32px 34px minmax(0, 1fr) 88px;
     gap: 8px;
     min-height: 80px;
     padding: 14px 4px 14px 0;
+  }
+
+  .ns-lineup-actions {
+    width: 88px;
   }
 
   .ns-lineup-handle,
@@ -1847,8 +1861,10 @@ html.ns-lineup-open .ns-channel[aria-checked="true"] {
 
   .ns-lineup-swap,
   .ns-lineup-icon {
-    width: 40px;
+    width: 44px;
     height: 44px;
+    min-width: 44px;
+    min-height: 44px;
     padding: 0;
   }
 
@@ -1858,7 +1874,9 @@ html.ns-lineup-open .ns-channel[aria-checked="true"] {
 
   .ns-lineup-insert {
     width: 64px;
-    height: 28px;
+    height: 44px;
+    min-height: 44px;
+    padding: 8px 0;
   }
 
   .ns-lineup-insert-circle {

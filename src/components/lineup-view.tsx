@@ -120,6 +120,13 @@ export function LineupView({
   usePoll(() => load(), 15000)
   usePoll(() => setNow(Date.now()), 30000)
 
+  const hoursSeen = useRef(hours)
+  useEffect(() => {
+    if (hoursSeen.current === hours) return
+    hoursSeen.current = hours
+    void load()
+  }, [hours, load])
+
   useEffect(() => {
     titleRef.current?.focus({ preventScroll: true })
   }, [channelId])
@@ -212,6 +219,8 @@ export function LineupView({
       if (!res.ok) {
         if (previous) setLineup(previous)
         setSaveError("Couldn't save this lineup. Try again.")
+        setNotice(null)
+        undoLineup.current = null
         return
       }
       const next = data as Lineup
@@ -576,12 +585,12 @@ export function LineupView({
                             <PosterArt src={show?.poster} name={show?.name} sizes="36px" textClass="text-[11px]" />
                           </span>
                           <div className="ns-lineup-info">
+                            {isPlaying ? <span className="ns-lineup-now">Now playing</span> : null}
                             <div className="ns-lineup-name-line">
                               <span className="ns-lineup-name" title={show?.name}>
                                 {show?.name ?? "Unknown title"}
                               </span>
                               {added.includes(entry.id) ? <span className="ns-lineup-added">Added</span> : null}
-                              {isPlaying ? <span className="ns-lineup-now">Now playing</span> : null}
                             </div>
                             <div className="ns-lineup-meta">
                               <span className="ns-lineup-mobile-time">{formatClock(isPlaying ? entry.startsAt : startIso)} · </span>

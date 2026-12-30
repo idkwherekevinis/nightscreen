@@ -106,7 +106,7 @@ export function TmdbKeyField() {
       <div className="ns-tmdb-row">
         <input
           id={id}
-          className="h-10 w-full min-w-0 rounded-xl border-[1.5px] border-input bg-[var(--ns-panel)] px-3.5 py-1 text-base outline-none md:text-sm"
+          className="h-11 w-full min-w-0 rounded-xl border-[1.5px] border-input bg-[var(--ns-panel)] px-3.5 py-1 text-base outline-none md:text-sm"
           type="password"
           autoComplete="off"
           value={value}

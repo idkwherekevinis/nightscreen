@@ -117,7 +117,7 @@ export function UpcomingPanel({
     await refresh()
     const title = store.shows.find((s) => s.id === showId)?.name ?? "this show"
     onNotice(catalogId ? `Matched ${title}.` : `Restored automatic match for ${title}.`, () => {
-      void saveMatch(showId, previous, catalogId)
+      void saveMatch(showId, catalogId ? null : previous, catalogId)
     })
   }
 

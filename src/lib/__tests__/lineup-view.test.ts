@@ -154,13 +154,13 @@ afterEach(() => {
   host.remove()
 })
 
-async function renderLineup() {
+async function renderLineup(hours: 2 | 3 | 4 | 6 = 4) {
   await act(async () => {
     root.render(
       createElement(LineupView, {
         store,
         channel: store.channels![0],
-        hours: 4,
+        hours,
         onBack() {},
         onStart() {},
         onAddTitles() {},
@@ -224,6 +224,44 @@ describe("lineup view saves", () => {
     expect(body.entries.map((row: { id: string }) => row.id)).toEqual(["a", "c"])
   })
 
+  it("refetches the lineup as soon as lineupHours changes", async () => {
+    await renderLineup(4)
+    const gets = () => apiFetch.mock.calls.filter((call) => String(call[0]).startsWith("/api/lineup") && call[1]?.method !== "PUT").length
+    const before = gets()
+    expect(before).toBeGreaterThan(0)
+    current = {
+      ...current,
+      revision: 2,
+      entries: [entry("a", "one", "playing"), entry("b", "two")],
+    }
+    await renderLineup(2)
+    expect(gets()).toBeGreaterThan(before)
+    expect(host.textContent).toContain("Next 2 hours")
+    expect(host.querySelector('[data-key="c"]')).toBeNull()
+    expect(host.textContent).toContain("Death Note")
+  })
+
+  it("clears the success notice when a save fails", async () => {
+    await renderLineup()
+    apiFetch.mockImplementation(async (input: unknown, init?: RequestInit) => {
+      const url = String(input)
+      if (url.startsWith("/api/lineup") && (!init || init.method === undefined || init.method === "GET")) return json(current)
+      if (url === "/api/lineup" && init?.method === "PUT") return json({ error: "save failed" }, 500)
+      if (url.startsWith("/api/upcoming")) return json({ events: [], refreshedAt: null, stale: false })
+      return json({})
+    })
+    await act(async () => {
+      ;(host.querySelector('[data-focus="remove-b"]') as HTMLButtonElement).click()
+    })
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 20))
+    })
+    expect(host.textContent).toContain("Couldn't save this lineup")
+    expect(host.querySelector(".ns-lineup-notice")).toBeNull()
+    expect(host.querySelector('[data-focus="undo"]')).toBeNull()
+    expect(host.querySelector('[data-key="b"]')).not.toBeNull()
+  })
+
   it("shows the current lineup after a 409 and does not keep the rejected edit", async () => {
     await renderLineup()
     current = { ...current, revision: 9, entries: [entry("a", "one", "playing"), entry("z", "four")] }
@@ -269,5 +307,75 @@ describe("fix match", () => {
     const put = apiFetch.mock.calls.find((call) => String(call[0]).includes("/api/upcoming/match/three") && call[1]?.method === "PUT")
     expect(JSON.parse(String(put![1].body))).toEqual({ catalogId: "alt" })
     expect(notices.at(-1)).toMatch(/Matched/)
+  })
+
+  it("lets undo restore automatic matching after a match hides the upcoming row", async () => {
+    let matched = false
+    apiFetch.mockImplementation(async (input: unknown, init?: RequestInit) => {
+      const url = String(input)
+      if (url.startsWith("/api/lineup") && (!init || init.method === undefined || init.method === "GET")) return json(current)
+      if (url.startsWith("/api/upcoming/match") && init?.method === "PUT") {
+        const body = JSON.parse(String(init.body))
+        matched = body.catalogId !== null
+        return json({ showId: "three", catalogId: body.catalogId })
+      }
+      if (url.startsWith("/api/upcoming/match")) {
+        return json({ results: [{ catalogId: "alt", title: "Something else", year: 2027, poster: null }] })
+      }
+      if (url.startsWith("/api/upcoming")) {
+        return json({
+          events: matched
+            ? []
+            : [
+                {
+                  showId: "three",
+                  imdbId: "three",
+                  title: "Vinland Saga",
+                  season: 3,
+                  date: "2027-01-02",
+                  precision: "day",
+                  matchOverridden: false,
+                  catalogId: "three",
+                },
+              ],
+          refreshedAt: "2026-12-29T08:00:00.000Z",
+          stale: false,
+        })
+      }
+      return json({})
+    })
+    await renderLineup()
+    const more = host.querySelector(".ns-up-more") as HTMLButtonElement
+    await act(async () => {
+      more.click()
+    })
+    const fix = [...host.querySelectorAll('[role="menuitem"]')].find((el) => el.textContent === "Fix match") as HTMLButtonElement
+    await act(async () => {
+      fix.click()
+    })
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 250))
+    })
+    await act(async () => {
+      ;(host.querySelector('[data-match="alt"]') as HTMLButtonElement).click()
+    })
+    await act(async () => {
+      ;(host.querySelector('[data-action="save-match"]') as HTMLButtonElement).click()
+    })
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 20))
+    })
+    expect(host.textContent).toContain("Matched Vinland Saga")
+    expect(host.querySelector(".ns-up-event")).toBeNull()
+    const undo = host.querySelector('[data-focus="undo"]') as HTMLButtonElement
+    expect(undo).not.toBeNull()
+    await act(async () => {
+      undo.click()
+    })
+    await act(async () => {
+      await Promise.resolve()
+    })
+    const puts = apiFetch.mock.calls.filter((call) => String(call[0]).includes("/api/upcoming/match/three") && call[1]?.method === "PUT")
+    expect(JSON.parse(String(puts.at(-1)![1].body))).toEqual({ catalogId: null })
   })
 })
