@@ -366,6 +366,8 @@ export function createConnection({ phone }: { phone: boolean }) {
     if (!found) return { state: "error", log: "Nightscreen isn't connected." }
     const base = found.base
     const started = Date.now()
+    const before = await readStatus()
+    const lineupWasMissing = before !== null && !statusHasLineup(before)
     let sawDown = false
     let dropped = false
     let inProgress = false
@@ -430,7 +432,7 @@ export function createConnection({ phone }: { phone: boolean }) {
       }
       if (!dropped && !inProgress) return false
       if (sawDown) return true
-      return statusHasLineup(await readStatus())
+      return lineupWasMissing && statusHasLineup(await readStatus())
     }
 
     async function readStatus(): Promise<unknown> {

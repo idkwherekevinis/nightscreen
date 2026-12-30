@@ -26,10 +26,12 @@ export function UpcomingPanel({
   store,
   now,
   onNotice,
+  enabled = true,
 }: {
   store: AppStore
   now: Date
   onNotice: (text: string, undo?: () => void) => void
+  enabled?: boolean
 }) {
   const [load, setLoad] = useState<Load>("loading")
   const [data, setData] = useState<UpcomingResponse | null>(null)
@@ -62,7 +64,7 @@ export function UpcomingPanel({
     }
   }
 
-  usePoll(() => refresh(), 60_000)
+  usePoll(() => refresh(), 60_000, { enabled })
 
   useEffect(() => {
     if (!fixing) return
@@ -137,7 +139,9 @@ export function UpcomingPanel({
           {load !== "loading" && caption ? <p className="ns-up-updated">{caption}</p> : null}
         </div>
       </div>
-      {load === "loading" ? (
+      {!enabled ? (
+        <p className="text-sm text-[var(--ns-muted)]">Update Nightscreen to load upcoming dates.</p>
+      ) : load === "loading" ? (
         <>
           <div className="ns-up-events" aria-hidden>
             {["upcoming-loading-1", "upcoming-loading-2", "upcoming-loading-3", "upcoming-loading-4"].map((id) => (

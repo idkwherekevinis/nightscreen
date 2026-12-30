@@ -780,6 +780,7 @@ export function LineupView({
         <UpcomingPanel
           store={store}
           now={new Date(now)}
+          enabled={lineupReady}
           onNotice={(text, undo) => setNotice({ text, undo })}
         />
       </div>

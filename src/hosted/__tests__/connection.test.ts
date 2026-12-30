@@ -418,6 +418,39 @@ describe("hosted update", () => {
     await expect(done).resolves.toMatchObject({ state: "ok" })
   })
 
+  it("does not treat lineupHours as success when the copy already had lineup", async () => {
+    const { server, connection } = await opened()
+    server.status = () => Response.json({ ...STATUS, policy: { lineupHours: 4 } })
+    server.update = () => Promise.reject(new TypeError("Failed to fetch"))
+    let settled = false
+    const done = connection.runUpdate().then((result) => {
+      settled = true
+      return result
+    })
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(settled).toBe(false)
+    await vi.advanceTimersByTimeAsync(15 * 60_000)
+    await expect(done).resolves.toMatchObject({ state: "error" })
+  })
+
+  it("does not treat request_in_progress as success on a copy that already had lineup", async () => {
+    const { server, connection } = await opened()
+    server.status = () => Response.json({ ...STATUS, policy: { lineupHours: 4 } })
+    server.update = () => apiError(409, "request_in_progress")
+    let settled = false
+    const done = connection.runUpdate().then((result) => {
+      settled = true
+      return result
+    })
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(settled).toBe(false)
+    server.up = false
+    await vi.advanceTimersByTimeAsync(2000)
+    server.up = true
+    await vi.advanceTimersByTimeAsync(4000)
+    await expect(done).resolves.toMatchObject({ state: "ok" })
+  })
+
   it("does not start a second update while one is already running", async () => {
     const { server, calls, connection } = await opened()
     server.update = () => new Promise(() => undefined)

@@ -5,6 +5,7 @@ import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { Dashboard } from "@/components/dashboard"
 import { SessionContext, type Session } from "@/components/session"
+import { statusHasLineup } from "@/lib/lineup-ready"
 import { DEFAULT_STORE, type AppStore } from "@/lib/types"
 
 const apiFetch = vi.fn()
@@ -60,7 +61,9 @@ beforeEach(() => {
     if (url.includes("/api/health")) {
       return Response.json({ checkedAt: "2026-01-01T00:00:00.000Z", ok: true, checks: [] })
     }
-    if (url.startsWith("/api/lineup")) return Response.json({ error: "not found" }, { status: 404 })
+    if (url.startsWith("/api/lineup") || url.startsWith("/api/upcoming")) {
+      return Response.json({ error: "not found" }, { status: 404 })
+    }
     return Response.json(store(true))
   })
   if (!window.matchMedia) {
@@ -159,6 +162,9 @@ describe("hosted lineup notice", () => {
     })
     expect(host.textContent?.split("too old for the lineup").length).toBe(2)
     expect(host.textContent).toContain("Update Nightscreen to load this lineup.")
+    expect(host.textContent).not.toContain("Couldn't load upcoming dates")
+    expect(host.textContent).not.toContain("Your lineup still plays as planned")
+    expect(apiFetch.mock.calls.some((call) => String(call[0]).startsWith("/api/upcoming"))).toBe(false)
   })
 
   it("keeps the success state after the lineup becomes available", async () => {
@@ -170,6 +176,9 @@ describe("hosted lineup notice", () => {
       }
       if (url.startsWith("/api/lineup")) {
         return Response.json({ channelId: null, entries: [], reserve: [], updatedAt: "", revision: 0 })
+      }
+      if (url.startsWith("/api/upcoming")) {
+        return Response.json({ events: [], refreshedAt: null, stale: false })
       }
       return Response.json(current)
     })
@@ -187,5 +196,46 @@ describe("hosted lineup notice", () => {
     })
     expect(host.textContent).toContain("The update finished. Nightscreen is running again.")
     expect(host.textContent).not.toContain("too old for the lineup")
+  })
+
+  it("loads upcoming as soon as the updated copy is back", async () => {
+    let current = store(false)
+    apiFetch.mockImplementation(async (input: unknown) => {
+      const url = String(input)
+      if (url.includes("/api/health")) {
+        return Response.json({ checkedAt: "2026-01-01T00:00:00.000Z", ok: true, checks: [] })
+      }
+      if (url.startsWith("/api/lineup")) {
+        if (!statusHasLineup(current)) return Response.json({ error: "not found" }, { status: 404 })
+        return Response.json({ channelId: null, entries: [], reserve: [], updatedAt: "", revision: 0 })
+      }
+      if (url.startsWith("/api/upcoming")) {
+        if (!statusHasLineup(current)) return Response.json({ error: "not found" }, { status: 404 })
+        return Response.json({ events: [], refreshedAt: null, stale: false })
+      }
+      return Response.json(current)
+    })
+    session.updateNightscreen = async () => {
+      current = store(true)
+      return { state: "ok", log: "build ok" }
+    }
+    await render(store(false), true)
+    const lineup = [...host.querySelectorAll("button")].find((button) => button.textContent?.includes("Lineup"))
+    await act(async () => {
+      lineup!.click()
+    })
+    expect(host.textContent).not.toContain("Couldn't load upcoming dates")
+    const update = [...host.querySelectorAll("button")].find((button) => button.textContent === "Update Nightscreen")
+    await act(async () => {
+      update!.click()
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 30))
+    })
+    expect(apiFetch.mock.calls.some((call) => String(call[0]).startsWith("/api/upcoming"))).toBe(true)
+    expect(host.textContent).toContain("No new seasons announced for your shelf yet.")
+    expect(host.textContent).not.toContain("Couldn't load upcoming dates")
   })
 })
