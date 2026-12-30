@@ -12,6 +12,7 @@ import {
   Shuffle,
   X,
 } from "lucide-react"
+import { LineupUpdateNotice, useLineupReady } from "@/components/lineup-update-notice"
 import { PosterArt } from "@/components/poster-art"
 import { UpcomingPanel } from "@/components/upcoming-panel"
 import { usePoll } from "@/hooks/use-poll"
@@ -70,6 +71,7 @@ export function LineupView({
 }) {
   const channelId = channel?.id ?? null
   const name = channelLabel(channel)
+  const lineupReady = useLineupReady(store)
   const [lineup, setLineup] = useState<Lineup | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
@@ -419,6 +421,8 @@ export function LineupView({
                 Loading lineup
               </p>
             </div>
+          ) : !lineupReady ? (
+            <LineupUpdateNotice />
           ) : loadError ? (
             <div className="ns-panel ns-lineup-empty" role="alert">
               <h3 className="ns-title">Couldn&apos;t load this lineup</h3>

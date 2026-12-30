@@ -9,6 +9,7 @@ import { Discover } from "@/components/discover"
 import { Drawer } from "@/components/drawer"
 import { Hero } from "@/components/hero"
 import { LineupView } from "@/components/lineup-view"
+import { LineupUpdateNotice, useLineupReady } from "@/components/lineup-update-notice"
 import { HostedStopNightscreen } from "@/components/install-guide"
 import { PhoneRemote } from "@/components/phone-remote"
 import { SettingsDrawer } from "@/components/settings"
@@ -77,6 +78,8 @@ function DashboardView({
   const [setupFailures, setSetupFailures] = useState(0)
   const [sending, startTransition] = useTransition()
   const session = useSession()
+  const lineupReady = useLineupReady(store)
+  const [holdLineupNotice, setHoldLineupNotice] = useState(false)
   const pending = sending || !!session?.paused
   // One drawer at a time over the canvas.
   const [drawer, setDrawer] = useState<"settings" | "add" | null>(null)
@@ -465,6 +468,13 @@ function DashboardView({
             <WifiOff className="size-4 shrink-0" aria-hidden />
             Lost connection, retrying…
           </p>
+        ) : null}
+
+        {session && ((!lineupReady && !lineupOpen) || holdLineupNotice) ? (
+          <LineupUpdateNotice
+            onUpdating={() => setHoldLineupNotice(true)}
+            onUpdated={() => setHoldLineupNotice(true)}
+          />
         ) : null}
 
         {lineupOpen ? (

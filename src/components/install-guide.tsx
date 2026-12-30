@@ -132,7 +132,8 @@ type Task = SetupAction | "tailscale" | "autostart"
 function InstallDialog({ onClose }: { onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null)
   // On the hosted site the transport finds Nightscreen and adds its own token.
-  const hosted = useSession() !== null
+  const session = useSession()
+  const hosted = session !== null
   const paused = usePaused()
   const [client] = useState(() => setupClient(hosted ? "localhost" : location.hostname))
   const [status, setStatus] = useState<SetupStatus | "checking" | "locked" | "offline">("checking")
@@ -147,6 +148,8 @@ function InstallDialog({ onClose }: { onClose: () => void }) {
   })
   const [pending, setPending] = useState<Task | null>(null)
   const [result, setResult] = useState<ActionResponse | null>(null)
+  const [updated, setUpdated] = useState(false)
+  const [lastTask, setLastTask] = useState<Task | null>(null)
   const [step, setStep] = useState<TailscaleInstallResponse | null>(null)
   const [error, setError] = useState("")
   const live = typeof status === "object" ? status : null
@@ -212,6 +215,8 @@ function InstallDialog({ onClose }: { onClose: () => void }) {
     setPending(task)
     setResult(null)
     setError("")
+    setUpdated(false)
+    setLastTask(task)
     try {
       if (task === "autostart") {
         const { autostart } = await client.autostart({ enabled: !live.autostart.enabled }, token)
@@ -219,6 +224,11 @@ function InstallDialog({ onClose }: { onClose: () => void }) {
       } else if (task === "tailscale") {
         setStep(null)
         setStep(await client.tailscale(token))
+      } else if (task === "update" && session?.updateNightscreen) {
+        setResult({ state: "running", log: "" })
+        const next = await session.updateNightscreen()
+        setResult(next)
+        setUpdated(next.state === "ok")
       } else {
         setResult(await client.action(task, token))
       }
@@ -336,6 +346,13 @@ function InstallDialog({ onClose }: { onClose: () => void }) {
           ))}
         </div>
         {error && <p role="alert" className="text-[var(--ns-warn)]">{error}</p>}
+        {pending === "update" ? (
+          <p role="status">Updating Nightscreen… This can take a few minutes. Leave this page open.</p>
+        ) : null}
+        {updated ? <p role="status">The update finished. Nightscreen is running again.</p> : null}
+        {lastTask === "update" && result?.state === "error" && pending !== "update" ? (
+          <p role="alert">The update didn&apos;t finish. Check the update log.</p>
+        ) : null}
         {result && (
           <details className={result.state === "error" ? "text-[var(--ns-warn)]" : ""}>
             <summary className="cursor-pointer">Action log · {result.state}</summary>
