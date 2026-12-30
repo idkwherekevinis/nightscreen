@@ -547,7 +547,7 @@ export async function updateNightscreen(): Promise<ActionResponse> {
   const pull = await run("git", ["-C", root, "pull", "--ff-only"], 120000)
   log.push(pull.log || "git pull")
   if (!pull.ok) return { state: "error", log: log.join("\n") }
-  const install = await run("npm", ["ci", "--no-audit", "--no-fund"], 300000)
+  const install = await run("npm", ["ci", "--include=dev", "--no-audit", "--no-fund"], 300000)
   log.push(install.log.split("\n").slice(-8).join("\n"))
   if (!install.ok) return { state: "error", log: log.join("\n") }
   const build = await run("npm", ["run", "build"], 300000)
