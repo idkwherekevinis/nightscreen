@@ -1177,6 +1177,10 @@ html.ns-lineup-open .ns-channel[aria-checked="true"] {
   margin-top: 2px;
 }
 
+.ns-lineup-episodes {
+  white-space: nowrap;
+}
+
 .ns-lineup-now,
 .ns-lineup-added {
   flex: none;
