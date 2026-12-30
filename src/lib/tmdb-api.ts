@@ -16,7 +16,7 @@ async function request(path: string, key: Credentials) {
   const headers = new Headers()
   if ("apiKey" in key) url.searchParams.set("api_key", key.apiKey)
   else headers.set("Authorization", `Bearer ${key.token}`)
-  const res = await fetch(url, { headers, signal: AbortSignal.timeout(8000), redirect: "error" })
+  const res = await fetch(url, { headers, signal: AbortSignal.timeout(8000), redirect: "manual" })
   if (!res.ok) throw new Error(`TMDB failed (${res.status})`)
   const data: unknown = await res.json()
   if (!data || typeof data !== "object") throw new Error("Invalid TMDB response")
