@@ -77,6 +77,10 @@ describe("TMDB key field", () => {
     expect(host.textContent).toContain("remove")
     expect(host.querySelector("input")).toBeNull()
     expect(host.textContent).not.toContain("secret")
+    const actions = host.querySelector(".ns-tmdb-actions") as HTMLElement
+    expect(actions).not.toBeNull()
+    expect([...actions.querySelectorAll("button")].map((button) => button.textContent)).toEqual(["replace", "remove"])
+    expect(actions.previousElementSibling?.textContent).toBe("key saved")
   })
 
   it("keeps the typed value and shows that the key didn't work", async () => {

@@ -575,6 +575,7 @@ try {
     await dialog.getByRole("button", { name: "Save" }).click()
     await snap(page, `tmdb-${width}-saving`)
     await dialog.getByText("key saved").waitFor()
+    await page.locator(".ns-tmdb-actions").scrollIntoViewIfNeeded()
     await snap(page, `tmdb-${width}-saved`)
     await dialog.getByRole("button", { name: "replace" }).click()
     await dialog.getByLabel("TMDB key").fill("bad-key")
@@ -593,7 +594,7 @@ try {
     await dialog.getByLabel("TMDB key").fill("good-key")
     await dialog.getByRole("button", { name: "Save" }).click()
     await dialog.getByText("key saved").waitFor()
-    await dialog.getByText("key saved").scrollIntoViewIfNeeded()
+    await page.locator(".ns-tmdb-actions").scrollIntoViewIfNeeded()
     await snap(page, "tmdb-1440-saved")
     await ctx.close()
   }

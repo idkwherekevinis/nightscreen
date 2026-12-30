@@ -69,11 +69,13 @@ export function TmdbKeyField() {
         <Label htmlFor={id}>
           TMDB key <span className="font-normal text-[var(--ns-muted)]">optional</span>
         </Label>
-        <p id={id} className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-[var(--ns-muted)]">
-          <span>key saved</span>
+        <p id={id} className="text-sm text-[var(--ns-muted)]">
+          key saved
+        </p>
+        <div className="ns-tmdb-actions">
           <button
             type="button"
-            className="ns-tmdb-text min-h-11 text-[var(--ns-link)] underline underline-offset-4"
+            className="ns-tmdb-action min-h-11 text-[var(--ns-link)] underline underline-offset-4"
             disabled={paused || saving}
             onClick={() => {
               setMode("replace")
@@ -85,13 +87,13 @@ export function TmdbKeyField() {
           </button>
           <button
             type="button"
-            className="ns-tmdb-text min-h-11 text-[var(--ns-link)] underline underline-offset-4"
+            className="ns-tmdb-action min-h-11 text-[var(--ns-link)] underline underline-offset-4"
             disabled={paused || saving}
             onClick={() => void save("")}
           >
             remove
           </button>
-        </p>
+        </div>
       </div>
     )
   }

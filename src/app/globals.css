@@ -1722,6 +1722,20 @@ html.ns-lineup-open .ns-channel[aria-checked="true"] {
   flex: none;
 }
 
+.ns-tmdb-actions {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: nowrap;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px;
+}
+
+.ns-tmdb-action {
+  min-height: 44px;
+  width: auto;
+}
+
 @media (max-width: 1379px) and (min-width: 1200px) {
   .ns-lineup-grid {
     grid-template-columns: minmax(0, 1fr) 290px;
