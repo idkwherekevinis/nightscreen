@@ -4,7 +4,8 @@ import { act, createElement } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { LineupView } from "@/components/lineup-view"
-import { UpcomingPanel } from "@/components/upcoming-panel"
+import { UpcomingPanel, eventKey } from "@/components/upcoming-panel"
+import type { UpcomingEvent } from "@/lib/lineup-contract"
 import type { Lineup, LineupEntry } from "@/lib/lineup-contract"
 import { DEFAULT_STORE, type AppStore } from "@/lib/types"
 
@@ -186,6 +187,30 @@ describe("lineup view saves", () => {
     expect(body.entries.map((row: { id: string }) => row.id)).toEqual(["a", "c", "b"])
   })
 
+  it("offers the same undo notice after a reorder and restores the previous order", async () => {
+    await renderLineup()
+    const handle = host.querySelector('[data-focus="handle-c"]') as HTMLButtonElement
+    await act(async () => {
+      handle.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true }))
+    })
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 20))
+    })
+    expect(host.querySelector(".ns-lineup-notice")?.textContent).toMatch(/Moved Vinland Saga/)
+    const undo = host.querySelector('[data-focus="undo"]') as HTMLButtonElement
+    expect(undo).not.toBeNull()
+    await act(async () => {
+      undo.click()
+    })
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 20))
+    })
+    const puts = apiFetch.mock.calls.filter((call) => call[1]?.method === "PUT")
+    const body = JSON.parse(String(puts.at(-1)![1].body))
+    expect(body.entries.map((row: { id: string }) => row.id)).toEqual(["a", "b", "c"])
+    expect(host.querySelector('[data-key="b"]')).not.toBeNull()
+  })
+
   it("PUTs an inserted show as showId and source", async () => {
     await renderLineup()
     await act(async () => {
@@ -294,6 +319,14 @@ describe("fix match", () => {
     await act(async () => {
       fix.click()
     })
+    expect(host.textContent).toContain("Type a title to search.")
+    expect(host.textContent).not.toContain('No shows match ""')
+    const search = host.querySelector("#lt-match-search") as HTMLInputElement
+    await act(async () => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set
+      setter?.call(search, "Vinland")
+      search.dispatchEvent(new Event("input", { bubbles: true }))
+    })
     await act(async () => {
       await new Promise((r) => setTimeout(r, 250))
     })
@@ -353,6 +386,12 @@ describe("fix match", () => {
     await act(async () => {
       fix.click()
     })
+    const search = host.querySelector("#lt-match-search") as HTMLInputElement
+    await act(async () => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set
+      setter?.call(search, "Vinland")
+      search.dispatchEvent(new Event("input", { bubbles: true }))
+    })
     await act(async () => {
       await new Promise((r) => setTimeout(r, 250))
     })
@@ -377,5 +416,50 @@ describe("fix match", () => {
     })
     const puts = apiFetch.mock.calls.filter((call) => String(call[0]).includes("/api/upcoming/match/three") && call[1]?.method === "PUT")
     expect(JSON.parse(String(puts.at(-1)![1].body))).toEqual({ catalogId: null })
+  })
+
+  it("keeps a same-day season start and finale distinct", async () => {
+    const start: UpcomingEvent = {
+      showId: "three",
+      imdbId: "three",
+      title: "Vinland Saga",
+      season: 3,
+      date: "2027-01-02",
+      precision: "day",
+      matchOverridden: false,
+      catalogId: "three",
+    }
+    const finale: UpcomingEvent = { ...start, finale: true }
+    expect(eventKey(start)).not.toBe(eventKey(finale))
+
+    const errors: string[] = []
+    const spy = vi.spyOn(console, "error").mockImplementation((...args: unknown[]) => {
+      errors.push(args.map(String).join(" "))
+    })
+    apiFetch.mockImplementation(async (input: unknown) => {
+      const url = String(input)
+      if (url.startsWith("/api/upcoming")) {
+        return json({ events: [start, finale], refreshedAt: "2026-12-29T08:00:00.000Z", stale: false })
+      }
+      return json({ results: [] })
+    })
+    await act(async () => {
+      root.render(createElement(UpcomingPanel, { store, now: new Date("2026-12-29T19:00:00Z"), onNotice() {} }))
+    })
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 20))
+    })
+    const menus = [...host.querySelectorAll(".ns-up-more")]
+    expect(menus).toHaveLength(2)
+    await act(async () => {
+      ;(menus[0] as HTMLButtonElement).click()
+    })
+    const fix = [...host.querySelectorAll('[role="menuitem"]')].find((el) => el.textContent === "Fix match") as HTMLButtonElement
+    await act(async () => {
+      fix.click()
+    })
+    expect(host.querySelectorAll(".ns-match")).toHaveLength(1)
+    expect(errors.some((line) => /same key|unique "key"/i.test(line))).toBe(false)
+    spy.mockRestore()
   })
 })

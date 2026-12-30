@@ -249,9 +249,13 @@ export function LineupView({
     if (!lineup || from === to) return
     const request = reorderLineup(lineup, from, to)
     const nextEntries = movePreview(lineup.entries, from, to)
-    apply(request, { ...lineup, entries: nextEntries })
     const row = nextEntries[to]
-    announce(`${showOf(row.showId)?.name ?? "Title"} moved to position ${to + 1}, starting at ${formatClock(starts[to] ?? row.startsAt)}.`)
+    const name = showOf(row.showId)?.name ?? "Title"
+    apply(
+      request,
+      { ...lineup, entries: nextEntries },
+      `Moved ${name} to position ${to + 1}, starting at ${formatClock(starts[to] ?? row.startsAt)}.`,
+    )
   }
 
   const pickerShows = useMemo(() => {
@@ -402,8 +406,8 @@ export function LineupView({
 
           {loading ? (
             <div className="ns-lineup-list ns-lineup-loading" aria-hidden>
-              {Array.from({ length: 6 }, (_, i) => (
-                <div key={i} className="ns-up-event">
+              {["lineup-loading-1", "lineup-loading-2", "lineup-loading-3", "lineup-loading-4", "lineup-loading-5", "lineup-loading-6"].map((id) => (
+                <div key={id} className="ns-up-event">
                   <span className="ns-skel ns-skel-poster" />
                   <span className="ns-skel-lines">
                     <span className="ns-skel" />

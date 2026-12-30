@@ -379,6 +379,7 @@ body,
   font-weight: 500;
   letter-spacing: 0.2em;
   text-transform: uppercase;
+  white-space: nowrap;
   color: var(--ns-muted);
   background-color: var(--ns-panel);
 }
@@ -528,7 +529,7 @@ body,
   display: inline-flex;
   align-items: center;
   gap: 0.5rem;
-  min-height: 2.25rem;
+  min-height: 2.75rem;
   padding: 0.25rem 0.9rem;
   border: 1.5px solid var(--ns-line);
   border-radius: 999px;
@@ -1038,11 +1039,16 @@ html.ns-lineup-open .ns-channel[aria-checked="true"] {
 }
 
 .ns-lineup-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
   color: var(--ns-link);
   font-size: 14px;
   text-decoration: underline;
   text-underline-offset: 3px;
-  padding: 4px 0;
+  padding: 4px 8px;
 }
 
 .ns-lineup-link:hover {
@@ -1203,6 +1209,7 @@ html.ns-lineup-open .ns-channel[aria-checked="true"] {
   border: 0;
   width: 120px;
   margin-top: 6px;
+  margin-bottom: 6px;
 }
 
 .ns-lineup-duration {
@@ -1383,7 +1390,7 @@ html.ns-lineup-open .ns-channel[aria-checked="true"] {
   display: flex;
   align-items: center;
   gap: 8px;
-  min-height: 40px;
+  min-height: 44px;
   padding: 0 12px;
   border: 1.5px solid var(--input);
   border-radius: 12px;
@@ -1394,12 +1401,13 @@ html.ns-lineup-open .ns-channel[aria-checked="true"] {
 .ns-lineup-search input {
   width: 100%;
   min-width: 0;
+  min-height: 44px;
   background: transparent;
   border: 0;
   outline: none;
   color: var(--ns-ink);
   font-size: 14px;
-  padding: 8px 0;
+  padding: 0;
 }
 
 .ns-lineup-scopes {
@@ -1567,11 +1575,26 @@ html.ns-lineup-open .ns-channel[aria-checked="true"] {
 }
 
 .ns-match {
-  flex: 0 0 100%;
+  flex: 1 1 100%;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  overflow: hidden;
   padding: 12px;
   border: 1px solid var(--ns-line);
   border-radius: 12px;
   background: var(--ns-panel-2);
+}
+
+.ns-match .ns-match-choice > span {
+  min-width: 0;
+  flex: 1;
+}
+
+.ns-match .ns-lineup-name,
+.ns-match .ns-lineup-meta {
+  max-width: 100%;
 }
 
 .ns-match h4 {
@@ -1828,7 +1851,7 @@ html.ns-lineup-open .ns-channel[aria-checked="true"] {
   }
 
   .ns-lineup-row {
-    grid-template-columns: 32px 34px minmax(0, 1fr) 88px;
+    grid-template-columns: 44px 34px minmax(0, 1fr) 88px;
     gap: 8px;
     min-height: 80px;
     padding: 14px 4px 14px 0;
@@ -1840,7 +1863,7 @@ html.ns-lineup-open .ns-channel[aria-checked="true"] {
 
   .ns-lineup-handle,
   .ns-lineup-playing-icon {
-    width: 32px;
+    width: 44px;
     height: 56px;
   }
 
@@ -1859,9 +1882,18 @@ html.ns-lineup-open .ns-channel[aria-checked="true"] {
     height: 51px;
   }
 
+  .ns-lineup-name-line {
+    flex-wrap: wrap;
+    row-gap: 2px;
+  }
+
   .ns-lineup-name {
     font-size: 14.5px;
     white-space: normal;
+    overflow: visible;
+    text-overflow: clip;
+    min-width: min-content;
+    max-width: 100%;
   }
 
   .ns-lineup-swap,
@@ -1910,7 +1942,7 @@ html.ns-lineup-open .ns-channel[aria-checked="true"] {
   }
 
   .ns-up-more {
-    width: 40px;
+    width: 44px;
     height: 44px;
   }
 
