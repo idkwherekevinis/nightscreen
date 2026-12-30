@@ -54,7 +54,7 @@
     "tailwindcss": "^4",
     "typescript": "^5",
     "vite": "^7.3.8",
-    "vitest": "^3.2.7"
+    "vitest": "^5.1.2"
   },
   "build": {
     "appId": "io.github.idkwherekevinis.nightscreen",
