@@ -15,12 +15,14 @@ function nightscreen() {
     versionStatus: 200,
     status: () => Response.json(STATUS),
     write: () => Response.json({ policy: {} }) as Response,
+    update: () => Response.json({ state: "ok", log: "build ok" }) as Response | Promise<Response>,
     receipt: { state: "not_received" } as object,
   }
   const calls = fakeFetch(({ url, init }) => {
     if (!server.up || url.port !== "3847") return refused()
     if (url.pathname === "/api/version") return Response.json(server.version, { status: server.versionStatus })
     if (url.pathname === "/api/status") return server.status()
+    if (url.pathname === "/api/setup/update") return server.update()
     if (url.pathname.startsWith("/api/requests/")) return Response.json(server.receipt)
     if (init.method) return server.write()
     return apiError(404, "not_found")
@@ -353,5 +355,129 @@ describe("with the dashboard open", () => {
     await connection.transport("/api/status")
     await settle()
     expect(connection.store.get()).toMatchObject({ view: "dashboard", link: "outdated" })
+  })
+})
+
+describe("hosted update", () => {
+  it("keeps waiting past a minute while the rebuild is still going, then succeeds after the restart", async () => {
+    const { server, connection } = await opened()
+    let finish: (value: Response) => void = () => undefined
+    server.update = () => new Promise((resolve) => {
+      finish = resolve
+    })
+    let settled = false
+    const done = connection.runUpdate().then((result) => {
+      settled = true
+      return result
+    })
+    await vi.advanceTimersByTimeAsync(70_000)
+    expect(settled).toBe(false)
+    finish(Response.json({ state: "ok", log: "build ok" }))
+    await settle()
+    expect(settled).toBe(false)
+    await vi.advanceTimersByTimeAsync(800)
+    expect(settled).toBe(false)
+    server.up = false
+    await vi.advanceTimersByTimeAsync(1500)
+    expect(settled).toBe(false)
+    server.up = true
+    await vi.advanceTimersByTimeAsync(4000)
+    await expect(done).resolves.toMatchObject({ state: "ok" })
+  })
+
+  it("does not treat a dropped POST as success while the old copy is still up", async () => {
+    const { server, connection } = await opened()
+    server.update = () => Promise.reject(new TypeError("Failed to fetch"))
+    let settled = false
+    const done = connection.runUpdate().then((result) => {
+      settled = true
+      return result
+    })
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(settled).toBe(false)
+    expect(server.up).toBe(true)
+    await vi.advanceTimersByTimeAsync(15 * 60_000)
+    await expect(done).resolves.toMatchObject({ state: "error" })
+  })
+
+  it("keeps waiting when the update is already in progress", async () => {
+    const { server, connection } = await opened()
+    server.update = () => apiError(409, "request_in_progress")
+    let settled = false
+    const done = connection.runUpdate().then((result) => {
+      settled = true
+      return result
+    })
+    await settle()
+    expect(settled).toBe(false)
+    server.up = false
+    await vi.advanceTimersByTimeAsync(2000)
+    server.up = true
+    server.status = () => Response.json({ ...STATUS, policy: { lineupHours: 4 } })
+    await vi.advanceTimersByTimeAsync(4000)
+    await expect(done).resolves.toMatchObject({ state: "ok" })
+  })
+
+  it("does not treat lineupHours as success when the copy already had lineup", async () => {
+    const { server, connection } = await opened()
+    server.status = () => Response.json({ ...STATUS, policy: { lineupHours: 4 } })
+    server.update = () => Promise.reject(new TypeError("Failed to fetch"))
+    let settled = false
+    const done = connection.runUpdate().then((result) => {
+      settled = true
+      return result
+    })
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(settled).toBe(false)
+    await vi.advanceTimersByTimeAsync(15 * 60_000)
+    await expect(done).resolves.toMatchObject({ state: "error" })
+  })
+
+  it("does not treat request_in_progress as success on a copy that already had lineup", async () => {
+    const { server, connection } = await opened()
+    server.status = () => Response.json({ ...STATUS, policy: { lineupHours: 4 } })
+    server.update = () => apiError(409, "request_in_progress")
+    let settled = false
+    const done = connection.runUpdate().then((result) => {
+      settled = true
+      return result
+    })
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(settled).toBe(false)
+    server.up = false
+    await vi.advanceTimersByTimeAsync(2000)
+    server.up = true
+    await vi.advanceTimersByTimeAsync(4000)
+    await expect(done).resolves.toMatchObject({ state: "ok" })
+  })
+
+  it("does not start a second update while one is already running", async () => {
+    const { server, calls, connection } = await opened()
+    server.update = () => new Promise(() => undefined)
+    const first = connection.runUpdate()
+    const second = connection.runUpdate()
+    await settle()
+    expect(calls.filter((call) => call.url.endsWith("/api/setup/update") && call.method === "POST")).toHaveLength(1)
+    void first
+    void second
+  })
+
+  it("shows a failure when the update itself fails", async () => {
+    const { server, connection } = await opened()
+    server.update = () => Response.json({ state: "error", log: "git pull failed" }, { status: 500 })
+    const done = connection.runUpdate()
+    await settle()
+    await expect(done).resolves.toEqual({ state: "error", log: "git pull failed" })
+  })
+
+  it("shows a failure when the app never comes back", async () => {
+    const { server, connection } = await opened()
+    server.update = () => {
+      server.up = false
+      return Promise.reject(new TypeError("Failed to fetch"))
+    }
+    const done = connection.runUpdate()
+    await vi.advanceTimersByTimeAsync(15 * 60_000 + 2000)
+    await expect(done).resolves.toMatchObject({ state: "error" })
   })
 })

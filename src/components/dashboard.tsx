@@ -9,6 +9,7 @@ import { Discover } from "@/components/discover"
 import { Drawer } from "@/components/drawer"
 import { Hero } from "@/components/hero"
 import { LineupView } from "@/components/lineup-view"
+import { LineupUpdateNotice, useLineupReady } from "@/components/lineup-update-notice"
 import { HostedStopNightscreen } from "@/components/install-guide"
 import { PhoneRemote } from "@/components/phone-remote"
 import { SettingsDrawer } from "@/components/settings"
@@ -77,6 +78,9 @@ function DashboardView({
   const [setupFailures, setSetupFailures] = useState(0)
   const [sending, startTransition] = useTransition()
   const session = useSession()
+  const lineupReady = useLineupReady(store)
+  const [lineupUpdate, setLineupUpdate] = useState<"idle" | "working" | "ok" | "error">("idle")
+  const [lineupUpdateLog, setLineupUpdateLog] = useState("")
   const pending = sending || !!session?.paused
   // One drawer at a time over the canvas.
   const [drawer, setDrawer] = useState<"settings" | "add" | null>(null)
@@ -467,12 +471,33 @@ function DashboardView({
           </p>
         ) : null}
 
+        {session && (!lineupReady || lineupUpdate !== "idle") ? (
+          <LineupUpdateNotice
+            phase={lineupUpdate}
+            log={lineupUpdateLog}
+            onUpdate={() => {
+              if (!session.updateNightscreen || lineupUpdate === "working") return
+              setLineupUpdate("working")
+              setLineupUpdateLog("")
+              void session
+                .updateNightscreen()
+                .then((result) => {
+                  setLineupUpdateLog(result.log)
+                  setLineupUpdate(result.state === "ok" ? "ok" : "error")
+                  if (result.state === "ok") void refreshStatus()
+                })
+                .catch(() => setLineupUpdate("error"))
+            }}
+          />
+        ) : null}
+
         {lineupOpen ? (
           <LineupView
             key={channel?.id ?? "everything"}
             store={store}
             channel={channel}
             hours={lineupHoursOf((store.policy as { lineupHours?: unknown }).lineupHours)}
+            lineupReady={lineupReady}
             onBack={() => setLineupView(false)}
             onStart={() => runAction("start")}
             onAddTitles={() => setDrawer("add")}

@@ -59,6 +59,7 @@ export function LineupView({
   onStart,
   onAddTitles,
   onChooseShelf,
+  lineupReady = true,
 }: {
   store: AppStore
   channel: Channel | null
@@ -67,6 +68,7 @@ export function LineupView({
   onStart: () => void
   onAddTitles: () => void
   onChooseShelf: () => void
+  lineupReady?: boolean
 }) {
   const channelId = channel?.id ?? null
   const name = channelLabel(channel)
@@ -117,15 +119,15 @@ export function LineupView({
     }
   }, [channelId])
 
-  usePoll(() => load(), 15000)
+  usePoll(() => load(), 15000, { enabled: lineupReady })
   usePoll(() => setNow(Date.now()), 30000)
 
   const hoursSeen = useRef(hours)
   useEffect(() => {
     if (hoursSeen.current === hours) return
     hoursSeen.current = hours
-    void load()
-  }, [hours, load])
+    if (lineupReady) void load()
+  }, [hours, load, lineupReady])
 
   useEffect(() => {
     titleRef.current?.focus({ preventScroll: true })
@@ -404,7 +406,9 @@ export function LineupView({
             </span>
           </div>
 
-          {loading ? (
+          {!lineupReady ? (
+            <p className="text-sm text-[var(--ns-muted)]">Update Nightscreen to load this lineup.</p>
+          ) : loading ? (
             <div className="ns-lineup-list ns-lineup-loading" aria-hidden>
               {["lineup-loading-1", "lineup-loading-2", "lineup-loading-3", "lineup-loading-4", "lineup-loading-5", "lineup-loading-6"].map((id) => (
                 <div key={id} className="ns-up-event">
@@ -776,6 +780,7 @@ export function LineupView({
         <UpcomingPanel
           store={store}
           now={new Date(now)}
+          enabled={lineupReady}
           onNotice={(text, undo) => setNotice({ text, undo })}
         />
       </div>

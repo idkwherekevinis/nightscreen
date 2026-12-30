@@ -43,6 +43,7 @@ export function App({ connection, page }: { connection: ConnectionController; pa
               banner:
                 banner(state, writes, connection) ??
                 (state.forgetful ? <Forgetful /> : null),
+              updateNightscreen: () => connection.runUpdate(),
             }}
           >
             {page === "remote" ? (

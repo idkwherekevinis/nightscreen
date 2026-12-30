@@ -1,6 +1,7 @@
 "use client"
 
 import { createContext, useContext, type ReactNode } from "react"
+import type { ActionResponse } from "@/lib/setup-contract"
 
 /** What the hosted site adds around the dashboard. Null on the local pages. */
 export type Session = {
@@ -12,6 +13,8 @@ export type Session = {
   address: string
   /** The connection message, or null when there is nothing to say. */
   banner: ReactNode
+  /** Pull, rebuild and wait until this copy is running again. */
+  updateNightscreen?: () => Promise<ActionResponse>
 }
 
 export const SessionContext = createContext<Session | null>(null)

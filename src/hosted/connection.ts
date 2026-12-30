@@ -4,7 +4,8 @@
  */
 import { NOT_SENT, UNCONFIRMED, readApiError, type ApiTransport } from "@/lib/api"
 import type { HostedStatus, WriteReceipt } from "@/lib/local-api-contract"
-import { SETUP_TOKEN_HEADER } from "@/lib/setup-contract"
+import { statusHasLineup } from "@/lib/lineup-ready"
+import { SETUP_TOKEN_HEADER, type ActionResponse } from "@/lib/setup-contract"
 import {
   API_VERSION_HEADER,
   CLIENT_API_VERSION,
@@ -72,6 +73,11 @@ const LOAD_MS = 5000
 const READ_MS = 15_000
 /** Starting playback looks for a stream first, which can be slow. */
 const WRITE_MS = 60_000
+/** git pull, npm ci and the production build on an older copy. */
+export const UPDATE_MS = 15 * 60_000
+const UPDATE_POLL_MS = 2000
+/** After `ok`, the old copy waits 800ms, then 1.5s more before starting again. */
+export const UPDATE_RESTART_MS = 15_000
 const PROBE_MS = 4000
 const LONG_MS = 2 * 60_000
 const SLOW_MS = 10_000
@@ -100,6 +106,7 @@ export function createConnection({ phone }: { phone: boolean }) {
   let waitingSince = 0
   let cspBlocked = false
   const liveness = createLiveness({ probe, onAnswer })
+  let updateJob: Promise<ActionResponse> | null = null
 
   // Here rather than at each patch, so no change of screen can forget it.
   store.subscribe(() => {
@@ -313,7 +320,8 @@ export function createConnection({ phone }: { phone: boolean }) {
 
     let res: Response
     try {
-      const limit = AbortSignal.timeout(isWrite ? WRITE_MS : READ_MS)
+      const update = isWrite && path.split("?")[0] === "/api/setup/update"
+      const limit = AbortSignal.timeout(update ? UPDATE_MS : isWrite ? WRITE_MS : READ_MS)
       const answer = await fetchLocal(found.base + path, {
         ...init,
         body,
@@ -351,6 +359,94 @@ export function createConnection({ phone }: { phone: boolean }) {
       if (code === "api_incompatible") void check("auto")
     }
     return res
+  }
+
+  async function waitForUpdate(): Promise<ActionResponse> {
+    const { found } = store.get()
+    if (!found) return { state: "error", log: "Nightscreen isn't connected." }
+    const base = found.base
+    const started = Date.now()
+    const before = await readStatus()
+    const lineupWasMissing = before !== null && !statusHasLineup(before)
+    let sawDown = false
+    let dropped = false
+    let inProgress = false
+    let okAt = 0
+    let postSettled = false
+    const job: { finished: ActionResponse | null } = { finished: null }
+
+    const post = fetchLocal(`${base}/api/setup/update`, {
+      method: "POST",
+      headers: {
+        ...headers(base),
+        "Content-Type": "application/json",
+        "Idempotency-Key": crypto.randomUUID(),
+      },
+      body: "{}",
+      signal: AbortSignal.timeout(UPDATE_MS),
+    })
+      .then(async (res) => {
+        const body = (await res.json().catch(() => null)) as
+          | (ActionResponse & { error?: { message?: string } })
+          | null
+        if (readApiError(body)?.code === "request_in_progress") {
+          inProgress = true
+          return
+        }
+        if (body?.state === "error" || !res.ok || body?.state !== "ok") {
+          job.finished = {
+            state: "error",
+            log: body?.log || readApiError(body)?.message || "The update didn't finish.",
+          }
+          return
+        }
+        job.finished = { state: "ok", log: body.log ?? "" }
+        okAt = Date.now()
+      })
+      .catch(() => {
+        // A dropped POST is not proof the copy went down or that the update ran.
+        dropped = true
+      })
+      .finally(() => {
+        postSettled = true
+      })
+
+    while (Date.now() - started < UPDATE_MS) {
+      if (job.finished?.state === "error") return job.finished
+      const alive = await answers(base)
+      if (postSettled && !alive) sawDown = true
+      if (alive && (await updateCameBack())) {
+        await check("auto")
+        return job.finished ?? { state: "ok", log: "" }
+      }
+      await (postSettled
+        ? wait(UPDATE_POLL_MS)
+        : Promise.race([wait(UPDATE_POLL_MS), post.then(() => undefined, () => undefined)]))
+    }
+    await post.catch(() => undefined)
+    return { state: "error", log: job.finished?.log || "The update didn't finish. Nightscreen didn't come back." }
+
+    async function updateCameBack(): Promise<boolean> {
+      if (job.finished?.state === "ok") {
+        return sawDown || Date.now() - okAt >= UPDATE_RESTART_MS
+      }
+      if (!dropped && !inProgress) return false
+      if (sawDown) return true
+      return lineupWasMissing && statusHasLineup(await readStatus())
+    }
+
+    async function readStatus(): Promise<unknown> {
+      try {
+        const res = await fetchLocal(`${base}/api/status`, {
+          headers: headers(base),
+          signal: AbortSignal.timeout(PROBE_MS),
+        })
+        if (!res.ok) return null
+        return await res.json()
+      } catch {
+        return null
+      }
+    }
   }
 
   function wake() {
@@ -431,7 +527,31 @@ export function createConnection({ phone }: { phone: boolean }) {
         return null // Expected while it restarts.
       }
     },
+    /**
+     * Older copies run a synchronous update that can last several minutes.
+     * Keep waiting while that rebuild is going, then until the app answers again.
+     */
+    async runUpdate(): Promise<ActionResponse> {
+      if (updateJob) return updateJob
+      updateJob = waitForUpdate().finally(() => {
+        updateJob = null
+      })
+      return updateJob
+    },
   }
+}
+
+async function answers(base: string): Promise<boolean> {
+  try {
+    const res = await fetchLocal(`${base}/api/version`, { signal: AbortSignal.timeout(PROBE_MS) })
+    return res.ok
+  } catch {
+    return false
+  }
+}
+
+function wait(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms))
 }
 
 export type ConnectionController = ReturnType<typeof createConnection>
