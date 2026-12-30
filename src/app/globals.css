@@ -1203,6 +1203,7 @@ html.ns-lineup-open .ns-channel[aria-checked="true"] {
   border: 0;
   width: 120px;
   margin-top: 6px;
+  margin-bottom: 6px;
 }
 
 .ns-lineup-duration {
@@ -1859,9 +1860,18 @@ html.ns-lineup-open .ns-channel[aria-checked="true"] {
     height: 51px;
   }
 
+  .ns-lineup-name-line {
+    flex-wrap: wrap;
+    row-gap: 2px;
+  }
+
   .ns-lineup-name {
     font-size: 14.5px;
     white-space: normal;
+    overflow: visible;
+    text-overflow: clip;
+    min-width: min-content;
+    max-width: 100%;
   }
 
   .ns-lineup-swap,
