@@ -1,7 +1,7 @@
 // nightscreen.wherekevin.is: the static site in ./dist, which talks to the
 // Nightscreen running on the visitor's computer (src/lib/setup.ts trusts this
 // origin for CORS).
-import { seasonDates, seriesMatches, validSeriesId } from "../src/lib/tmdb-api"
+import { seasonDates, seriesMatches, tmdbCredentials, validSeriesId } from "../src/lib/tmdb-api"
 
 // The install scripts, served from main so the one-liners never go stale.
 const SCRIPTS = {
@@ -75,7 +75,7 @@ async function tmdb(req, env, ctx) {
   try {
     const lookup = search ? seriesMatches : seasonDates
     const key = env.TMDB_API_KEY
-    const auth = /^[a-f0-9]{32}$/i.test(key) ? { apiKey: key } : { token: key }
+    const auth = tmdbCredentials(key)
     const response = Response.json(await lookup(value, auth), {
       headers: { ...SECURITY, "cache-control": "public, max-age=86400" },
     })

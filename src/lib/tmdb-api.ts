@@ -3,6 +3,10 @@ import type { UpcomingEvent, UpcomingMatch } from "./lineup-contract"
 export type SeasonDate = Pick<UpcomingEvent, "season" | "date" | "precision" | "finale">
 type Credentials = { apiKey: string } | { token: string }
 
+export function tmdbCredentials(key: string): Credentials {
+  return /^[a-f0-9]{32}$/i.test(key) ? { apiKey: key } : { token: key }
+}
+
 export function validSeriesId(id: string) {
   return /^(tt\d{1,12}|tmdb:[1-9]\d{0,11})$/.test(id)
 }

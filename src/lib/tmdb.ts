@@ -1,5 +1,5 @@
 import type { UpcomingMatch } from "./lineup-contract"
-import { seasonDates, seriesMatches, validSeriesId, type SeasonDate } from "./tmdb-api"
+import { seasonDates, seriesMatches, tmdbCredentials, validSeriesId, type SeasonDate } from "./tmdb-api"
 
 export type { SeasonDate }
 
@@ -15,13 +15,13 @@ async function proxy(path: string) {
 
 export async function tmdbUpcoming(id: string, key?: string): Promise<SeasonDate[]> {
   if (!validSeriesId(id)) return []
-  if (key) return seasonDates(id, { token: key })
+  if (key) return seasonDates(id, tmdbCredentials(key))
   return proxy(`upcoming?${new URLSearchParams({ imdb: id })}`)
 }
 
 export async function searchTmdb(q: string, key?: string): Promise<UpcomingMatch[]> {
   const query = q.trim()
   if (!query || query.length > 200) return []
-  if (key) return seriesMatches(query, { token: key })
+  if (key) return seriesMatches(query, tmdbCredentials(key))
   return proxy(`search?${new URLSearchParams({ q: query })}`)
 }

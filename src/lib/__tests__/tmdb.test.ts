@@ -93,6 +93,41 @@ it("uses hosted lookup without a key and sends a personal token only to TMDB", a
   expect(fetch.mock.calls[1][1].headers.get("authorization")).toBe("Bearer personal")
 })
 
+it("sends a personal v3 key as api_key for upcoming and search", async () => {
+  const key = "c".repeat(32)
+  const fetch = vi.fn(async (url: URL, init: RequestInit) => {
+    expect(url.searchParams.get("api_key")).toBe(key)
+    expect(new Headers(init.headers).get("authorization")).toBeNull()
+    if (url.pathname === "/3/tv/42") {
+      return Response.json({
+        seasons: [],
+        next_episode_to_air: { episode_type: "finale", season_number: 2, air_date: "2031-02-12" },
+      })
+    }
+    if (url.pathname === "/3/search/tv") {
+      return Response.json({ results: [{ id: 42, name: "A & B", first_air_date: "2027-03-12", poster_path: "/a.jpg" }] })
+    }
+    throw new Error("Unexpected URL")
+  })
+  vi.stubGlobal("fetch", fetch)
+  expect(await tmdbUpcoming("tmdb:42", key)).toEqual([
+    { season: 2, date: "2031-02-12", precision: "day", finale: true },
+  ])
+  expect(await searchTmdb("A & B", key)).toEqual([
+    { catalogId: "tmdb:42", title: "A & B", year: 2027, poster: "https://image.tmdb.org/t/p/w185/a.jpg" },
+  ])
+})
+
+it("sends a personal v4 token as Bearer for search", async () => {
+  const fetch = vi.fn(async (url: URL, init: RequestInit) => {
+    expect(url.searchParams.get("api_key")).toBeNull()
+    expect(new Headers(init.headers).get("authorization")).toBe("Bearer personal")
+    return Response.json({ results: [] })
+  })
+  vi.stubGlobal("fetch", fetch)
+  expect(await searchTmdb("A & B", "personal")).toEqual([])
+})
+
 it("returns the same catalog matches for direct and hosted searches", async () => {
   const get = hosted("worker-token")
   vi.stubGlobal("fetch", async (url: URL | string) => {

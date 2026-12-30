@@ -9,6 +9,7 @@ import { rejectCrossSite } from "@/lib/request-guard"
 import { effectiveBinge } from "@/lib/show-settings"
 import { readStore, updateStore } from "@/lib/store"
 import { setStayAwake } from "@/lib/stremio"
+import { tmdbCredentials } from "@/lib/tmdb-api"
 import type { PlaybackPolicy } from "@/lib/types"
 
 export const runtime = "nodejs"
@@ -19,9 +20,14 @@ export const GET = hostedRoute(async () => {
   return Response.json({ policy: publicPolicy(store.policy) })
 })
 
-async function validToken(token: string) {
-  const response = await fetch("https://api.themoviedb.org/3/configuration", {
-    headers: { Authorization: `Bearer ${token}` },
+async function validToken(key: string) {
+  const credentials = tmdbCredentials(key)
+  const url = new URL("https://api.themoviedb.org/3/configuration")
+  const headers: Record<string, string> = {}
+  if ("apiKey" in credentials) url.searchParams.set("api_key", credentials.apiKey)
+  else headers.Authorization = `Bearer ${credentials.token}`
+  const response = await fetch(url.href, {
+    headers,
     signal: AbortSignal.timeout(8000),
     cache: "no-store",
     redirect: "error",

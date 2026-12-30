@@ -85,6 +85,30 @@ describe("PUT /api/policy", () => {
     }
   })
 
+  it("saves a v3 API key after checking configuration with api_key", async () => {
+    const key = "a".repeat(32)
+    const fetch = vi.fn().mockResolvedValueOnce(Response.json({}))
+    vi.stubGlobal("fetch", fetch)
+    try {
+      const saved = await put({ tmdbKey: key })
+      expect(saved.status).toBe(200)
+      expect(fetch).toHaveBeenCalledWith(
+        `https://api.themoviedb.org/3/configuration?api_key=${key}`,
+        expect.objectContaining({
+          headers: {},
+          cache: "no-store",
+          redirect: "error",
+        }),
+      )
+      expect(memStore.policy.tmdbKey).toBe(key)
+      const { policy } = await saved.json()
+      expect(policy.tmdbKeySet).toBe(true)
+      expect(policy).not.toHaveProperty("tmdbKey")
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
   it("applies known settings", async () => {
     const res = await put({ mode: "continue-then-hop", bingeCount: 5, stayAwake: false })
     expect(res.status).toBe(200)
