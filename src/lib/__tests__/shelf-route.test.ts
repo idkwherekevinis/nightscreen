@@ -55,6 +55,18 @@ beforeEach(() => {
 })
 
 describe("GET /api/shelf", () => {
+  it("restores upcoming matches by shelf identity without exporting the API token", async () => {
+    memStore.policy.tmdbKey = "private"
+    memStore.upcomingMatches = { tt0000001: "tmdb:312" }
+    const file = await (await GET(new Request(`http://${HOST}/api/shelf`))).json()
+    expect(JSON.stringify(file)).not.toContain("private")
+    memStore.shows[0].id = "renamed"
+    delete memStore.upcomingMatches
+    await post({ shelf: file, mode: "merge" })
+    expect(memStore.upcomingMatches).toEqual({ renamed: "tmdb:312" })
+    await post({ shelf: file, mode: "replace" })
+    expect(memStore.upcomingMatches).toEqual({ tt0000001: "tmdb:312" })
+  })
   it("downloads the shelf as a file", async () => {
     const res = await GET(new Request("http://127.0.0.1:3847/api/shelf"))
     expect(res.status).toBe(200)

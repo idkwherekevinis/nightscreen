@@ -21,6 +21,19 @@ afterEach(async () => {
 })
 
 describe("store", () => {
+  it("retains saved schedules and separate catalog overrides across store updates", async () => {
+    const { readStore, updateStore } = await import("@/lib/store")
+    const lineup = { channelId: null, entries: [], reserve: [], revision: 8, updatedAt: new Date().toISOString() }
+    await updateStore((s) => {
+      s.lineups = [lineup]
+      s.upcomingMatches = { abc: "anilist:123" }
+    })
+    await updateStore((s) => { s.policy.lineupHours = 6 })
+    expect(await readStore()).toMatchObject({
+      lineups: [lineup], upcomingMatches: { abc: "anilist:123" }, policy: { lineupHours: 6 },
+    })
+  })
+
   it("creates the store once when many readers start together", async () => {
     await fs.writeFile(
       path.join(dir, "data", "default-shelf.json"),
@@ -45,6 +58,7 @@ describe("store", () => {
     const store = await readStore()
     expect(store.history).toEqual({})
     expect(store.policy.upNext).toBe(true)
+    expect(store.policy.lineupHours).toBe(4)
     expect(store.shows[0]).toEqual(old.shows[0])
     expect(store.progress).toEqual(old.progress)
   })

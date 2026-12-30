@@ -47,6 +47,11 @@ export const HOSTED_ENDPOINTS = [
   "PATCH /api/channels/:id",
   "DELETE /api/channels/:id",
   "GET /api/policy",
+  "GET /api/lineup",
+  "PUT /api/lineup",
+  "GET /api/upcoming",
+  "GET /api/upcoming/match",
+  "PUT /api/upcoming/match/:showId",
   "PUT /api/policy",
   "GET /api/sources",
   "POST /api/sources",
@@ -68,7 +73,7 @@ export const HOSTED_ENDPOINTS = [
 
 const ROUTES = HOSTED_ENDPOINTS.map((endpoint) => {
   const [method, path] = endpoint.split(" ")
-  return { method, path: new RegExp(`^${path.replace(/:[a-z]+/g, "[^/]+")}$`) }
+  return { method, path: new RegExp(`^${path.replace(/:[a-z]+/gi, "[^/]+")}$`) }
 })
 
 /** The methods the hosted site may use on this path. Empty when it may not call it at all. */

@@ -8,7 +8,10 @@ import { Drawer } from "@/components/drawer"
 import { SystemCheck } from "@/components/system-check"
 import { usePaused } from "@/components/session"
 import { ToggleRow } from "@/components/toggle-row"
+import { TmdbKeyField } from "@/components/tmdb-key-field"
 import type { HealthReport } from "@/lib/health"
+import { lineupHoursOf } from "@/lib/lineup-ui"
+import type { LineupHours } from "@/lib/lineup-contract"
 import type { AllowlistedShow, AppStore, Channel, PlaybackPolicy } from "@/lib/types"
 
 const StreamSources = dynamic(
@@ -27,7 +30,7 @@ const ShelfTransfer = dynamic(
   { loading: () => <div className="h-8" aria-hidden /> },
 )
 
-type SavePolicy = (patch: Partial<PlaybackPolicy>) => void
+type SavePolicy = (patch: Partial<PlaybackPolicy> & { lineupHours?: LineupHours }) => void
 
 /**
  * Everything that isn't the everyday canvas: setup, behavior, sources,
@@ -225,6 +228,27 @@ function Behavior({
           Language codes such as eng, spa, por, fre or ger. Applies from the next episode.
         </p>
       </div>
+
+      <div className="space-y-2">
+        <Label htmlFor="lineup-length">Lineup length</Label>
+        <select
+          id="lineup-length"
+          className="ns-select"
+          aria-describedby="lineup-length-help"
+          value={lineupHoursOf((policy as { lineupHours?: unknown }).lineupHours)}
+          disabled={paused}
+          onChange={(e) => savePolicy({ lineupHours: Number(e.target.value) as LineupHours })}
+        >
+          <option value={2}>2 hours</option>
+          <option value={3}>3 hours</option>
+          <option value={4}>4 hours (default)</option>
+          <option value={6}>6 hours</option>
+        </select>
+        <p id="lineup-length-help" className="text-xs text-[var(--ns-muted)]">
+          How far ahead Nightscreen keeps your lineup planned.
+        </p>
+      </div>
+      <TmdbKeyField />
 
       <ToggleRow
         id="up-next"

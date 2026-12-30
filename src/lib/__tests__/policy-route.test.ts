@@ -31,7 +31,7 @@ vi.mock("@/lib/stremio", () => ({
   },
 }))
 
-const { PUT } = await import("@/app/api/policy/route")
+const { GET, PUT } = await import("@/app/api/policy/route")
 
 function put(body: unknown) {
   return PUT(
@@ -51,6 +51,64 @@ beforeEach(() => {
 })
 
 describe("PUT /api/policy", () => {
+  it("accepts only supported lineup lengths", async () => {
+    expect(memStore.policy.lineupHours).toBe(4)
+    await put({ lineupHours: 6 })
+    await put({ lineupHours: 5 })
+    expect(memStore.policy.lineupHours).toBe(6)
+  })
+
+  it("checks a new token once and redacts both reads and writes", async () => {
+    const fetch = vi.fn().mockResolvedValueOnce(Response.json({}))
+      .mockResolvedValueOnce(new Response(null, { status: 401 }))
+    vi.stubGlobal("fetch", fetch)
+    try {
+      const saved = await put({ tmdbKey: "secret-token" })
+      expect(fetch).toHaveBeenCalledWith("https://api.themoviedb.org/3/configuration",
+        expect.objectContaining({ headers: { Authorization: "Bearer secret-token" } }))
+      await put({ bingeCount: 2 })
+      const read = await GET(new Request("http://localhost/api/policy"))
+      for (const response of [saved, read]) {
+        const { policy } = await response.json()
+        expect(policy.tmdbKeySet).toBe(true)
+        expect(policy).not.toHaveProperty("tmdbKey")
+      }
+      expect(fetch).toHaveBeenCalledTimes(1)
+      const rejected = await put({ tmdbKey: "invalid" })
+      expect(rejected.status).toBe(400)
+      expect(await rejected.json()).toEqual({ error: "invalid_tmdb_key" })
+      expect(memStore.policy.tmdbKey).toBe("secret-token")
+      expect((await (await put({ tmdbKey: "" })).json()).policy.tmdbKeySet).toBe(false)
+      expect(memStore.policy.tmdbKey).toBeUndefined()
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it("saves a v3 API key after checking configuration with api_key", async () => {
+    const key = "a".repeat(32)
+    const fetch = vi.fn().mockResolvedValueOnce(Response.json({}))
+    vi.stubGlobal("fetch", fetch)
+    try {
+      const saved = await put({ tmdbKey: key })
+      expect(saved.status).toBe(200)
+      expect(fetch).toHaveBeenCalledWith(
+        `https://api.themoviedb.org/3/configuration?api_key=${key}`,
+        expect.objectContaining({
+          headers: {},
+          cache: "no-store",
+          redirect: "error",
+        }),
+      )
+      expect(memStore.policy.tmdbKey).toBe(key)
+      const { policy } = await saved.json()
+      expect(policy.tmdbKeySet).toBe(true)
+      expect(policy).not.toHaveProperty("tmdbKey")
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
   it("applies known settings", async () => {
     const res = await put({ mode: "continue-then-hop", bingeCount: 5, stayAwake: false })
     expect(res.status).toBe(200)

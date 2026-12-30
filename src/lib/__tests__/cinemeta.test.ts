@@ -1,5 +1,15 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { getSeriesMeta, parseRuntimeMinutes } from "@/lib/cinemeta"
+import { episodesFromMeta, getSeriesMeta, parseRuntimeMinutes } from "@/lib/cinemeta"
+
+it("leaves missing runtimes to the shelf and prefers per-episode durations", () => {
+  const videos = [
+    { id: "a", season: 1, episode: 1, runtime: "42 min" },
+    { id: "b", season: 1, episode: 2 },
+  ]
+  const show = { id: "tt1", name: "A", videos }
+  expect(episodesFromMeta(show).map(e => e.runtimeMinutes)).toEqual([42, undefined])
+  expect(episodesFromMeta({ ...show, runtime: "20 min" }).map(e => e.runtimeMinutes)).toEqual([42, 20])
+})
 
 describe("parseRuntimeMinutes", () => {
   it("adds hours and minutes", () => {

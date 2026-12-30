@@ -75,6 +75,7 @@ export const DELETE = hostedRoute<Params>(async (request, { params }) => {
       name = channelLabel(found)
       wasActive = activeChannelKey(s) === id
       s.channels = (s.channels ?? []).filter((c) => c.id !== id)
+      if (s.lineups) s.lineups = s.lineups.filter((lineup) => lineup.channelId !== id)
       if (wasActive) {
         s.runtime.activeChannelId = null
         s.runtime.bingeRemaining = 0

@@ -134,7 +134,7 @@ describe("proxy with the hosted site, bound wide", () => {
   })
 
   const passes = (res: Response) => res.headers.get("x-middleware-next") === "1"
-  const concrete = (path: string) => path.replace(":id", "tt1").replace(":key", "abc").replace(":action", "start")
+  const concrete = (path: string) => path.replace(/:id|:showId/, "tt1").replace(":key", "abc").replace(":action", "start")
   const table = HOSTED_ENDPOINTS.map((endpoint) => {
     const [method, path] = endpoint.split(" ")
     return { method, path: concrete(path) }

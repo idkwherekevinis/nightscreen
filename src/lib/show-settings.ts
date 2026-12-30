@@ -30,6 +30,10 @@ export function effectiveBinge(
   return Math.max(1, show?.bingeCount ?? policy.bingeCount)
 }
 
+export function episodeMinutes(show: AllowlistedShow, episode?: Episode): number {
+  return episode?.runtimeMinutes || show.runtimeMinutes || 22
+}
+
 /** True when the show's season settings let this season play. */
 export function seasonAllowed(show: SeasonFilter, season: number): boolean {
   if (show.seasons && show.seasons.length > 0) return show.seasons.includes(season)

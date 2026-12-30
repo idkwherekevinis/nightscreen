@@ -1,13 +1,14 @@
 "use client"
 
 import { useCallback, useEffect, useRef, useState, useTransition } from "react"
-import { ChevronDown, Plus, Radio, Settings, WifiOff } from "lucide-react"
+import { ChevronDown, ListVideo, Plus, Radio, Settings, WifiOff } from "lucide-react"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Channels } from "@/components/channels"
 import { Discover } from "@/components/discover"
 import { Drawer } from "@/components/drawer"
 import { Hero } from "@/components/hero"
+import { LineupView } from "@/components/lineup-view"
 import { HostedStopNightscreen } from "@/components/install-guide"
 import { PhoneRemote } from "@/components/phone-remote"
 import { SettingsDrawer } from "@/components/settings"
@@ -19,6 +20,8 @@ import { useDraft } from "@/hooks/use-draft"
 import { usePoll } from "@/hooks/use-poll"
 import { SingleTabGate } from "@/hooks/use-single-tab"
 import { apiErrorMessage, apiFetch, isConnectionMessage } from "@/lib/api"
+import { lineupHoursOf } from "@/lib/lineup-ui"
+import type { LineupHours, LineupPolicyResponse } from "@/lib/lineup-contract"
 import { goToUnlockIfLocked } from "@/lib/locked"
 import { activeChannel, channelLabel, enabledInChannel } from "@/lib/channels"
 import type { HealthReport } from "@/lib/health"
@@ -78,13 +81,14 @@ function DashboardView({
   // One drawer at a time over the canvas.
   const [drawer, setDrawer] = useState<"settings" | "add" | null>(null)
   const [navOpen, setNavOpen] = useState(false)
+  const [lineupOpen, setLineupOpen] = useState(false)
   const navTrigger = useRef<HTMLButtonElement>(null)
   const navPanel = useRef<HTMLDivElement>(null)
   const restoreNavFocus = useRef(false)
   const searchInput = useRef<HTMLInputElement>(null)
   const lastStatusText = useRef<string | null>(null)
   // Behavior as the server last confirmed it, to go back to when a save fails.
-  const savedPolicy = useRef(initial.policy)
+  const savedPolicy = useRef(initial.policy as PlaybackPolicy & { lineupHours?: LineupHours })
   const [unsaved, setUnsaved] = useDraft<Partial<PlaybackPolicy>>("policy", {})
   const trimmedQuery = query.trim()
   const searchActive = trimmedQuery.length >= 2
@@ -100,6 +104,8 @@ function DashboardView({
       if (text === lastStatusText.current) return
       lastStatusText.current = text
       const next = JSON.parse(text) as AppStore
+      const hours = (next.policy as { lineupHours?: LineupHours }).lineupHours ?? savedPolicy.current.lineupHours
+      if (hours) next.policy = { ...next.policy, lineupHours: hours } as PlaybackPolicy
       savedPolicy.current = next.policy
       setStore(next)
       // A save whose answer got lost may have worked after all.
@@ -208,7 +214,7 @@ function DashboardView({
     if (store.channels?.length) void refreshStatus()
   }
 
-  async function savePolicy(patch: Partial<PlaybackPolicy>) {
+  async function savePolicy(patch: Partial<PlaybackPolicy> & { lineupHours?: LineupHours }) {
     // Optimistic UI so toggles feel instant / don't look stuck.
     setStore((prev) => ({ ...prev, policy: { ...prev.policy, ...patch } }))
     try {
@@ -219,8 +225,20 @@ function DashboardView({
       })
       const data = await res.json()
       if (!res.ok) throw new Error(apiErrorMessage(data, "Policy update failed"))
-      savedPolicy.current = data.policy
-      setStore((prev) => ({ ...prev, policy: data.policy }))
+      const nextPolicy = data.policy
+        ? {
+            ...data.policy,
+            ...(patch.lineupHours && (data.policy as { lineupHours?: unknown }).lineupHours == null
+              ? { lineupHours: patch.lineupHours }
+              : {}),
+          }
+        : {
+            ...savedPolicy.current,
+            ...patch,
+            lineupHours: (data as LineupPolicyResponse).lineupHours ?? patch.lineupHours ?? lineupHoursOf((savedPolicy.current as { lineupHours?: unknown }).lineupHours),
+          }
+      savedPolicy.current = nextPolicy
+      setStore((prev) => ({ ...prev, policy: nextPolicy }))
       setUnsaved((prev) => omit(prev, Object.keys(patch)))
     } catch (err) {
       if (session) {
@@ -268,6 +286,26 @@ function DashboardView({
     restoreNavFocus.current = true
     setNavOpen(false)
   }
+
+  function setLineupView(open: boolean, push = true) {
+    setLineupOpen(open)
+    document.documentElement.classList.toggle("ns-lineup-open", open)
+    if (!push || typeof window === "undefined") return
+    const url = new URL(window.location.href)
+    if (open) url.searchParams.set("view", "lineup")
+    else url.searchParams.delete("view")
+    window.history.pushState({ lineup: open }, "", url)
+  }
+
+  useEffect(() => {
+    const sync = () => setLineupView(new URLSearchParams(window.location.search).get("view") === "lineup", false)
+    sync()
+    window.addEventListener("popstate", sync)
+    return () => {
+      window.removeEventListener("popstate", sync)
+      document.documentElement.classList.remove("ns-lineup-open")
+    }
+  }, [])
 
   useEffect(() => {
     if (navOpen) {
@@ -364,9 +402,25 @@ function DashboardView({
               store={store}
               onStore={setStore}
               onError={setActionError}
-              onPicked={navOpen ? closeNav : undefined}
+              allowReselect={lineupOpen}
+              onPicked={(id) => {
+                if (lineupOpen && id === (channel?.id ?? null)) setLineupView(false)
+                if (navOpen) closeNav()
+              }}
             />
           ) : null}
+          <button
+            type="button"
+            className="ns-side-link ns-lineup-nav"
+            aria-current={lineupOpen ? "page" : undefined}
+            onClick={() => {
+              setLineupView(true)
+              if (navOpen) closeNav()
+            }}
+          >
+            <ListVideo aria-hidden />
+            Lineup
+          </button>
           <div className="flex flex-col gap-1 border-t border-[var(--ns-line)] pt-5 lg:mt-auto">
             <PhoneRemote urls={remoteUrls} />
             <button type="button" className="ns-side-link" aria-haspopup="dialog" onClick={() => setDrawer("settings")}>
@@ -413,6 +467,25 @@ function DashboardView({
           </p>
         ) : null}
 
+        {lineupOpen ? (
+          <LineupView
+            key={channel?.id ?? "everything"}
+            store={store}
+            channel={channel}
+            hours={lineupHoursOf((store.policy as { lineupHours?: unknown }).lineupHours)}
+            onBack={() => setLineupView(false)}
+            onStart={() => runAction("start")}
+            onAddTitles={() => setDrawer("add")}
+            onChooseShelf={() => {
+              if (navTrigger.current && getComputedStyle(navTrigger.current).display !== "none") setNavOpen(true)
+              const edit = [...document.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Edit channels")
+              edit?.click()
+              queueMicrotask(() => {
+                document.querySelector<HTMLElement>(`[aria-label="Edit ${channelLabel(channel)}"]`)?.click()
+              })
+            }}
+          />
+        ) : (
         <div ref={stage} className="mt-10 space-y-12">
           <Hero
             store={store}
@@ -464,6 +537,7 @@ function DashboardView({
 
           {session ? <HostedStopNightscreen /> : null}
         </div>
+        )}
       </main>
 
       <Drawer open={drawer === "add"} onClose={() => setDrawer(null)} kicker="The shelf" title="Add to your shelf">
