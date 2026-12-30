@@ -449,7 +449,7 @@ function DashboardView({
             {onAir ? (
               <div className="ns-signal ns-signal-live" aria-live="polite">
                 <Radio className="size-4" aria-hidden />
-                {mock ? "On air · mock" : "On air"}
+                {mock ? "Mock" : "On air"}
               </div>
             ) : null}
           </div>

@@ -68,6 +68,7 @@ export function UpcomingPanel({
     if (!fixing) return
     searchRef.current?.focus()
     const q = fixing.query.trim()
+    if (!q) return
     const handle = setTimeout(() => {
       void apiFetch(`/api/upcoming/match?q=${encodeURIComponent(q)}`)
         .then(async (res) => {
@@ -139,8 +140,8 @@ export function UpcomingPanel({
       {load === "loading" ? (
         <>
           <div className="ns-up-events" aria-hidden>
-            {[0, 1, 2, 3].map((n) => (
-              <div key={n} className="ns-up-event">
+            {["upcoming-loading-1", "upcoming-loading-2", "upcoming-loading-3", "upcoming-loading-4"].map((id) => (
+              <div key={id} className="ns-up-event">
                 <span className="ns-skel ns-skel-poster" />
                 <span className="ns-skel-lines">
                   <span className="ns-skel" />
@@ -247,7 +248,10 @@ export function UpcomingPanel({
                             selected={fixing.selected}
                             results={results}
                             searchRef={searchRef}
-                            onQuery={(query) => setFixing({ ...fixing, query })}
+                            onQuery={(query) => {
+                              setFixing({ ...fixing, query })
+                              if (!query.trim()) setResults([])
+                            }}
                             onSelect={(selected) => setFixing({ ...fixing, selected })}
                             onSave={() => {
                               if (fixing.selected) void saveMatch(event.showId, fixing.selected, event.matchOverridden ? event.catalogId : null)
@@ -309,13 +313,17 @@ function MatchPanel({
           id="lt-match-search"
           type="search"
           autoComplete="off"
-          placeholder="Search for the right show"
+          placeholder="Search shows"
           value={query}
           onChange={(e) => onQuery(e.target.value)}
         />
       </label>
       <div className="ns-results ns-match-results" id="lt-match-results">
-        {results.length === 0 ? (
+        {!query.trim() ? (
+          <div className="ns-lineup-none">
+            <p>Type a title to search.</p>
+          </div>
+        ) : results.length === 0 ? (
           <div className="ns-lineup-none">
             <p>No shows match &quot;{query}&quot;.</p>
           </div>
@@ -362,8 +370,8 @@ function MatchPanel({
   )
 }
 
-function eventKey(event: UpcomingEvent) {
-  return `${event.showId}|${event.season}|${event.date}|${event.precision}`
+export function eventKey(event: UpcomingEvent) {
+  return `${event.showId}|${event.season}|${event.date}|${event.precision}|${event.finale ? "finale" : "start"}`
 }
 
 function channelNames(store: AppStore, show: AllowlistedShow | undefined) {
