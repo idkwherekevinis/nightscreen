@@ -572,6 +572,59 @@ try {
 
   for (const width of [390, 320]) {
     const { ctx, page } = await withPage(browser, { width, height: 844, mobile: true })
+    await openLineup(page, true)
+    const insert = page.locator(".ns-lineup-gap:not(.ns-lineup-gap-end) .ns-lineup-insert").first()
+    await insert.scrollIntoViewIfNeeded()
+    const next = page.locator(".ns-lineup-item").nth(1)
+    const handle = next.locator(".ns-lineup-handle")
+    const swap = next.locator(".ns-lineup-swap")
+    const hits = await page.evaluate(() => {
+      const insertEl = document.querySelectorAll(".ns-lineup-gap:not(.ns-lineup-gap-end) .ns-lineup-insert")[0]
+      const row = document.querySelectorAll(".ns-lineup-item")[1]
+      const handleEl = row.querySelector(".ns-lineup-handle")
+      const swapEl = row.querySelector(".ns-lineup-swap")
+      const box = (el) => el.getBoundingClientRect()
+      const target = (el, x, y) => {
+        const hit = document.elementFromPoint(x, y)
+        return hit === el || el.contains(hit)
+      }
+      const ib = box(insertEl)
+      const hb = box(handleEl)
+      const sb = box(swapEl)
+      return {
+        insertBottom: target(insertEl, ib.left + ib.width / 2, ib.bottom - 2),
+        handle: target(handleEl, hb.left + hb.width / 2, hb.top + hb.height / 2),
+        swap: target(swapEl, sb.left + sb.width / 2, sb.top + sb.height / 2),
+        insertBox: { w: ib.width, h: ib.height },
+      }
+    })
+    await snap(page, `lineup-${width}-insert-hit-area`)
+    const ib = await insert.boundingBox()
+    await page.touchscreen.tap(ib.x + ib.width / 2, ib.y + ib.height - 2)
+    const insertOpened = await page.locator("#lt-picker").isVisible().catch(() => false)
+    if (insertOpened) await page.keyboard.press("Escape")
+    await swap.click()
+    const swapOpened = await page.locator("#lt-picker").isVisible().catch(() => false)
+    if (swapOpened) await page.keyboard.press("Escape")
+    await handle.click()
+    const handleOpenedInsert = await page.locator("#lt-picker").isVisible().catch(() => false)
+    record(
+      `mobile ${width} insert hit area`,
+      hits.insertBottom &&
+        hits.handle &&
+        hits.swap &&
+        hits.insertBox.w >= 64 &&
+        hits.insertBox.h >= 44 &&
+        insertOpened &&
+        swapOpened &&
+        !handleOpenedInsert,
+      JSON.stringify({ ...hits, insertOpened, swapOpened, handleOpenedInsert }),
+    )
+    await ctx.close()
+  }
+
+  for (const width of [390, 320]) {
+    const { ctx, page } = await withPage(browser, { width, height: 844, mobile: true })
     await page.locator(".ns-side-trigger").click()
     await page.locator(".ns-side").getByRole("button", { name: /^Settings/ }).click()
     const dialog = page.getByRole("dialog", { name: "Settings" })
