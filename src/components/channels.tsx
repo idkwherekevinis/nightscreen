@@ -45,12 +45,15 @@ export function Channels({
   onStore,
   onError,
   onPicked,
+  allowReselect = false,
 }: {
   store: AppStore
   onStore: (store: AppStore) => void
   onError: (message: string | null) => void
   /** Called after a channel row is chosen, including the one already on. */
-  onPicked?: () => void
+  onPicked?: (channelId: string | null) => void
+  /** Lineup uses a second click on the active channel to go back. */
+  allowReselect?: boolean
 }) {
   const headingId = useId()
   const channels = store.channels ?? []
@@ -91,7 +94,10 @@ export function Channels({
   }
 
   function pick(channelId: string | null, now = false) {
-    if (!now && channelId === (active?.id ?? null)) return
+    if (!now && channelId === (active?.id ?? null)) {
+      if (allowReselect) onPicked?.(channelId)
+      return
+    }
     void run(() => send("/api/tv", "POST", { action: "channel", channelId, now }))
   }
 
@@ -174,7 +180,7 @@ export function Channels({
               onClick={() => {
                 if (busy || paused) return
                 pick(channel?.id ?? null)
-                onPicked?.()
+                if (!(allowReselect && (channel?.id ?? null) === (active?.id ?? null))) onPicked?.(channel?.id ?? null)
               }}
               onKeyDown={(e) => {
                 if (e.target !== e.currentTarget) return
@@ -182,7 +188,7 @@ export function Channels({
                   e.preventDefault()
                   if (!(busy || paused)) {
                     pick(channel?.id ?? null)
-                    onPicked?.()
+                    if (!(allowReselect && (channel?.id ?? null) === (active?.id ?? null))) onPicked?.(channel?.id ?? null)
                   }
                   return
                 }
