@@ -7,6 +7,7 @@
   },
   "scripts": {
     "dev": "node scripts/serve.cjs dev",
+    "prebuild": "node scripts/clean-turbopack-cache.cjs",
     "build": "next build",
     "build:hosted": "vite build --config hosted/vite.config.ts",
     "dev:hosted": "vite --config hosted/vite.config.ts",
