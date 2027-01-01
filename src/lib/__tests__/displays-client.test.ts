@@ -113,7 +113,7 @@ describe("displays mock fixtures", () => {
     expect(mockDisplaysState("two").displays).toHaveLength(2)
     expect(mockDisplaysState("one").displays).toHaveLength(1)
     expect(mockDisplaysState("empty")).toEqual({ displays: [], openOn: null })
-    expect(mockDisplaysState("long").displays[0]?.label.length).toBeGreaterThan(40)
+    expect(mockDisplaysState("long").displays[0]?.label.length).toBeGreaterThan(80)
     expect(mockDisplaysState("error").displays).toHaveLength(2)
     const gone = mockDisplaysState("disconnected")
     expect(isOpenOnDisconnected(gone.displays, gone.openOn)).toBe(true)

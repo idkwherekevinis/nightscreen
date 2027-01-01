@@ -12,7 +12,7 @@ const DISCONNECTED_DISPLAYS: Display[] = [{ id: "HDMI-1", label: "HDMI-1", prima
 const LONG: Display[] = [
   {
     id: "HDMI-1",
-    label: "DELL U2723QE UltraSharp 27-inch 4K USB-C Hub Monitor",
+    label: "DELL U2723QE UltraSharp 27-inch 4K USB-C Hub Monitor with built-in KVM and daisy-chain DisplayPort",
     primary: true,
   },
   { id: "DP-1", label: "LG UltraFine 5K Display With Extra Long Product Name", primary: false },
