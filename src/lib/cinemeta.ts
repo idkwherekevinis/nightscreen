@@ -56,6 +56,12 @@ function parseRuntimeMinutes(runtime?: string, fallback = 24): number {
   return total > 0 ? total : fallback
 }
 
+/** A series' runtime is meant per episode, but IMDb sometimes lists the whole run ("600 min"); no episode is that long. */
+function seriesRuntimeMinutes(runtime?: string, fallback = 24): number {
+  const minutes = parseRuntimeMinutes(runtime, fallback)
+  return minutes > 180 ? fallback : minutes
+}
+
 /** A Cinemeta catalog page: the search results for `query`, or the popular list (with an optional genre). */
 export async function searchCatalog(
   type: "series" | "movie",
@@ -130,7 +136,7 @@ export function episodesFromMeta(
   opts?: { skipSpecials?: boolean },
 ): Episode[] {
   const skipSpecials = opts?.skipSpecials ?? true
-  const runtimeMinutes = parseRuntimeMinutes(meta.runtime, 0)
+  const runtimeMinutes = seriesRuntimeMinutes(meta.runtime, 0)
   const seen = new Set<string>()
   const episodes: Episode[] = []
 
@@ -155,4 +161,4 @@ export function episodesFromMeta(
   return episodes
 }
 
-export { parseRuntimeMinutes }
+export { parseRuntimeMinutes, seriesRuntimeMinutes }
