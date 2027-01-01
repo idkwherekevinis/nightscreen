@@ -162,6 +162,7 @@ Copy `.env.example` to `.env.local` and adjust:
 | Variable | Default | What it does |
 | --- | --- | --- |
 | `NIGHTSCREEN_MOCK` | `0` | `1` logs launches instead of opening mpv (UI work, headless boxes) |
+| `NEXT_PUBLIC_NIGHTSCREEN_DISPLAYS_MOCK` | — | Dev/QA only. `two`, `one`, `disconnected`, `empty`, `long`, or `error` fills Settings → **Open on** with mock displays so the row can be checked without the displays API. Restart the panel after changing it |
 | `TMDB_API_KEY` | — | Hosted Cloudflare Worker only. Set this secret with `npx wrangler secret put TMDB_API_KEY` from `hosted/`, using a TMDB v3 API key or v4 read token. The Worker caches season dates and search results for 24 hours. Don’t put this secret in `.env.local`. |
 | `NIGHTSCREEN_STREAM_ADDONS` | — | Comma-separated Stremio addon base URLs to ask for streams, tried first |
 | `NIGHTSCREEN_TORRENTIO_URL` | built-in | Replaces the first built-in addon URL |
@@ -191,6 +192,8 @@ Copy `.env.example` to `.env.local` and adjust:
 | `npm run typecheck` | Generates Next's route types, then runs `tsc` |
 
 Run with `NIGHTSCREEN_MOCK=1 npm run dev` (or turn on **Mock launches** in the panel) to work on the UI without mpv or Stremio.
+
+To screenshot **Open on** without the displays API: `NEXT_PUBLIC_NIGHTSCREEN_DISPLAYS_MOCK=two NIGHTSCREEN_MOCK=1 npm run dev` (also `one`, `disconnected`, `empty`, `long`, or `error`). Open [localhost:3847/local](http://localhost:3847/local), then Settings.
 
 The app is a long-running local Node process (`next dev` / `next start`), not a serverless deployment: it keeps timers, spawns mpv and writes to `data/`.
 
