@@ -70,6 +70,11 @@ describe("takeover", () => {
     expect(run(status(onPeak), take, status(other), status(onPeak)).session.kind).toBe("starting")
   })
 
+  it("says how Peak is preparing as soon as the server knows, before the probe answers", () => {
+    const converting: PlaybackStatus = { ...pending(), browser: browser("preparing", { mode: "hls" }) }
+    expect(run(...takingOver, status(converting)).session).toMatchObject({ kind: "starting", prepared: false, mode: "hls" })
+  })
+
   it("ignores playing before the probe answered", () => {
     expect(run(...takingOver, playing).session.kind).toBe("starting")
   })

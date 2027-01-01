@@ -137,7 +137,7 @@ export function createWatchController() {
       const justAcked = before.kind === "starting" && !before.acked
       if (after.acked && after.launchId && !after.prepared && (justAcked || after.launchId !== beforeLaunch)) {
         void prepare(after.launchId)
-      } else if (after.launchId === null && beforeLaunch !== null) {
+      } else if (after.acked && after.launchId === null && beforeLaunch !== null) {
         attempt++
         stopMedia()
       }

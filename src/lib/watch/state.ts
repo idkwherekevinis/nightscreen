@@ -129,6 +129,11 @@ function follow(session: Session, event: Extract<Event, { type: "status" }>): Se
     })
   }
 
+  if (session.kind === "starting" && !session.prepared && status.launchId === session.launchId) {
+    const mode = status.browser?.mode ?? session.mode
+    return mode === session.mode ? session : { ...session, mode }
+  }
+
   if (session.kind === "watching" && status.browser && status.launchId === session.launchId) {
     const { phase, idle } = status.browser
     // Somebody else is heartbeating with our device label.

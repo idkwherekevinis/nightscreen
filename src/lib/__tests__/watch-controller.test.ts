@@ -132,6 +132,18 @@ describe("Watch here instead", () => {
     expect(reports()).toEqual([{ action: "failed", launchId: "a" }])
   })
 
+  it("tries again after a failure, when the server no longer names a launch", async () => {
+    probe = () => Response.json({ error: "Probe failed", code: "probe_failed" }, { status: 502 })
+    const { controller } = await tapped()
+    controller.applyStatus({ target: "mpv" })
+    probe = () => Response.json(directProbe)
+    controller.take()
+    await flush()
+    await flush()
+    expect(posted("/api/stream/probe")).toHaveLength(2)
+    expect(controller.getSnapshot().model.session).toMatchObject({ kind: "starting", prepared: true })
+  })
+
   it("does not report a failure while this browser holds playback: Peak would skip", async () => {
     playback = { ...pendingStatus, target: "browser", device: "linux" }
     apiFetch.mockImplementation(
