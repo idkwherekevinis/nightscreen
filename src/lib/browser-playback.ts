@@ -814,7 +814,7 @@ export async function probeLaunch(launchId: string, caps: ProbeCapabilities): Pr
   const hlsId = launch.hlsId ?? randomUUID().replace(/-/g, "").slice(0, 16)
   launch.hlsId = hlsId
   const tracks = tracksFromProbe(probe, launch, hlsId)
-  await applyEmbeddedMedia(launch, tracks)
+  await applyEmbeddedMedia(launch, tracks, probe)
 
   if (canPlayDirect(probe, caps) && !launch.local) {
     const seekable = await directSeekable(launch.playUrl)
@@ -880,7 +880,7 @@ export async function restartHlsAudio(launchId: string, audioTrack: string): Pro
   const mediaURL = mediaUrlForProbe(launch)
   const probe = await fetchProbe(mediaURL)
   const tracks = tracksFromProbe(probe, launch, launch.hlsId!)
-  await applyEmbeddedMedia(launch, tracks)
+  await applyEmbeddedMedia(launch, tracks, probe)
   if (renditions) {
     return {
       mode: "hls",
@@ -1079,14 +1079,45 @@ function embeddedInput(launch: LaunchMedia): string {
   return launch.playUrl
 }
 
+function globalStreamIndex(stream: ProbeStream): number | undefined {
+  if (typeof stream.index === "number" && Number.isInteger(stream.index) && stream.index >= 0) {
+    return stream.index
+  }
+  return undefined
+}
+
+/** Ordinal among every subtitle stream, which is what `ffmpeg -map 0:s:<n>` uses. */
+function subtitleExtractKeys(probe: ProbeBody): Map<string, { index?: number; ordinal: number }> {
+  const streams = Array.isArray(probe.streams) ? (probe.streams as ProbeStream[]) : []
+  const out = new Map<string, { index?: number; ordinal: number }>()
+  let ordinal = 0
+  streams.forEach((stream, i) => {
+    if (stream.track !== "subtitle") return
+    const index = globalStreamIndex(stream)
+    out.set(streamId(stream, i), { ...(index !== undefined ? { index } : {}), ordinal })
+    ordinal += 1
+  })
+  return out
+}
+
 async function applyEmbeddedMedia(
   launch: LaunchMedia,
   tracks: { subtitles: BrowserSubtitle[]; fonts: BrowserFont[] },
+  probe: ProbeBody,
 ): Promise<void> {
+  const keys = subtitleExtractKeys(probe)
   const prepared = await prepareEmbeddedMedia(
     launch.launchId,
     embeddedInput(launch),
-    tracks.subtitles.map((sub) => ({ id: sub.id, format: sub.format })),
+    tracks.subtitles.map((sub) => {
+      const key = keys.get(sub.id)
+      return {
+        id: sub.id,
+        format: sub.format,
+        ordinal: key?.ordinal ?? 0,
+        ...(key?.index !== undefined ? { index: key.index } : {}),
+      }
+    }),
     stremioHlsApi() === "legacy",
   )
   tracks.subtitles = tracks.subtitles.filter((sub) => prepared.keepSubtitleIds.has(sub.id))

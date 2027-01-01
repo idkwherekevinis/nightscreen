@@ -210,6 +210,89 @@ describe("embedded ASS and fonts", () => {
     expect(result.fonts).toEqual([])
   })
 
+  it("lists both ASS tracks when hlsv2 ids are per-type and index is the file stream", async () => {
+    const extractAss = vi.fn(async (_input: string, ordinal: number) => `${ASS}track ${ordinal}\n`)
+    stubTools({
+      probeStreams: async () => [
+        { index: 0, codec_type: "video", codec_name: "hevc" },
+        { index: 1, codec_type: "audio", codec_name: "aac" },
+        { index: 2, codec_type: "audio", codec_name: "aac" },
+        { index: 3, codec_type: "subtitle", codec_name: "ass" },
+        { index: 4, codec_type: "subtitle", codec_name: "ass" },
+        {
+          index: 5,
+          codec_type: "attachment",
+          codec_name: "ttf",
+          tags: { filename: "Font.ttf", mimetype: "application/x-truetype-font" },
+        },
+      ],
+      extractAss,
+    })
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => {
+        const href = String(url)
+        if (href.includes("/hlsv2/probe")) {
+          return Response.json({
+            format: { name: "matroska", duration: "1400" },
+            streams: [
+              { id: 0, index: 0, track: "video", codec: "hevc" },
+              { id: 0, index: 1, track: "audio", codec: "aac", channels: 2, language: "jpn" },
+              { id: 1, index: 2, track: "audio", codec: "aac", channels: 2, language: "eng" },
+              {
+                id: 0,
+                index: 3,
+                track: "subtitle",
+                codec: "ass",
+                title: "English [Signs-Songs]",
+                language: "eng",
+              },
+              {
+                id: 1,
+                index: 4,
+                track: "subtitle",
+                codec: "ass",
+                title: "English [Full]",
+                language: "eng",
+              },
+              { id: 0, index: 5, track: "attachment", codec: "ttf" },
+            ],
+          })
+        }
+        if (href.includes("master.m3u8")) return new Response("#EXTM3U\n#EXT-X-ENDLIST\n")
+        return new Response("no", { status: 404 })
+      }),
+    )
+
+    const result = await probeLaunch("launch-1", CAPS)
+    expect(result.subtitles).toEqual([
+      expect.objectContaining({
+        id: "0",
+        format: "ass",
+        title: "English [Signs-Songs]",
+        url: "/api/stream/launch-1/hls/source/subtitle/0.ass",
+      }),
+      expect.objectContaining({
+        id: "1",
+        format: "ass",
+        title: "English [Full]",
+        url: "/api/stream/launch-1/hls/source/subtitle/1.ass",
+      }),
+    ])
+    expect(extractAss).toHaveBeenCalledWith(PLAY, 0)
+    expect(extractAss).toHaveBeenCalledWith(PLAY, 1)
+    expect(result.fonts).toEqual([
+      { name: "Font.ttf", url: "/api/stream/launch-1/hls/source/attachment/5" },
+    ])
+
+    const signs = await proxyHls(new Request("http://127.0.0.1:3847/ass"), "launch-1", "source/subtitle/0.ass")
+    const full = await proxyHls(new Request("http://127.0.0.1:3847/ass"), "launch-1", "source/subtitle/1.ass")
+    expect(signs.status).toBe(200)
+    expect(full.status).toBe(200)
+    expect(await signs.text()).toContain("track 0")
+    expect(await full.text()).toContain("track 1")
+  })
+
   it("extracts a real MKV with ffmpeg when the tools are installed", async () => {
     const ffmpeg = findMediaBinary("ffmpeg")
     const ffprobe = findMediaBinary("ffprobe")
@@ -260,8 +343,8 @@ describe("embedded ASS and fonts", () => {
           return Response.json({
             format: { name: "matroska", duration: "1" },
             streams: [
-              { id: 0, track: "video", codec: "h264" },
-              { id: 1, track: "subtitle", codec: "ass", language: "eng" },
+              { id: 0, index: 0, track: "video", codec: "h264" },
+              { id: 0, index: 1, track: "subtitle", codec: "ass", language: "eng" },
             ],
           })
         }
@@ -273,15 +356,15 @@ describe("embedded ASS and fonts", () => {
     const result = await probeLaunch("launch-mkv", CAPS)
     expect(result.subtitles).toEqual([
       expect.objectContaining({
-        id: "1",
+        id: "0",
         format: "ass",
-        url: "/api/stream/launch-mkv/hls/source/subtitle/1.ass",
+        url: "/api/stream/launch-mkv/hls/source/subtitle/0.ass",
       }),
     ])
     expect(result.fonts).toEqual([
       expect.objectContaining({ url: "/api/stream/launch-mkv/hls/source/attachment/2" }),
     ])
-    const ass = await proxyHls(new Request("http://127.0.0.1:3847/ass"), "launch-mkv", "source/subtitle/1.ass")
+    const ass = await proxyHls(new Request("http://127.0.0.1:3847/ass"), "launch-mkv", "source/subtitle/0.ass")
     expect(ass.status).toBe(200)
     expect(await ass.text()).toContain("Hello")
     const font = await proxyHls(new Request("http://127.0.0.1:3847/font"), "launch-mkv", "source/attachment/2")

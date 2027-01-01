@@ -35,8 +35,13 @@ export type EmbeddedMediaTools = {
 }
 
 export type PreparedSubtitle = {
+  /** Public id from the Stremio probe. On hlsv2 this is per track type, not the file index. */
   id: string
   format: "ass" | "srt" | "vtt" | "text"
+  /** Global ffprobe stream index, when the probe provides it. */
+  index?: number
+  /** Position among every subtitle stream, including image tracks that are not listed. */
+  ordinal: number
 }
 
 export type PreparedFont = {
@@ -236,10 +241,9 @@ export async function prepareEmbeddedMedia(
       keepSubtitleIds.add(sub.id)
       continue
     }
-    const index = Number(sub.id)
-    if (!Number.isInteger(index)) continue
-    const ordinal = subtitleOrdinal(streams, index)
-    if (ordinal === null) continue
+    const ordinal =
+      sub.index !== undefined ? (subtitleOrdinal(streams, sub.index) ?? sub.ordinal) : sub.ordinal
+    if (!Number.isInteger(ordinal) || ordinal < 0) continue
     const text =
       sub.format === "ass"
         ? await cachedAss(launchId, sub.id, input, ordinal)
