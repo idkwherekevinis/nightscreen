@@ -95,7 +95,7 @@ The first run installs a systemd user service (`nightscreen.service`) pointed at
 - **Skip filler and recaps** — off by default. Turn on *Skip filler episodes* or *Skip recap episodes* under Behavior and shuffle leaves out episodes MyAnimeList marks that way, read from [Jikan](https://jikan.moe/) and cached in `data/cache/jikan/` (a week for airing shows, two months for finished ones). If the lookup is slow or fails, or would leave a show with nothing, every episode stays in.
 - **Discord status** — opt-in: turn on **Show what's playing on Discord** under Behavior and Discord shows "Watching <app name>" with the show, `S1E4 · Episode title` and the time left. It needs your own Discord application id in `NIGHTSCREEN_DISCORD_CLIENT_ID` (see [Configuration](#configuration)) and the Discord desktop app running on the same computer. Nightscreen itself sends nothing over the network for this; it talks to the Discord app's local socket.
 - **Your own files** — folders of your own anime are checked before any addon; a matching file plays straight away, with no addon and no Stremio. See [Play your own files](#play-your-own-files).
-- **Playing** — otherwise streams come from the configured Stremio addons, are ranked (1080p, subbed releases first, cams last), prepared on Stremio's streaming server and opened in mpv. The next show hop is warmed up in the background so switching is quick.
+- **Playing** — otherwise streams come from the configured Stremio addons, are ranked (1080p, subbed releases first, cams last), prepared on Stremio's streaming server and opened in mpv. The next show hop is warmed up in the background so switching is quick. When `openOn` names a connected monitor (`GET`/`PUT /api/displays`), mpv opens fullscreen there; otherwise mpv picks. A missing monitor never blocks playback.
 - **Next episode** — when mpv reaches the end of the file it tells Nightscreen to move on. A backup timer based on the episode runtime covers the case where that signal never arrives; it waits while mpv is still open, so pausing doesn't skip the episode.
 - **Controls** — Next, New show, Replay and Stop in the panel. Stop also cancels a stream that is still loading.
 - **Share a shelf** — Export shelf downloads your shows as a file; Import shelf adds the shows from someone else's file and keeps yours. `data/default-shelf.json` can be imported too. The API is `GET /api/shelf` and `POST /api/shelf` with `{ "shelf": …, "mode": "merge" | "replace" }`.
@@ -227,6 +227,8 @@ Routes that change state call `rejectCrossSite` first. With Phone remote on, oth
 | `POST` | `/api/player` | Player actions: `{ "action": "pause" \| "seek" \| "volume" \| "skip", "value"? }` |
 | `GET` | `/api/screen` | Whether monitors are on, and whether Screen off paused playback (Linux + niri) |
 | `POST` | `/api/screen` | `{ "action": "off" \| "on" }` |
+| `GET` | `/api/displays` | Connected monitors and `openOn` (`null` is automatic) |
+| `PUT` | `/api/displays` | `{ "openOn": "<id>" \| null }` — which monitor mpv opens on |
 | `GET` | `/api/access` | Phone remote on/off, whether a PIN is set, LAN addresses |
 | `PUT` | `/api/access` | Turn Phone remote on or off and set the PIN (desktop window / this computer only) |
 | `POST` | `/api/unlock` | Enter the PIN: `{ "pin": "…" }` |

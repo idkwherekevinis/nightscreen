@@ -14,6 +14,7 @@ src/lib/hosted-api.ts):
 - POST /api/channels; PATCH and DELETE /api/channels/:id
 - GET and PUT /api/policy; GET, POST, PUT and DELETE /api/sources; GET and PUT /api/access
 - POST /api/tv; GET and POST /api/player; GET and POST /api/screen
+- GET and PUT /api/displays
 - GET /api/setup/status; PUT /api/setup/autostart; POST /api/setup/stremio/:action,
   /api/setup/tailscale/install and /api/setup/update
 
@@ -673,6 +674,8 @@ addons to the built-in list and keeps folders.
 | POST /api/player | PlayerRequest, below | {playback} | 400 unknown action; 409 nothing playing |
 | GET /api/screen | none | {available, on, pausedByScreenOff} | — |
 | POST /api/screen | {action: "off"} or {action: "on"} | ScreenStatus | 400 unknown action; 409 unavailable; 502 screen didn't respond |
+| GET /api/displays | none | {displays: Display[], openOn: string \| null} | enumeration failure: empty displays, never 500 |
+| PUT /api/displays | {openOn: string \| null} | {displays, openOn} | 400 invalid openOn (not string/null, empty, or longer than 128) |
 
 TV requests:
 

@@ -3,6 +3,7 @@ import fs from "fs"
 import os from "os"
 import path from "path"
 import { promisify } from "util"
+import type { Display } from "@/lib/types"
 
 /**
  * The parts of Nightscreen that differ between Linux, macOS and Windows:
@@ -266,4 +267,135 @@ export function monitorsOn(drmDir = "/sys/class/drm"): boolean | null {
   }
   if (states.length === 0) return null
   return states.includes("On")
+}
+
+/** Linux internal panels, used as the best-effort primary when present. */
+const INTERNAL_CONNECTOR = /^(eDP|LVDS|DSI)-/
+
+/**
+ * Connector name mpv uses (`DP-1`, `HDMI-A-1`, `eDP-1`) from a DRM sysfs
+ * folder (`card1-DP-1`). Null when the name isn't a connector.
+ */
+export function drmConnectorId(folder: string): string | null {
+  const match = /^card\d+-(.+)$/.exec(folder)
+  return match?.[1] ?? null
+}
+
+/**
+ * Monitor name from an EDID blob (descriptor tag 0xFC), or null when the
+ * blob is too short or has no parseable name.
+ */
+export function edidMonitorName(edid: Buffer): string | null {
+  if (edid.length < 128) return null
+  for (const offset of [54, 72, 90, 108]) {
+    if (edid[offset] !== 0 || edid[offset + 1] !== 0 || edid[offset + 2] !== 0) continue
+    if (edid[offset + 3] !== 0xfc) continue
+    const raw = edid.subarray(offset + 5, offset + 18).toString("latin1")
+    const name = raw.split("\n")[0]!.replace(/\0/g, "").trim()
+    if (name) return name
+  }
+  return null
+}
+
+/**
+ * Connected DRM outputs under `drmDir`. Disconnected connectors and folders
+ * that aren't `cardN-…` are skipped. Label is the EDID monitor name when
+ * parseable, otherwise the connector id. Primary is the first internal panel
+ * (`eDP` / `LVDS` / `DSI`), otherwise the first connected output in name order.
+ */
+export function linuxDisplays(drmDir = "/sys/class/drm"): Display[] {
+  let names: string[]
+  try {
+    names = fs.readdirSync(/*turbopackIgnore: true*/ drmDir)
+  } catch {
+    return []
+  }
+  const found: { id: string; label: string }[] = []
+  for (const name of names) {
+    const id = drmConnectorId(name)
+    if (!id) continue
+    const dir = path.join(/*turbopackIgnore: true*/ drmDir, name)
+    try {
+      if (fs.readFileSync(path.join(dir, "status"), "utf8").trim() !== "connected") continue
+    } catch {
+      continue
+    }
+    let label = id
+    try {
+      const parsed = edidMonitorName(fs.readFileSync(path.join(dir, "edid")))
+      if (parsed) label = parsed
+    } catch {
+      // No EDID: keep the connector name.
+    }
+    found.push({ id, label })
+  }
+  found.sort((a, b) => a.id.localeCompare(b.id))
+  const primaryId = found.find((d) => INTERNAL_CONNECTOR.test(d.id))?.id ?? found[0]?.id
+  return found.map((d) => ({ ...d, primary: d.id === primaryId }))
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === "object" && !Array.isArray(value)
+}
+
+function macPrimaryFlag(value: unknown): boolean {
+  if (value === true) return true
+  if (typeof value !== "string") return false
+  const flag = value.toLowerCase()
+  return flag === "spdisplays_yes" || flag === "yes" || flag === "true"
+}
+
+function macDisplayFrom(entry: Record<string, unknown>): Display | null {
+  const name = typeof entry._name === "string" ? entry._name.trim() : ""
+  if (!name) return null
+  return { id: name, label: name, primary: macPrimaryFlag(entry.spdisplays_main) }
+}
+
+/**
+ * Displays from `system_profiler SPDisplaysDataType -json`. `id` is the
+ * display name mpv's `--screen-name` matches on macOS. Primary comes from
+ * `spdisplays_main`; if none is marked, the first display is primary.
+ */
+export function parseMacDisplays(raw: unknown): Display[] {
+  if (!isRecord(raw) || !Array.isArray(raw.SPDisplaysDataType)) return []
+  const found: Display[] = []
+  const seen = new Set<string>()
+  const take = (entry: unknown) => {
+    if (!isRecord(entry)) return
+    const display = macDisplayFrom(entry)
+    if (!display || seen.has(display.id)) return
+    seen.add(display.id)
+    found.push(display)
+  }
+  for (const gpu of raw.SPDisplaysDataType) {
+    if (!isRecord(gpu)) continue
+    if (Array.isArray(gpu.spdisplays_ndrvs)) {
+      for (const ndrv of gpu.spdisplays_ndrvs) take(ndrv)
+    } else {
+      take(gpu)
+    }
+  }
+  if (found.length > 0 && !found.some((d) => d.primary)) found[0]!.primary = true
+  return found
+}
+
+/**
+ * Connected displays on this computer. Any failure (missing sysfs, profiler
+ * error, unknown OS) is an empty list, never a thrown error.
+ */
+export async function listDisplays(): Promise<Display[]> {
+  try {
+    const osName = currentOs()
+    if (osName === "linux") return linuxDisplays()
+    if (osName === "mac") {
+      const { stdout } = await execFile("system_profiler", ["SPDisplaysDataType", "-json"], {
+        timeout: 8000,
+        maxBuffer: 2 * 1024 * 1024,
+      })
+      return parseMacDisplays(JSON.parse(stdout) as unknown)
+    }
+    return []
+  } catch {
+    return []
+  }
 }

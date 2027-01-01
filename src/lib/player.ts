@@ -15,6 +15,7 @@ import {
   findExecutable,
   isPidAlive,
   killProcessTree,
+  listDisplays,
   macStremioApp,
 } from "@/lib/platform"
 import {
@@ -30,7 +31,9 @@ import {
   resolveFirstPlayable,
   streamLabel,
 } from "@/lib/streams"
-import type { MediaKind, SkipIntroMode, SkipRange } from "@/lib/types"
+import { storedOpenOn } from "@/lib/displays"
+import { readStore } from "@/lib/store"
+import type { Display, MediaKind, SkipIntroMode, SkipRange } from "@/lib/types"
 import { engineOf, forgetEngines, isDead, pinPlaying, serverLooksBusy } from "@/lib/stream-engines"
 
 const DIALOGUE_SUB_SCRIPT = scriptPath("mpv-prefer-dialogue-subs.lua")
@@ -531,6 +534,27 @@ function launchMpv(
   }
 }
 
+/**
+ * mpv screen flags when `openOn` names a currently connected display.
+ * Otherwise no flags, so mpv picks the screen itself. Never throws.
+ */
+export function mpvScreenArgs(openOn: string | null, displays: Display[]): string[] {
+  if (!openOn) return []
+  if (!displays.some((display) => display.id === openOn)) return []
+  return [`--screen-name=${openOn}`, `--fs-screen-name=${openOn}`]
+}
+
+/** Screen flags for this launch. A store or enumeration failure yields automatic. */
+export async function currentMpvScreenArgs(): Promise<string[]> {
+  try {
+    const openOn = storedOpenOn((await readStore()).policy.openOn)
+    if (!openOn) return []
+    return mpvScreenArgs(openOn, await listDisplays())
+  } catch {
+    return []
+  }
+}
+
 /** Launch ids are short tokens; anything else is dropped rather than passed on. */
 export function cleanLaunchId(value: unknown): string | undefined {
   return typeof value === "string" && /^[A-Za-z0-9-]{1,64}$/.test(value) ? value : undefined
@@ -673,6 +697,7 @@ export async function launchPreparedStream(
   // Read before the last check: nothing may be awaited between that check and
   // starting mpv, or a Stop in between would be missed.
   const prefs = await currentPrefs()
+  const screenArgs = await currentMpvScreenArgs()
   if (opts?.shouldLaunch && !(await opts.shouldLaunch())) {
     return { ok: false, mock: false, cancelled: true, detail: CANCELLED_DETAIL }
   }
@@ -682,7 +707,7 @@ export async function launchPreparedStream(
     startAtSec: opts?.startAtSec,
     launchId: opts?.launchId,
     shouldLaunch: opts?.shouldLaunch,
-    extraArgs: skipArgs,
+    extraArgs: [...skipArgs, ...screenArgs],
   })
   return {
     ok: true,

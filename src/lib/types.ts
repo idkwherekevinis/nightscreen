@@ -107,6 +107,28 @@ export type PlaybackPolicy = {
    * local episodes can play anyway.)
    */
   localOnly?: boolean
+  /**
+   * Monitor mpv opens fullscreen on (`Display.id`). `null` or missing: automatic
+   * (mpv picks). An id that is not currently connected is kept; playback then
+   * falls back to automatic until that monitor is back.
+   */
+  openOn?: string | null
+}
+
+/** A connected monitor. `id` is the name mpv takes with `--screen-name`. */
+export type Display = {
+  /** The name mpv takes (`DP-1` on Linux, the display name on macOS). */
+  id: string
+  /** Human label, e.g. the monitor model from EDID; falls back to `id`. */
+  label: string
+  primary: boolean
+}
+
+/** GET and PUT /api/displays. */
+export type DisplaysResponse = {
+  displays: Display[]
+  /** Saved choice; `null` is automatic. */
+  openOn: string | null
 }
 
 export type NowPlaying = {
@@ -285,6 +307,7 @@ export const DEFAULT_POLICY: PlaybackPolicy = {
   upNext: true,
   discordPresence: false,
   skipIntros: "button",
+  openOn: null,
 }
 
 export const DEFAULT_STORE: AppStore = {

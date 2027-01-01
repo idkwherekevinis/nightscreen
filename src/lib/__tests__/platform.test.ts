@@ -2,7 +2,19 @@ import fs from "fs"
 import os from "os"
 import path from "path"
 import { describe, expect, it } from "vitest"
-import { canControlScreen, currentOs, findExecutable, findNiriSocket, installHint, monitorsOn } from "@/lib/platform"
+import {
+  canControlScreen,
+  currentOs,
+  drmConnectorId,
+  edidMonitorName,
+  findExecutable,
+  findNiriSocket,
+  installHint,
+  linuxDisplays,
+  listDisplays,
+  monitorsOn,
+  parseMacDisplays,
+} from "@/lib/platform"
 import { exitReport, systemdRunArgs } from "@/lib/player"
 import { stayAwakeCommand } from "@/lib/stremio"
 
@@ -216,5 +228,119 @@ describe("screen control on Linux", () => {
   it("is off limits away from Linux", () => {
     if (process.platform === "linux") return
     expect(canControlScreen()).toBe(false)
+  })
+})
+
+/** Minimal 128-byte EDID with a monitor-name descriptor (tag 0xFC). */
+function edidWithName(name: string): Buffer {
+  const buf = Buffer.alloc(128)
+  buf[0] = 0x00
+  buf.fill(0xff, 1, 7)
+  buf[7] = 0x00
+  const offset = 54
+  buf[offset + 3] = 0xfc
+  const text = name.slice(0, 13)
+  buf.write(text, offset + 5, text.length, "ascii")
+  if (text.length < 13) buf[offset + 5 + text.length] = 0x0a
+  return buf
+}
+
+describe("linux display enumeration", () => {
+  const withDir = (fn: (dir: string) => void) => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ns-displays-"))
+    try {
+      fn(dir)
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true })
+    }
+  }
+
+  const output = (dir: string, name: string, status: string, edid?: Buffer) => {
+    fs.mkdirSync(path.join(dir, name))
+    fs.writeFileSync(path.join(dir, name, "status"), `${status}\n`)
+    if (edid) fs.writeFileSync(path.join(dir, name, "edid"), edid)
+  }
+
+  it("strips the cardN- prefix to the connector mpv uses", () => {
+    expect(drmConnectorId("card1-DP-1")).toBe("DP-1")
+    expect(drmConnectorId("card0-HDMI-A-1")).toBe("HDMI-A-1")
+    expect(drmConnectorId("card0-eDP-1")).toBe("eDP-1")
+    expect(drmConnectorId("card0")).toBeNull()
+    expect(drmConnectorId("renderD128")).toBeNull()
+  })
+
+  it("reads the EDID monitor name, and ignores a short or nameless blob", () => {
+    expect(edidMonitorName(edidWithName("DELL U2720Q"))).toBe("DELL U2720Q")
+    expect(edidMonitorName(Buffer.alloc(16))).toBeNull()
+    expect(edidMonitorName(Buffer.alloc(128))).toBeNull()
+  })
+
+  it("lists connected outputs, skips disconnected ones, and labels from EDID", () => {
+    withDir((dir) => {
+      output(dir, "card0", "connected")
+      output(dir, "card1-HDMI-A-1", "disconnected")
+      output(dir, "card1-DP-1", "connected", edidWithName("LG HDR 4K"))
+      output(dir, "card0-eDP-1", "connected")
+      fs.mkdirSync(path.join(dir, "card1-DP-2"))
+      expect(linuxDisplays(dir)).toEqual([
+        { id: "DP-1", label: "LG HDR 4K", primary: false },
+        { id: "eDP-1", label: "eDP-1", primary: true },
+      ])
+    })
+  })
+
+  it("marks the first output primary when there is no internal panel", () => {
+    withDir((dir) => {
+      output(dir, "card1-HDMI-A-1", "connected")
+      output(dir, "card1-DP-1", "connected")
+      expect(linuxDisplays(dir).map((d) => [d.id, d.primary])).toEqual([
+        ["DP-1", true],
+        ["HDMI-A-1", false],
+      ])
+    })
+  })
+
+  it("returns an empty list when the DRM folder is missing", () => {
+    expect(linuxDisplays(path.join(os.tmpdir(), "ns-displays-missing-" + Date.now()))).toEqual([])
+  })
+})
+
+describe("mac display enumeration", () => {
+  const fixture = {
+    SPDisplaysDataType: [
+      {
+        _name: "Apple M2",
+        spdisplays_ndrvs: [
+          {
+            _name: "Color LCD",
+            spdisplays_main: "spdisplays_yes",
+            spdisplays_connection_type: "spdisplays_internal",
+          },
+          {
+            _name: "DELL U2720Q",
+            spdisplays_connection_type: "spdisplays_displayport",
+          },
+        ],
+      },
+    ],
+  }
+
+  it("uses the display name mpv matches, and the main-display flag", () => {
+    expect(parseMacDisplays(fixture)).toEqual([
+      { id: "Color LCD", label: "Color LCD", primary: true },
+      { id: "DELL U2720Q", label: "DELL U2720Q", primary: false },
+    ])
+  })
+
+  it("returns an empty list for junk JSON", () => {
+    expect(parseMacDisplays(null)).toEqual([])
+    expect(parseMacDisplays({})).toEqual([])
+    expect(parseMacDisplays({ SPDisplaysDataType: "nope" })).toEqual([])
+  })
+})
+
+describe("listDisplays", () => {
+  it("never throws", async () => {
+    await expect(listDisplays()).resolves.toEqual(expect.any(Array))
   })
 })
