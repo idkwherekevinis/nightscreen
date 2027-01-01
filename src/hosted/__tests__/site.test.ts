@@ -21,6 +21,13 @@ it("quotes the install folder for the shell it runs in", () => {
   expect(updateCommand("windows", "C:\\it's here")).toContain("cd 'C:\\it''s here'; ")
 })
 
+it("invokes npm.cmd in the Windows PowerShell update command", () => {
+  const command = updateCommand("windows", null)
+  expect(command).toContain("npm.cmd ci")
+  expect(command).toContain("npm.cmd run build")
+  expect(command).not.toMatch(/(?<!\.)\bnpm\s+(ci|run)\b/)
+})
+
 it("has no inline scripts for the site's policy to block", () => {
   const html = fs.readFileSync(path.join(__dirname, "../../../hosted/index.html"), "utf8")
   const scripts = [...html.matchAll(/<script([^>]*)>([^<]*)<\/script>/g)]

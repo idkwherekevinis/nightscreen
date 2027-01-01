@@ -517,7 +517,7 @@ Default checkout, macOS and Linux:
 
 Default checkout, Windows PowerShell:
 
-    cd "$HOME\nightscreen"; if ($?) { git pull --ff-only; if ($LASTEXITCODE -eq 0) { npm ci; if ($LASTEXITCODE -eq 0) { npm run build } } }
+    cd "$HOME\nightscreen"; if ($?) { git pull --ff-only; if ($LASTEXITCODE -eq 0) { npm.cmd ci; if ($LASTEXITCODE -eq 0) { npm.cmd run build } } }
 
 Custom folder: run the same commands from that checkout. The installers use
 NIGHTSCREEN_DIR or the current checkout. Older installs may be in another folder. A paired browser gets installDir from GET /api/status and
