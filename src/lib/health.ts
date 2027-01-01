@@ -1,7 +1,7 @@
 import { execFile as execFileCb } from "child_process"
 import fs from "fs"
 import { promisify } from "util"
-import { currentOs, findExecutable, installHint, macStremioApp, type OsName } from "@/lib/platform"
+import { currentOs, executableSearchPaths, findExecutable, installHint, macStremioApp, type OsName } from "@/lib/platform"
 import { getFolderScan } from "@/lib/local-library"
 import { activeFolderPaths, activeSourceUrls } from "@/lib/sources"
 import { STREAM_SERVER } from "@/lib/streams"
@@ -134,7 +134,7 @@ export async function runHealthCheck(probes: HealthProbes = realProbes): Promise
           id: "mpv",
           label: "mpv player",
           status: mock ? "warn" : "fail",
-          detail: "mpv isn't installed or isn't on PATH.",
+          detail: `mpv isn't installed or isn't on PATH. Looked in: ${executableSearchPaths("mpv", { platform: osName === "windows" ? "win32" : osName === "mac" ? "darwin" : "linux" }).join(", ")}.`,
           fix: installHint("mpv", osName),
         },
   )

@@ -22,6 +22,7 @@ $ServerUrl = "https://dl.strem.io/server/v4.25.3/desktop/server.js"
 $DataHome = Join-Path $(if ($env:LOCALAPPDATA) { $env:LOCALAPPDATA } else { Join-Path $HOME ".local/share" }) "Nightscreen"
 $Dry = $env:NIGHTSCREEN_DRY_RUN -eq "1"
 $PairingToken = ""
+$NeedRestart = $false
 
 function Say($m) { Write-Host $m }
 function Step($m) { Write-Host ""; Write-Host "==> $m" }
@@ -81,11 +82,13 @@ function Scoop-Roots {
   return $roots | Where-Object { $_ } | Select-Object -Unique
 }
 
-function Test-Mpv {
+function Find-Mpv {
   # A session opened before scoop (or another installer) updated User Path
   # still has the old $env:Path. Read Machine+User Path from the registry.
   Refresh-Path
-  if (Have mpv) { return $true }
+  $onPath = Get-Command mpv -ErrorAction SilentlyContinue
+  if ($onPath -and $onPath.Source) { return @{ Path = $onPath.Source; OnPath = $true } }
+  if (Have mpv) { return @{ Path = "mpv"; OnPath = $true } }
   $candidates = @(
     "$env:ProgramFiles\mpv\mpv.exe",
     "$env:LOCALAPPDATA\Programs\mpv\mpv.exe",
@@ -103,9 +106,33 @@ function Test-Mpv {
     }
   }
   foreach ($p in $candidates) {
-    if ($p -and (Test-Path $p)) { return $true }
+    if ($p -and (Test-Path $p)) { return @{ Path = $p; OnPath = $false } }
   }
-  return $false
+  return $null
+}
+
+function Test-Mpv { [bool](Find-Mpv) }
+
+function Save-MpvOverride([string]$mpvPath) {
+  $stored = [Environment]::GetEnvironmentVariable("NIGHTSCREEN_MPV", "User")
+  if ($Dry) {
+    if ($stored -ne $mpvPath) {
+      Plan "set USER NIGHTSCREEN_MPV to $mpvPath"
+      $script:NeedRestart = $true
+    }
+    return
+  }
+  $env:NIGHTSCREEN_MPV = $mpvPath
+  if ($stored -eq $mpvPath) { return }
+  [Environment]::SetEnvironmentVariable("NIGHTSCREEN_MPV", $mpvPath, "User")
+  $script:NeedRestart = $true
+  Say "    saved NIGHTSCREEN_MPV=$mpvPath"
+}
+
+function Remember-Mpv {
+  $found = Find-Mpv
+  if ($found -and -not $found.OnPath -and $found.Path -ne "mpv") { Save-MpvOverride $found.Path }
+  return [bool]$found
 }
 
 function Ensure-Tools {
@@ -115,9 +142,16 @@ function Ensure-Tools {
   else {
     Step "Installing Node.js"
     Install-Package "OpenJS.NodeJS.LTS" "nodejs-lts" "Node.js"
+    if (-not $Dry) { $script:NeedRestart = $true }
     if (-not $Dry -and -not (Test-Node)) { Die "Node.js 20.9 or newer is required." }
   }
-  if (Test-Mpv) { Skip "mpv" } else { Step "Installing mpv"; Install-Package "mpv.mpv" "mpvio" "mpv" }
+  if (Remember-Mpv) { Skip "mpv" }
+  else {
+    Step "Installing mpv"
+    Install-Package "mpv.mpv" "mpvio" "mpv"
+    if (-not $Dry) { $script:NeedRestart = $true }
+    if (-not $Dry) { [void](Remember-Mpv) }
+  }
 }
 
 function Ensure-Checkout([string]$root) {
@@ -251,13 +285,30 @@ function Ensure-StreamServer {
 
 function Test-App { try { $null = Invoke-WebRequest -UseBasicParsing -TimeoutSec 2 "http://127.0.0.1:$Port/api/health"; return $true } catch { return $false } }
 
+function Stop-App {
+  $conns = Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue
+  foreach ($c in $conns) {
+    Stop-Process -Id $c.OwningProcess -Force -ErrorAction SilentlyContinue
+  }
+  for ($i = 0; $i -lt 20 -and (Test-App); $i++) { Start-Sleep -Milliseconds 250 }
+}
+
 function Start-App($root) {
   Step "Starting Nightscreen"
-  if (Test-App) { Skip "already running at $AppUrl"; return }
+  if (Test-App) {
+    if (-not $NeedRestart) { Skip "already running at $AppUrl"; return }
+    Say "    environment changed; restarting so Nightscreen picks it up"
+    if ($Dry) { Plan "stop Nightscreen on port $Port and start it again"; return }
+    Stop-App
+    if (Test-App) { Die "Nightscreen is still running on port $Port and could not be restarted." }
+  }
   if ($Dry) { Plan "npm run start (in the background, port $Port)"; return }
+  Refresh-Path
   $logDir = Join-Path $DataHome "logs"
   New-Item -ItemType Directory -Force -Path $logDir | Out-Null
-  $cmd = '$env:PORT=''' + $Port + '''; Set-Location ''' + $root + '''; & npm.cmd run start *> ''' + "$logDir\server.log" + ''''
+  $prefix = '$env:PORT=''' + $Port + '''; '
+  if ($env:NIGHTSCREEN_MPV) { $prefix += '$env:NIGHTSCREEN_MPV=''' + $env:NIGHTSCREEN_MPV + '''; ' }
+  $cmd = $prefix + 'Set-Location ''' + $root + '''; & npm.cmd run start *> ''' + "$logDir\server.log" + ''''
   Start-Process -FilePath "powershell.exe" -ArgumentList "-NoProfile", "-WindowStyle", "Hidden", "-Command", $cmd -WindowStyle Hidden | Out-Null
   for ($i = 0; $i -lt 120; $i++) { if (Test-App) { Skip "running at $AppUrl"; return }; Start-Sleep -Milliseconds 500 }
   Die "Nightscreen didn't start. See $logDir\server.log"

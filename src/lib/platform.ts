@@ -181,6 +181,21 @@ export function findExecutable(name: string, opts: FindOptions = {}): string | n
   return null
 }
 
+/** Places findExecutable looks, for the setup check when a program is missing. */
+export function executableSearchPaths(name: string, opts: FindOptions = {}): string[] {
+  const env = opts.env ?? process.env
+  const osName = currentOs(opts.platform)
+  const overrideName = `NIGHTSCREEN_${name.toUpperCase().replace(/[^A-Z0-9]/g, "_")}`
+  const places: string[] = []
+  if (env[overrideName]) places.push(`${overrideName}=${env[overrideName]}`)
+  const pathVar = env.PATH ?? env.Path ?? ""
+  if (pathVar) places.push(`PATH (${pathVar})`)
+  else places.push("PATH")
+  if (osName === "windows") places.push("the current Machine and User Path")
+  places.push(...knownLocations(name, osName, env, opts.listDir ?? defaultListDir))
+  return [...new Set(places)]
+}
+
 /**
  * Extensions to try on Windows, .exe first. PATHEXT usually lists .COM first,
  * and mpv ships an mpv.com console wrapper beside mpv.exe: started through the

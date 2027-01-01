@@ -8,6 +8,7 @@ import {
   disambiguateDisplayLabels,
   drmConnectorId,
   edidMonitorName,
+  executableSearchPaths,
   findExecutable,
   findNiriSocket,
   installHint,
@@ -99,6 +100,17 @@ describe("findExecutable", () => {
         listDir: () => [],
       }),
     ).toBe("D:\\scoop\\apps\\mpv-git\\current\\mpv.exe")
+  })
+
+  it("lists scoop mpv-git among the places it looks for mpv on Windows", () => {
+    const places = executableSearchPaths("mpv", {
+      platform: "win32",
+      env: { Path: "C:\\Windows", USERPROFILE: "C:\\Users\\kevin" },
+      listDir: () => [],
+    })
+    expect(places).toContain("PATH (C:\\Windows)")
+    expect(places).toContain("C:\\Users\\kevin\\scoop\\apps\\mpv-git\\current\\mpv.exe")
+    expect(places).toContain("C:\\Users\\kevin\\scoop\\shims\\mpv.exe")
   })
 
   it("finds Stremio 4 where its Windows installer puts it", () => {
