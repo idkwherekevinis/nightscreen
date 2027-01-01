@@ -21,9 +21,10 @@ export function OpenOnField() {
   const id = useId()
   const hintId = `${id}-hint`
   const paused = usePaused()
-  const saveGen = useRef(0)
+  const confirmedOpenOn = useRef<string | null>(null)
+  const inFlight = useRef(false)
+  const pendingOpenOn = useRef<string | null | undefined>(undefined)
   const [state, setState] = useState<DisplaysResponse | null>(null)
-  const [saved, setSaved] = useState<string | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [saveError, setSaveError] = useState<string | null>(null)
   const [unsaved, setUnsaved] = useState<string | null | undefined>(undefined)
@@ -34,8 +35,8 @@ export function OpenOnField() {
     void fetchDisplays()
       .then((next) => {
         if (gone) return
+        confirmedOpenOn.current = next.openOn
         setState(next)
-        setSaved(next.openOn)
         setUnsaved(undefined)
         setLoadError(null)
         setSaveError(null)
@@ -58,23 +59,34 @@ export function OpenOnField() {
   const choices = openOnChoices(displays, openOn)
   const selectValue = openOn ?? ""
 
-  async function save(next: string | null) {
-    const gen = ++saveGen.current
-    const previous = saved
+  async function pumpSaves() {
+    if (inFlight.current || pendingOpenOn.current === undefined) return
+    const next = pendingOpenOn.current
+    pendingOpenOn.current = undefined
+    inFlight.current = true
+    try {
+      const result = await saveOpenOn(next)
+      confirmedOpenOn.current = result.openOn
+      if (pendingOpenOn.current === undefined) setState(result)
+    } catch {
+      if (pendingOpenOn.current === undefined) {
+        const revertTo = confirmedOpenOn.current
+        setState((prev) => (prev ? { ...prev, openOn: revertTo } : prev))
+        setUnsaved(next)
+        setSaveError(SAVE_FAILED)
+      }
+    } finally {
+      inFlight.current = false
+      if (pendingOpenOn.current !== undefined) void pumpSaves()
+    }
+  }
+
+  function save(next: string | null) {
     setState((prev) => (prev ? { ...prev, openOn: next } : { displays: [], openOn: next }))
     setUnsaved(undefined)
     setSaveError(null)
-    try {
-      const result = await saveOpenOn(next)
-      if (gen !== saveGen.current) return
-      setState(result)
-      setSaved(result.openOn)
-    } catch {
-      if (gen !== saveGen.current) return
-      setState((prev) => (prev ? { ...prev, openOn: previous } : prev))
-      setUnsaved(next)
-      setSaveError(SAVE_FAILED)
-    }
+    pendingOpenOn.current = next
+    void pumpSaves()
   }
 
   const unsavedLabel =

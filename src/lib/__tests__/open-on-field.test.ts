@@ -146,13 +146,16 @@ describe("OpenOnField", () => {
     const select = host.querySelector("select") as HTMLSelectElement
     await choose(select, "HDMI-1")
     await choose(select, "DP-1")
+    expect(select.value).toBe("DP-1")
+    expect(saveOpenOn).toHaveBeenCalledTimes(1)
+    expect(saveOpenOn).toHaveBeenCalledWith("HDMI-1")
     await act(async () => {
-      second.resolve({ ...two, openOn: "DP-1" })
+      first.resolve({ ...two, openOn: "HDMI-1" })
       await Promise.resolve()
     })
     expect(select.value).toBe("DP-1")
     await act(async () => {
-      first.resolve({ ...two, openOn: "HDMI-1" })
+      second.resolve({ ...two, openOn: "DP-1" })
       await Promise.resolve()
     })
     expect(select.value).toBe("DP-1")
@@ -168,10 +171,6 @@ describe("OpenOnField", () => {
     const select = host.querySelector("select") as HTMLSelectElement
     await choose(select, "HDMI-1")
     await choose(select, "DP-1")
-    await act(async () => {
-      second.resolve({ ...two, openOn: "DP-1" })
-      await Promise.resolve()
-    })
     expect(select.value).toBe("DP-1")
     await act(async () => {
       first.reject(new Error("openOn must be a display id or null"))
@@ -179,6 +178,58 @@ describe("OpenOnField", () => {
     })
     expect(select.value).toBe("DP-1")
     expect(host.textContent).not.toContain("Couldn't save, try again")
+    await act(async () => {
+      second.resolve({ ...two, openOn: "DP-1" })
+      await Promise.resolve()
+    })
+    expect(select.value).toBe("DP-1")
+    expect(host.textContent).not.toContain("Couldn't save, try again")
     expect(host.textContent).not.toContain("Not saved:")
+  })
+
+  it("reverts to the earlier saved value when the latest save fails", async () => {
+    fetchDisplays.mockResolvedValue(two)
+    const first = deferred<typeof two>()
+    const second = deferred<typeof two>()
+    saveOpenOn.mockImplementationOnce(() => first.promise).mockImplementationOnce(() => second.promise)
+    await render()
+    const select = host.querySelector("select") as HTMLSelectElement
+    await choose(select, "HDMI-1")
+    await choose(select, "DP-1")
+    expect(select.value).toBe("DP-1")
+    await act(async () => {
+      first.resolve({ ...two, openOn: "HDMI-1" })
+      await Promise.resolve()
+    })
+    expect(select.value).toBe("DP-1")
+    await act(async () => {
+      second.reject(new Error("openOn must be a display id or null"))
+      await Promise.resolve()
+    })
+    expect(select.value).toBe("HDMI-1")
+    expect(host.textContent).toContain("Couldn't save, try again")
+    expect(host.textContent).toContain("Not saved:")
+  })
+
+  it("sends PUTs one at a time, waiting for the in-flight save", async () => {
+    fetchDisplays.mockResolvedValue(two)
+    const first = deferred<typeof two>()
+    const second = deferred<typeof two>()
+    saveOpenOn.mockImplementationOnce(() => first.promise).mockImplementationOnce(() => second.promise)
+    await render()
+    const select = host.querySelector("select") as HTMLSelectElement
+    await choose(select, "HDMI-1")
+    await choose(select, "DP-1")
+    expect(saveOpenOn.mock.calls.map((call) => call[0])).toEqual(["HDMI-1"])
+    await act(async () => {
+      first.resolve({ ...two, openOn: "HDMI-1" })
+      await Promise.resolve()
+    })
+    expect(saveOpenOn.mock.calls.map((call) => call[0])).toEqual(["HDMI-1", "DP-1"])
+    await act(async () => {
+      second.resolve({ ...two, openOn: "DP-1" })
+      await Promise.resolve()
+    })
+    expect(select.value).toBe("DP-1")
   })
 })
