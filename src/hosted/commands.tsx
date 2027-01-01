@@ -59,7 +59,7 @@ export function InstallCommands() {
 
 const UNIX_STEPS = "git pull --ff-only && npm ci && npm run build"
 const WINDOWS_STEPS =
-  "if ($?) { git pull --ff-only; if ($LASTEXITCODE -eq 0) { npm ci; if ($LASTEXITCODE -eq 0) { npm run build } } }"
+  "if ($?) { git pull --ff-only; if ($LASTEXITCODE -eq 0) { npm.cmd ci; if ($LASTEXITCODE -eq 0) { npm.cmd run build } } }"
 
 /** The update command, for the folder it is really in when that's known. */
 export function updateCommand(os: SetupOs, installDir: string | null): string {

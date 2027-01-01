@@ -83,7 +83,7 @@ function Test-Mpv {
 function Ensure-Tools {
   Step "Checking tools"
   if (Have git) { Skip "Git" } else { Step "Installing Git"; Install-Package "Git.Git" "git" "Git" }
-  if ((Test-Node) -and (Have npm)) { Skip "Node.js $(node -v)" }
+  if ((Test-Node) -and (Have npm.cmd)) { Skip "Node.js $(node -v)" }
   else {
     Step "Installing Node.js"
     Install-Package "OpenJS.NodeJS.LTS" "nodejs-lts" "Node.js"
@@ -112,7 +112,7 @@ function Ensure-Dependencies($root) {
   }
   if ($Dry) { Plan "npm ci (in $root)"; return }
   Push-Location $root
-  try { npm ci --no-audit --no-fund; if ($LASTEXITCODE -ne 0) { Die "npm ci failed." } } finally { Pop-Location }
+  try { & npm.cmd ci --no-audit --no-fund; if ($LASTEXITCODE -ne 0) { Die "npm ci failed." } } finally { Pop-Location }
   Copy-Item $lock $stamp -Force
 }
 
@@ -130,7 +130,7 @@ function Ensure-Build($root) {
   }
   if ($Dry) { Plan "npm run build (in $root)"; return }
   Push-Location $root
-  try { npm run build | Out-Null; if ($LASTEXITCODE -ne 0) { Die "npm run build failed." } } finally { Pop-Location }
+  try { & npm.cmd run build | Out-Null; if ($LASTEXITCODE -ne 0) { Die "npm run build failed." } } finally { Pop-Location }
 }
 
 function Ensure-PairingToken($root) {
@@ -229,7 +229,7 @@ function Start-App($root) {
   if ($Dry) { Plan "npm run start (in the background, port $Port)"; return }
   $logDir = Join-Path $DataHome "logs"
   New-Item -ItemType Directory -Force -Path $logDir | Out-Null
-  $cmd = '$env:PORT=''' + $Port + '''; Set-Location ''' + $root + '''; npm run start *> ''' + "$logDir\server.log" + ''''
+  $cmd = '$env:PORT=''' + $Port + '''; Set-Location ''' + $root + '''; & npm.cmd run start *> ''' + "$logDir\server.log" + ''''
   Start-Process -FilePath "powershell.exe" -ArgumentList "-NoProfile", "-WindowStyle", "Hidden", "-Command", $cmd -WindowStyle Hidden | Out-Null
   for ($i = 0; $i -lt 120; $i++) { if (Test-App) { Skip "running at $AppUrl"; return }; Start-Sleep -Milliseconds 500 }
   Die "Nightscreen didn't start. See $logDir\server.log"

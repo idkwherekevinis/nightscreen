@@ -413,7 +413,7 @@ export async function setAutostart(enabled: boolean): Promise<SetupStatus["autos
   }
   if (enabled) {
     const root = appRoot()
-    const tr = 'cmd /c cd /d "' + root + '" && npm run start'
+    const tr = 'cmd /c cd /d "' + root + '" && npm.cmd run start'
     await run("schtasks", ["/Create", "/F", "/SC", "ONLOGON", "/TN", WIN_TASK, "/TR", tr])
   } else {
     await run("schtasks", ["/Delete", "/F", "/TN", WIN_TASK])
