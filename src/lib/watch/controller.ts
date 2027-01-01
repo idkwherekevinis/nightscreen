@@ -6,6 +6,7 @@ import type {
   PlaybackStatus,
   StreamCommand,
   StreamProbeResponse,
+  StreamSubtitle,
 } from "@/lib/local-api-contract"
 import type { PlaybackState } from "@/lib/mpv-ipc"
 import type { AppStore } from "@/lib/types"
@@ -23,17 +24,20 @@ import {
   type Model,
   type Session,
 } from "@/lib/watch/state"
-import { showSubtitles } from "@/lib/watch/subtitles"
+import { plainVersion, showSubtitles } from "@/lib/watch/subtitles"
 import { pickAudio, pickSubtitle } from "@/lib/watch/tracks"
 
 const VOLUME_KEY = "nightscreen.volume"
 const HINT_MS = 4000
+const SUBTITLE_FAILED_MS = 4000
 
 export type WatchSnapshot = {
   model: Model
   store: HostedStatus | null
   probe: StreamProbeResponse | null
   subtitleId: string | null
+  /** A styled track on its way in, or one that just fell back to plain text. */
+  subtitleLoad: "loading" | "failed" | null
   audioId: string | null
   position: number
   duration: number | null
@@ -54,6 +58,7 @@ const initialSnapshot: WatchSnapshot = {
   store: null,
   probe: null,
   subtitleId: null,
+  subtitleLoad: null,
   audioId: null,
   position: 0,
   duration: null,
@@ -92,6 +97,9 @@ export function createWatchController() {
   let video: HTMLVideoElement | null = null
   let engine: Engine | null = null
   let disposeSubtitles = () => {}
+  /** A styled track that isn't ready yet: the one before it stays on screen. */
+  let disposeIncoming = () => {}
+  let subtitleTimer: ReturnType<typeof setTimeout> | undefined
   /** Bumped whenever an older async step must no longer apply. */
   let attempt = 0
   /** Bumped when the session changes: a poll sent before that describes the world before it. */
@@ -155,6 +163,7 @@ export function createWatchController() {
   }
 
   function stopMedia() {
+    dropIncoming()
     disposeSubtitles()
     disposeSubtitles = () => {}
     engine?.detach()
@@ -369,14 +378,42 @@ export function createWatchController() {
     return !!probe && (probe.mode === "hls" || list?.length === probe.audioTracks.length)
   }
 
+  function dropIncoming() {
+    clearTimeout(subtitleTimer)
+    disposeIncoming()
+    disposeIncoming = () => {}
+    publish({ subtitleLoad: null })
+  }
+
   function showSubtitle(probe: StreamProbeResponse, id: string | null) {
-    disposeSubtitles()
+    dropIncoming()
     const track = probe.subtitles.find((t) => t.id === id)
     publish({ subtitleId: track?.id ?? null, notice: null })
-    disposeSubtitles =
-      video && track
-        ? showSubtitles(video, track, probe.fonts, { onError: (notice) => publish({ notice }) })
-        : () => {}
+    const onError = (notice: string) => publish({ notice })
+    const showNow = (plain: StreamSubtitle | undefined) => {
+      disposeSubtitles()
+      disposeSubtitles = video && plain ? showSubtitles(video, plain, probe.fonts, { onError }) : () => {}
+    }
+    if (!video || track?.format !== "ass") return showNow(track)
+
+    publish({ subtitleLoad: "loading" })
+    const dispose = showSubtitles(video, track, probe.fonts, {
+      onReady: () => {
+        disposeSubtitles()
+        disposeSubtitles = dispose
+        disposeIncoming = () => {}
+        publish({ subtitleLoad: null })
+      },
+      onError: (notice) => {
+        disposeIncoming = () => {}
+        publish({ subtitleLoad: "failed" })
+        subtitleTimer = setTimeout(() => publish({ subtitleLoad: null }), SUBTITLE_FAILED_MS)
+        const plain = plainVersion(track)
+        if (plain) showNow(plain)
+        else onError(notice)
+      },
+    })
+    disposeIncoming = dispose
   }
 
   function moveOn() {

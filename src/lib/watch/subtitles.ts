@@ -63,15 +63,29 @@ async function fetchText(url: string): Promise<string> {
   return res.text()
 }
 
-export type SubtitleOptions = { onError: (message: string) => void }
+export type SubtitleOptions = {
+  /** A styled track can draw. Plain tracks draw as their text arrives and don't say. */
+  onReady?: () => void
+  onError: (message: string) => void
+}
 
 const FAILED = "Subtitles couldn’t be loaded. The video keeps playing."
+/** A renderer whose worker never starts doesn't report an error either. */
+const ASS_LIMIT_MS = 20_000
 
 const LATE_REPAINTS_MS = [500, 1500, 4000]
 
 function showAss(video: HTMLVideoElement, url: string, fonts: StreamFont[], options: SubtitleOptions): () => void {
   let disposed = false
   let destroy = () => {}
+  const fail = () => {
+    clearTimeout(limit)
+    if (disposed) return
+    disposed = true
+    destroy()
+    options.onError(FAILED)
+  }
+  const limit = setTimeout(fail, ASS_LIMIT_MS)
   void (async () => {
     const [content, { default: JASSUB }] = await Promise.all([fetchText(url), import("jassub")])
     if (disposed) return
@@ -90,13 +104,15 @@ function showAss(video: HTMLVideoElement, url: string, fonts: StreamFont[], opti
     }
     await renderer.ready
     if (disposed) return
+    clearTimeout(limit)
     redraw()
+    options.onReady?.()
     late = LATE_REPAINTS_MS.map((ms) => setTimeout(redraw, ms))
-  })().catch(() => {
-    if (!disposed) options.onError(FAILED)
-  })
+  })().catch(fail)
   return () => {
+    if (disposed) return
     disposed = true
+    clearTimeout(limit)
     destroy()
   }
 }
@@ -159,6 +175,12 @@ function showVtt(video: HTMLVideoElement, url: string, options: SubtitleOptions)
     video.removeEventListener("seeked", render)
     line.remove()
   }
+}
+
+/** The same track as text, which the server's HLS conversion lists next to the styled file. */
+export function plainVersion(track: StreamSubtitle): StreamSubtitle | null {
+  const url = track.url.replace(/\/source\/subtitle\/(\d+)\.ass$/, "/subtitle$1.m3u8")
+  return url === track.url ? null : { ...track, url, format: "vtt" }
 }
 
 /** Draw a subtitle track over the video. Returns what removes it. A failure never stops the video. */

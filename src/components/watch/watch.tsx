@@ -220,6 +220,11 @@ export function Watch() {
                   </div>
                 )
               ) : null}
+              {view.kind === "watching" && watch.subtitleLoad ? (
+                <p className="w-sub-pill" role="status">
+                  {watch.subtitleLoad === "loading" ? "loading subtitles" : "couldn’t load styled subs"}
+                </p>
+              ) : null}
               {full ? controls(true) : null}
               {full ? trackMenu : null}
             </div>

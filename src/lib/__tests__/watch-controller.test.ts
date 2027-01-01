@@ -10,6 +10,21 @@ vi.mock("@/lib/api", async (importOriginal) => ({
   apiFetch: (...args: unknown[]) => apiFetch(...args),
 }))
 
+const assReady = vi.fn<() => Promise<void>>()
+vi.mock("jassub", () => ({
+  default: class {
+    canvas = document.createElement("canvas")
+    ready: Promise<void>
+    constructor({ video, subContent }: { video: HTMLVideoElement; subContent: string }) {
+      this.canvas.dataset.subs = subContent
+      video.after(this.canvas)
+      this.ready = assReady()
+    }
+    resize = async () => undefined
+    destroy = async () => this.canvas.remove()
+  },
+}))
+
 type Call = { url: string; body: Record<string, unknown> | undefined }
 let calls: Call[]
 let probe: () => Response
@@ -61,7 +76,11 @@ beforeEach(() => {
   })
 })
 
-afterEach(() => vi.restoreAllMocks())
+afterEach(() => {
+  vi.useRealTimers()
+  vi.unstubAllGlobals()
+  vi.restoreAllMocks()
+})
 
 /** jsdom has no media pipeline: the element's state is set by hand. */
 function fakeVideo() {
@@ -237,5 +256,90 @@ describe("Watch here instead", () => {
     await controller.cancel()
     expect(posted("/api/playback")).toEqual([{ target: "mpv" }])
     expect(controller.getSnapshot().model.session.kind).toBe("none")
+  })
+})
+
+describe("switching to a styled subtitle track", () => {
+  const track = (id: string, isDefault = false) => ({
+    id,
+    lang: "eng",
+    default: isDefault,
+    format: "ass",
+    url: `/api/stream/a/hls/source/subtitle/${id}.ass`,
+  })
+
+  /** Track 3 is on screen; track 4 is picked and its renderer hasn't answered. */
+  async function picked() {
+    const files: Record<string, string> = {
+      "/api/stream/a/hls/source/subtitle/3.ass": "styled 3",
+      "/api/stream/a/hls/source/subtitle/4.ass": "styled 4",
+      "/api/stream/a/hls/subtitle4.m3u8": "#EXTM3U\n#EXTINF:1560,\nsubtitle4/segment0.vtt\n",
+      "/api/stream/a/hls/subtitle4/segment0.vtt": "WEBVTT\n\n00:00.000 --> 20:00.000\nplain 4\n",
+    }
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => new Response(files[url] ?? "", { status: url in files ? 200 : 404 })),
+    )
+    assReady.mockReset()
+    assReady.mockResolvedValue(undefined)
+    probe = () => Response.json({ ...directProbe, subtitles: [track("3", true), track("4")] })
+    const media = await tapped()
+    const box = document.createElement("div")
+    box.append(media.video)
+    const { controller } = media
+    controller.chooseSubtitle("3")
+    await vi.waitFor(() => expect(controller.getSnapshot().subtitleLoad).toBeNull())
+
+    let settle = { resolve: () => {}, reject: () => {} }
+    assReady.mockImplementationOnce(
+      () => new Promise<void>((resolve, reject) => (settle = { resolve, reject: () => reject(new Error("no")) })),
+    )
+    controller.chooseSubtitle("4")
+    await vi.waitFor(() => expect(styled(box)).toContain("styled 4"))
+    return { controller, box, ready: () => settle.resolve(), fail: () => settle.reject() }
+  }
+  const styled = (box: HTMLElement) => [...box.querySelectorAll("canvas")].map((c) => c.dataset.subs)
+  const plain = (box: HTMLElement) => box.querySelector(".w-subtitle")?.textContent
+
+  it("keeps the current subtitles until the new track is ready", async () => {
+    const { controller, box, ready } = await picked()
+    expect(controller.getSnapshot()).toMatchObject({ subtitleId: "4", subtitleLoad: "loading" })
+    expect(styled(box)).toContain("styled 3")
+
+    ready()
+    await flush()
+    expect(controller.getSnapshot()).toMatchObject({ subtitleId: "4", subtitleLoad: null })
+    expect(styled(box)).toEqual(["styled 4"])
+  })
+
+  it("falls back to the plain version when the styled one fails, and says so for a few seconds", async () => {
+    const { controller, box, fail } = await picked()
+    vi.useFakeTimers()
+    fail()
+    await vi.advanceTimersByTimeAsync(100)
+    expect(controller.getSnapshot()).toMatchObject({ subtitleId: "4", subtitleLoad: "failed", notice: null })
+    expect(styled(box)).toEqual([])
+    expect(plain(box)).toBe("plain 4")
+
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(controller.getSnapshot().subtitleLoad).toBeNull()
+    expect(plain(box)).toBe("plain 4")
+  })
+
+  it("gives up on a renderer that never answers", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"], shouldAdvanceTime: true })
+    const { controller, box } = await picked()
+    await vi.advanceTimersByTimeAsync(20_000)
+    expect(controller.getSnapshot().subtitleLoad).toBe("failed")
+    expect(plain(box)).toBe("plain 4")
+  })
+
+  it("forgets a track that is still loading when subtitles are turned off", async () => {
+    const { controller, box, ready } = await picked()
+    controller.chooseSubtitle(null)
+    ready()
+    await flush()
+    expect(controller.getSnapshot()).toMatchObject({ subtitleId: null, subtitleLoad: null })
+    expect(styled(box)).toEqual([])
   })
 })
