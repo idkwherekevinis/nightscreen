@@ -72,9 +72,37 @@ function Test-Node {
   return ($v.Major -gt 20) -or ($v.Major -eq 20 -and $v.Minor -ge 9)
 }
 
+function Scoop-Roots {
+  $roots = @()
+  if ($env:SCOOP) { $roots += $env:SCOOP }
+  if ($HOME) { $roots += (Join-Path $HOME "scoop") }
+  if ($env:SCOOP_GLOBAL) { $roots += $env:SCOOP_GLOBAL }
+  if ($env:ProgramData) { $roots += (Join-Path $env:ProgramData "scoop") }
+  return $roots | Where-Object { $_ } | Select-Object -Unique
+}
+
 function Test-Mpv {
+  # A session opened before scoop (or another installer) updated User Path
+  # still has the old $env:Path. Read Machine+User Path from the registry.
+  Refresh-Path
   if (Have mpv) { return $true }
-  foreach ($p in @("$env:ProgramFiles\mpv\mpv.exe", "$env:LOCALAPPDATA\Programs\mpv\mpv.exe", "$HOME\scoop\shims\mpv.exe", "$env:ProgramData\chocolatey\bin\mpv.exe")) {
+  $candidates = @(
+    "$env:ProgramFiles\mpv\mpv.exe",
+    "$env:LOCALAPPDATA\Programs\mpv\mpv.exe",
+    "$env:ProgramData\chocolatey\bin\mpv.exe"
+  )
+  foreach ($root in Scoop-Roots) {
+    $candidates += (Join-Path $root "shims\mpv.exe")
+    $candidates += (Join-Path $root "apps\mpv\current\mpv.exe")
+    $candidates += (Join-Path $root "apps\mpv-git\current\mpv.exe")
+    $apps = Join-Path $root "apps"
+    if (Test-Path $apps) {
+      Get-ChildItem -Path $apps -Directory -ErrorAction SilentlyContinue | ForEach-Object {
+        $candidates += (Join-Path $_.FullName "current\mpv.exe")
+      }
+    }
+  }
+  foreach ($p in $candidates) {
     if ($p -and (Test-Path $p)) { return $true }
   }
   return $false

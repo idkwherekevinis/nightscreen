@@ -31,4 +31,12 @@ describe("Windows setup.ps1", () => {
     })
     expect(invocations).toEqual([])
   })
+
+  it("refreshes Path and finds scoop mpv-git without a shim", () => {
+    expect(script).toMatch(/function Test-Mpv \{[\s\S]*Refresh-Path/)
+    expect(script).toContain("$env:SCOOP")
+    expect(script).toContain("apps\\mpv-git\\current\\mpv.exe")
+    expect(script).toContain("apps\\mpv\\current\\mpv.exe")
+    expect(script).toContain('Join-Path $_.FullName "current\\mpv.exe"')
+  })
 })

@@ -67,6 +67,40 @@ describe("findExecutable", () => {
     ).toBe("C:\\Users\\k\\scoop\\shims\\mpv.exe")
   })
 
+  it("finds scoop mpv-git when there is no shim and PATH is stale", () => {
+    expect(
+      findExecutable("mpv", {
+        platform: "win32",
+        env: { Path: "C:\\Windows", USERPROFILE: "C:\\Users\\kevin" },
+        exists: only("C:\\Users\\kevin\\scoop\\apps\\mpv-git\\current\\mpv.exe"),
+        listDir: (dir) => (dir === "C:\\Users\\kevin\\scoop\\apps" ? ["mpv-git"] : []),
+      }),
+    ).toBe("C:\\Users\\kevin\\scoop\\apps\\mpv-git\\current\\mpv.exe")
+  })
+
+  it("finds mpv on the User Path scoop wrote after this process started", () => {
+    expect(
+      findExecutable("mpv", {
+        platform: "win32",
+        env: { Path: "C:\\Windows", USERPROFILE: "C:\\Users\\kevin" },
+        registryPath: "C:\\Users\\kevin\\scoop\\apps\\mpv-git\\current",
+        exists: only("C:\\Users\\kevin\\scoop\\apps\\mpv-git\\current\\mpv.exe"),
+        listDir: () => [],
+      }),
+    ).toBe("C:\\Users\\kevin\\scoop\\apps\\mpv-git\\current\\mpv.exe")
+  })
+
+  it("honours $SCOOP for a custom scoop root", () => {
+    expect(
+      findExecutable("mpv", {
+        platform: "win32",
+        env: { Path: "", USERPROFILE: "C:\\Users\\k", SCOOP: "D:\\scoop" },
+        exists: only("D:\\scoop\\apps\\mpv-git\\current\\mpv.exe"),
+        listDir: () => [],
+      }),
+    ).toBe("D:\\scoop\\apps\\mpv-git\\current\\mpv.exe")
+  })
+
   it("finds Stremio 4 where its Windows installer puts it", () => {
     expect(
       findExecutable("stremio", {
