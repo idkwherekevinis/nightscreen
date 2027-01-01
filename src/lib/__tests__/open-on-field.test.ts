@@ -16,6 +16,14 @@ vi.mock("@/lib/displays-client", async (importOriginal) => ({
 let root: Root
 let host: HTMLDivElement
 
+const two = {
+  displays: [
+    { id: "HDMI-1", label: "HDMI-1", primary: true },
+    { id: "DP-1", label: "DP-1", primary: false },
+  ],
+  openOn: null as string | null,
+}
+
 beforeEach(() => {
   ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
   host = document.createElement("div")
@@ -39,18 +47,29 @@ async function render() {
   })
 }
 
+function deferred<T>() {
+  let resolve!: (value: T) => void
+  let reject!: (reason?: unknown) => void
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res
+    reject = rej
+  })
+  return { promise, resolve, reject }
+}
+
+async function choose(select: HTMLSelectElement, value: string) {
+  await act(async () => {
+    select.value = value
+    select.dispatchEvent(new Event("change", { bubbles: true }))
+  })
+}
+
 describe("OpenOnField", () => {
-  it("lists automatic, then each display, with · main on the primary", async () => {
-    fetchDisplays.mockResolvedValue({
-      displays: [
-        { id: "HDMI-1", label: "HDMI-1", primary: true },
-        { id: "DP-1", label: "DP-1", primary: false },
-      ],
-      openOn: null,
-    })
+  it("lists Automatic, then each display, with · main on the primary", async () => {
+    fetchDisplays.mockResolvedValue(two)
     await render()
     const options = [...host.querySelectorAll("option")].map((option) => option.textContent)
-    expect(options).toEqual(["automatic", "HDMI-1 · main", "DP-1"])
+    expect(options).toEqual(["Automatic", "HDMI-1 · main", "DP-1"])
     expect((host.querySelector("select") as HTMLSelectElement).value).toBe("")
   })
 
@@ -62,7 +81,7 @@ describe("OpenOnField", () => {
     await render()
     expect(host.textContent).toContain("Open on")
     expect([...host.querySelectorAll("option")].map((option) => option.textContent)).toEqual([
-      "automatic",
+      "Automatic",
       "Built-in Display · main",
     ])
   })
@@ -76,68 +95,90 @@ describe("OpenOnField", () => {
     const select = host.querySelector("select") as HTMLSelectElement
     expect(select.value).toBe("DP-2")
     expect([...select.querySelectorAll("option")].map((option) => option.textContent)).toEqual([
-      "automatic",
+      "Automatic",
       "HDMI-1 · main",
       "DP-2",
     ])
-    expect(host.textContent).toContain("not connected, using automatic")
+    expect(host.textContent).toContain("Not connected, using automatic")
   })
 
   it("saves as soon as the select changes", async () => {
-    fetchDisplays.mockResolvedValue({
-      displays: [
-        { id: "HDMI-1", label: "HDMI-1", primary: true },
-        { id: "DP-1", label: "DP-1", primary: false },
-      ],
-      openOn: null,
-    })
-    saveOpenOn.mockResolvedValue({
-      displays: [
-        { id: "HDMI-1", label: "HDMI-1", primary: true },
-        { id: "DP-1", label: "DP-1", primary: false },
-      ],
-      openOn: "DP-1",
-    })
+    fetchDisplays.mockResolvedValue(two)
+    saveOpenOn.mockResolvedValue({ ...two, openOn: "DP-1" })
     await render()
     const select = host.querySelector("select") as HTMLSelectElement
-    await act(async () => {
-      select.value = "DP-1"
-      select.dispatchEvent(new Event("change", { bubbles: true }))
-    })
+    await choose(select, "DP-1")
     await act(async () => {
       await Promise.resolve()
     })
     expect(saveOpenOn).toHaveBeenCalledWith("DP-1")
   })
 
-  it("shows only automatic when the display list is empty", async () => {
+  it("shows only Automatic when the display list is empty", async () => {
     fetchDisplays.mockResolvedValue({ displays: [], openOn: null })
     await render()
     expect(host.textContent).toContain("Open on")
-    expect([...host.querySelectorAll("option")].map((option) => option.textContent)).toEqual(["automatic"])
+    expect([...host.querySelectorAll("option")].map((option) => option.textContent)).toEqual(["Automatic"])
     expect((host.querySelector("select") as HTMLSelectElement).disabled).toBe(false)
   })
 
-  it("reverts the select and shows the PUT error", async () => {
-    fetchDisplays.mockResolvedValue({
-      displays: [
-        { id: "HDMI-1", label: "HDMI-1", primary: true },
-        { id: "DP-1", label: "DP-1", primary: false },
-      ],
-      openOn: null,
-    })
+  it("reverts the select and shows a generic save error", async () => {
+    fetchDisplays.mockResolvedValue(two)
     saveOpenOn.mockRejectedValue(new Error("openOn must be a display id or null"))
     await render()
     const select = host.querySelector("select") as HTMLSelectElement
-    await act(async () => {
-      select.value = "DP-1"
-      select.dispatchEvent(new Event("change", { bubbles: true }))
-    })
+    await choose(select, "DP-1")
     await act(async () => {
       await Promise.resolve()
     })
     expect(select.value).toBe("")
-    expect(host.textContent).toContain("openOn must be a display id or null")
+    expect(host.textContent).toContain("Couldn't save, try again")
+    expect(host.textContent).not.toContain("openOn must be a display id or null")
     expect(host.textContent).toContain("Not saved:")
+  })
+
+  it("keeps the latest choice when a slower earlier save finishes later", async () => {
+    fetchDisplays.mockResolvedValue(two)
+    const first = deferred<typeof two>()
+    const second = deferred<typeof two>()
+    saveOpenOn.mockImplementationOnce(() => first.promise).mockImplementationOnce(() => second.promise)
+    await render()
+    const select = host.querySelector("select") as HTMLSelectElement
+    await choose(select, "HDMI-1")
+    await choose(select, "DP-1")
+    await act(async () => {
+      second.resolve({ ...two, openOn: "DP-1" })
+      await Promise.resolve()
+    })
+    expect(select.value).toBe("DP-1")
+    await act(async () => {
+      first.resolve({ ...two, openOn: "HDMI-1" })
+      await Promise.resolve()
+    })
+    expect(select.value).toBe("DP-1")
+    expect(host.textContent).not.toContain("Couldn't save, try again")
+  })
+
+  it("ignores a stale 400 that arrives after a newer save succeeded", async () => {
+    fetchDisplays.mockResolvedValue(two)
+    const first = deferred<typeof two>()
+    const second = deferred<typeof two>()
+    saveOpenOn.mockImplementationOnce(() => first.promise).mockImplementationOnce(() => second.promise)
+    await render()
+    const select = host.querySelector("select") as HTMLSelectElement
+    await choose(select, "HDMI-1")
+    await choose(select, "DP-1")
+    await act(async () => {
+      second.resolve({ ...two, openOn: "DP-1" })
+      await Promise.resolve()
+    })
+    expect(select.value).toBe("DP-1")
+    await act(async () => {
+      first.reject(new Error("openOn must be a display id or null"))
+      await Promise.resolve()
+    })
+    expect(select.value).toBe("DP-1")
+    expect(host.textContent).not.toContain("Couldn't save, try again")
+    expect(host.textContent).not.toContain("Not saved:")
   })
 })

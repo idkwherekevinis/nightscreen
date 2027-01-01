@@ -32,10 +32,10 @@ export function isOpenOnDisconnected(displays: Display[], openOn: string | null)
   return openOn != null && openOn !== "" && !displays.some((display) => display.id === openOn)
 }
 
-/** automatic first, then each display; a saved-but-missing id stays in the list. */
+/** Automatic first, then each display; a saved-but-missing id stays in the list. */
 export function openOnChoices(displays: Display[], openOn: string | null): OpenOnChoice[] {
   const choices: OpenOnChoice[] = [
-    { value: "", label: "automatic" },
+    { value: "", label: "Automatic" },
     ...displays.map((display) => ({ value: display.id, label: displayOptionLabel(display) })),
   ]
   if (isOpenOnDisconnected(displays, openOn) && openOn) {

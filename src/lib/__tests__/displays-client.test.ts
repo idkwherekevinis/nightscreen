@@ -34,7 +34,7 @@ describe("display labels", () => {
 
   it("lists automatic first, then each display", () => {
     expect(openOnChoices(two, null)).toEqual([
-      { value: "", label: "automatic" },
+      { value: "", label: "Automatic" },
       { value: "HDMI-1", label: "HDMI-1 · main" },
       { value: "DP-1", label: "DP-1" },
     ])
@@ -42,13 +42,13 @@ describe("display labels", () => {
 
   it("still lists automatic and the one screen", () => {
     expect(openOnChoices([{ id: "eDP-1", label: "Built-in Display", primary: true }], null)).toEqual([
-      { value: "", label: "automatic" },
+      { value: "", label: "Automatic" },
       { value: "eDP-1", label: "Built-in Display · main" },
     ])
   })
 
   it("lists only automatic when enumeration returns no displays", () => {
-    expect(openOnChoices([], null)).toEqual([{ value: "", label: "automatic" }])
+    expect(openOnChoices([], null)).toEqual([{ value: "", label: "Automatic" }])
   })
 })
 
@@ -62,7 +62,7 @@ describe("disconnected openOn", () => {
 
   it("keeps a missing saved id selected and shows the id as its label", () => {
     expect(openOnChoices(two, "DP-2")).toEqual([
-      { value: "", label: "automatic" },
+      { value: "", label: "Automatic" },
       { value: "HDMI-1", label: "HDMI-1 · main" },
       { value: "DP-1", label: "DP-1" },
       { value: "DP-2", label: "DP-2" },
@@ -109,10 +109,12 @@ describe("displays client", () => {
 })
 
 describe("displays mock fixtures", () => {
-  it("covers two displays, one display, empty, and a saved-but-disconnected id", () => {
+  it("covers two displays, one display, empty, long labels, save error, and a saved-but-disconnected id", () => {
     expect(mockDisplaysState("two").displays).toHaveLength(2)
     expect(mockDisplaysState("one").displays).toHaveLength(1)
     expect(mockDisplaysState("empty")).toEqual({ displays: [], openOn: null })
+    expect(mockDisplaysState("long").displays[0]?.label.length).toBeGreaterThan(40)
+    expect(mockDisplaysState("error").displays).toHaveLength(2)
     const gone = mockDisplaysState("disconnected")
     expect(isOpenOnDisconnected(gone.displays, gone.openOn)).toBe(true)
     expect(gone.openOn).toBe("DP-2")
