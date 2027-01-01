@@ -7,7 +7,13 @@ import { isPlayableLocalFile } from "@/lib/local-library"
 import { logEvent } from "@/lib/log"
 import type { PlaybackState } from "@/lib/mpv-ipc"
 import { browserHlsSource, HlsSourceError, resetStremioHlsDetection, stremioHlsApi, type HlsProbeBody } from "@/lib/hls-source"
-import { extractLegacySubtitle, legacyFfmpegPath, resetLegacySubtitles } from "@/lib/legacy-subtitles"
+import {
+  cachedAssText,
+  cachedFontBytes,
+  cachedVttText,
+  prepareEmbeddedMedia,
+  resetEmbeddedMedia,
+} from "@/lib/embedded-media"
 import { pinPlaying } from "@/lib/stream-engines"
 import { STREAM_SERVER } from "@/lib/streams"
 
@@ -30,7 +36,7 @@ export type BrowserSubtitle = {
   lang?: string
   title?: string
   default: boolean
-  /** Same-origin proxied subtitle. ASS is raw; other text tracks use a VTT playlist or, on legacy, a WebVTT file. */
+  /** Same-origin proxied subtitle. ASS is raw `.ass`. Other text tracks use a VTT playlist, or WebVTT on legacy. */
   url: string
   format: "ass" | "srt" | "vtt" | "text"
 }
@@ -92,8 +98,10 @@ type LaunchMedia = {
   startAtSec: number
   audioTrack?: string
   duration?: number | null
-  /** Legacy text tracks that extracted to non-empty WebVTT, keyed by probe id. */
-  legacySubs?: { id: string; ordinal: number }[]
+  /** Subtitle and font ids whose extracted bodies are cached for this launch. */
+  embeddedAss?: string[]
+  embeddedVtt?: string[]
+  embeddedFonts?: string[]
 }
 
 type Heartbeat = {
@@ -138,22 +146,6 @@ const LAUNCH_OK = /^[A-Za-z0-9-]{1,64}$/
 const HLS_ID_OK = /^[A-Za-z0-9_-]{1,128}$/
 const HLS_FILE_OK =
   /^(?:master\.m3u8|(?:video|audio|subtitle)\d+\.m3u8|(?:video|audio)\d+\/(?:init\.mp4|segment\d+\.(?:m4s|ts|mp4|aac))|subtitle\d+\/segment\d+\.vtt|subtitle\d+\.vtt|source\/subtitle\/\d+\.(?:ass|srt|vtt)|source\/attachment\/\d+|stream(?:-q-(?:o|\d+)|-\d+)(?:\.m3u8|\/\d+\.ts))$/
-
-const FONT_EXT = /\.(?:otc|otf|ttc|ttf|woff2?)(?:$|[?#])/i
-const FONT_MIME = new Set([
-  "application/font-sfnt",
-  "application/font-woff",
-  "application/vnd.ms-fontobject",
-  "application/x-font-opentype",
-  "application/x-font-ttf",
-  "application/x-truetype-font",
-  "font/collection",
-  "font/otf",
-  "font/sfnt",
-  "font/ttf",
-  "font/woff",
-  "font/woff2",
-])
 
 const globalForBrowser = globalThis as typeof globalThis & {
   __nightscreenBrowser?: Session
@@ -254,7 +246,7 @@ export function resetBrowserPlayback(): void {
   }
   globalForBrowser.__nightscreenBrowser = undefined
   resetStremioHlsDetection()
-  resetLegacySubtitles()
+  resetEmbeddedMedia()
 }
 
 export function playbackHolder(): PlaybackHolder {
@@ -561,8 +553,6 @@ type ProbeStream = {
   language?: unknown
   lang?: unknown
   title?: unknown
-  filename?: unknown
-  mimeType?: unknown
   default?: unknown
   disposition?: { default?: unknown }
 }
@@ -594,14 +584,6 @@ function isDefault(stream: ProbeStream): boolean {
   if (stream.default === true || stream.default === 1) return true
   const d = stream.disposition?.default
   return d === true || d === 1
-}
-
-function isFont(stream: ProbeStream): boolean {
-  if (stream.track !== "attachment") return false
-  const mime =
-    typeof stream.mimeType === "string" ? stream.mimeType.split(";")[0]!.trim().toLowerCase() : ""
-  if (FONT_MIME.has(mime)) return true
-  return typeof stream.filename === "string" && FONT_EXT.test(stream.filename)
 }
 
 function formatSupported(name: string, formats: string[]): boolean {
@@ -640,14 +622,6 @@ function tracksFromProbe(probe: ProbeBody, launch: LaunchMedia, hlsId: string): 
   const streams = Array.isArray(probe.streams) ? (probe.streams as ProbeStream[]) : []
   const legacy = stremioHlsApi() === "legacy"
   const fonts: BrowserFont[] = []
-  streams.forEach((stream, i) => {
-    if (legacy || !isFont(stream)) return
-    const id = streamId(stream, i)
-    fonts.push({
-      ...(textField(stream.filename) ? { name: textField(stream.filename) } : {}),
-      url: originPath(launch.launchId, `hls/source/attachment/${id}`),
-    })
-  })
   const subtitles: BrowserSubtitle[] = []
   let sawDefaultSub = false
   streams.forEach((stream, i) => {
@@ -675,12 +649,13 @@ function tracksFromProbe(probe: ProbeBody, launch: LaunchMedia, hlsId: string): 
         : {}),
       ...(textField(stream.title) ? { title: textField(stream.title) } : {}),
       default: def,
-      url: legacy
-        ? originPath(launch.launchId, `hls/subtitle${id}.vtt`)
-        : format === "ass"
+      url:
+        format === "ass"
           ? originPath(launch.launchId, `hls/source/subtitle/${id}.ass`)
-          : originPath(launch.launchId, `hls/subtitle${id}.m3u8`),
-      format: legacy ? "vtt" : format,
+          : legacy
+            ? originPath(launch.launchId, `hls/subtitle${id}.vtt`)
+            : originPath(launch.launchId, `hls/subtitle${id}.m3u8`),
+      format: format === "ass" ? "ass" : legacy ? "vtt" : format,
     })
   })
   if (!sawDefaultSub && subtitles[0]) subtitles[0].default = true
@@ -839,9 +814,7 @@ export async function probeLaunch(launchId: string, caps: ProbeCapabilities): Pr
   const hlsId = launch.hlsId ?? randomUUID().replace(/-/g, "").slice(0, 16)
   launch.hlsId = hlsId
   const tracks = tracksFromProbe(probe, launch, hlsId)
-  if (stremioHlsApi() === "legacy") {
-    tracks.subtitles = await keepExtractableLegacySubtitles(launch, probe, tracks.subtitles)
-  }
+  await applyEmbeddedMedia(launch, tracks)
 
   if (canPlayDirect(probe, caps) && !launch.local) {
     const seekable = await directSeekable(launch.playUrl)
@@ -907,9 +880,7 @@ export async function restartHlsAudio(launchId: string, audioTrack: string): Pro
   const mediaURL = mediaUrlForProbe(launch)
   const probe = await fetchProbe(mediaURL)
   const tracks = tracksFromProbe(probe, launch, launch.hlsId!)
-  if (stremioHlsApi() === "legacy") {
-    tracks.subtitles = await keepExtractableLegacySubtitles(launch, probe, tracks.subtitles)
-  }
+  await applyEmbeddedMedia(launch, tracks)
   if (renditions) {
     return {
       mode: "hls",
@@ -1104,50 +1075,62 @@ export function rewritePlaylist(body: string, launchId: string, playlistPath: st
     .join("\n")
 }
 
-function subtitleOrdinals(probe: ProbeBody): Map<string, number> {
-  const streams = Array.isArray(probe.streams) ? (probe.streams as ProbeStream[]) : []
-  const out = new Map<string, number>()
-  let ordinal = 0
-  streams.forEach((stream, i) => {
-    if (stream.track !== "subtitle") return
-    out.set(streamId(stream, i), ordinal)
-    ordinal += 1
-  })
-  return out
+function embeddedInput(launch: LaunchMedia): string {
+  return launch.playUrl
 }
 
-async function keepExtractableLegacySubtitles(
+async function applyEmbeddedMedia(
   launch: LaunchMedia,
-  probe: ProbeBody,
-  subtitles: BrowserSubtitle[],
-): Promise<BrowserSubtitle[]> {
-  launch.legacySubs = []
-  if (!legacyFfmpegPath() || subtitles.length === 0) return []
-  const ordinals = subtitleOrdinals(probe)
-  const extracted = await Promise.all(
-    subtitles.map(async (sub) => {
-      const ordinal = ordinals.get(sub.id)
-      if (ordinal === undefined) return null
-      const text = await extractLegacySubtitle(launch.launchId, sub.id, launch.playUrl, ordinal)
-      return text ? { sub, ordinal } : null
-    }),
+  tracks: { subtitles: BrowserSubtitle[]; fonts: BrowserFont[] },
+): Promise<void> {
+  const prepared = await prepareEmbeddedMedia(
+    launch.launchId,
+    embeddedInput(launch),
+    tracks.subtitles.map((sub) => ({ id: sub.id, format: sub.format })),
+    stremioHlsApi() === "legacy",
   )
-  const kept: BrowserSubtitle[] = []
-  for (const row of extracted) {
-    if (!row) continue
-    launch.legacySubs.push({ id: row.sub.id, ordinal: row.ordinal })
-    kept.push(row.sub)
-  }
-  if (kept[0] && !kept.some((sub) => sub.default)) kept[0].default = true
-  return kept
+  tracks.subtitles = tracks.subtitles.filter((sub) => prepared.keepSubtitleIds.has(sub.id))
+  if (tracks.subtitles[0] && !tracks.subtitles.some((sub) => sub.default)) tracks.subtitles[0].default = true
+  tracks.fonts = prepared.fonts.map((font) => ({
+    ...(font.name ? { name: font.name } : {}),
+    url: originPath(launch.launchId, `hls/source/attachment/${font.id}`),
+  }))
+  launch.embeddedAss = tracks.subtitles.filter((sub) => sub.format === "ass").map((sub) => sub.id)
+  launch.embeddedVtt = tracks.subtitles.filter((sub) => sub.url.endsWith(".vtt")).map((sub) => sub.id)
+  launch.embeddedFonts = prepared.fonts.map((font) => font.id)
 }
 
-async function serveLegacySubtitle(launch: LaunchMedia, file: string): Promise<Response | null> {
-  const match = /^subtitle(\d+)\.vtt$/.exec(file)
-  if (!match || stremioHlsApi() !== "legacy") return null
-  const track = launch.legacySubs?.find((sub) => sub.id === match[1])
-  if (!track) return Response.json({ error: "That subtitle isn't available" }, { status: 404 })
-  const text = await extractLegacySubtitle(launch.launchId, track.id, launch.playUrl, track.ordinal)
+async function serveEmbedded(launch: LaunchMedia, file: string): Promise<Response | null> {
+  const ass = /^source\/subtitle\/(\d+)\.ass$/.exec(file)
+  if (ass) {
+    if (!launch.embeddedAss?.includes(ass[1]!)) {
+      return Response.json({ error: "That subtitle isn't available" }, { status: 404 })
+    }
+    const text = cachedAssText(launch.launchId, ass[1]!)
+    if (!text) return Response.json({ error: "That subtitle is empty" }, { status: 502 })
+    return new Response(text, {
+      status: 200,
+      headers: { "Content-Type": "text/x-ssa; charset=utf-8", "Cache-Control": "no-store" },
+    })
+  }
+  const font = /^source\/attachment\/(\d+)$/.exec(file)
+  if (font) {
+    if (!launch.embeddedFonts?.includes(font[1]!)) {
+      return Response.json({ error: "That font isn't available" }, { status: 404 })
+    }
+    const row = cachedFontBytes(launch.launchId, font[1]!)
+    if (!row?.bytes.length) return Response.json({ error: "That font is empty" }, { status: 502 })
+    return new Response(new Uint8Array(row.bytes), {
+      status: 200,
+      headers: { "Content-Type": row.mime, "Cache-Control": "no-store" },
+    })
+  }
+  const vtt = /^subtitle(\d+)\.vtt$/.exec(file)
+  if (!vtt || stremioHlsApi() !== "legacy") return null
+  if (!launch.embeddedVtt?.includes(vtt[1]!)) {
+    return Response.json({ error: "That subtitle isn't available" }, { status: 404 })
+  }
+  const text = cachedVttText(launch.launchId, vtt[1]!)
   if (!text) return Response.json({ error: "That subtitle is empty" }, { status: 502 })
   return new Response(text, {
     status: 200,
@@ -1164,8 +1147,8 @@ export async function proxyHls(request: Request, launchId: string, file: string)
   if (!launch.hlsId || !HLS_ID_OK.test(launch.hlsId) || !launch.probeCaps) {
     return Response.json({ error: "Probe this launch before opening HLS" }, { status: 409 })
   }
-  const legacySub = await serveLegacySubtitle(launch, file)
-  if (legacySub) return legacySub
+  const embedded = await serveEmbedded(launch, file)
+  if (embedded) return embedded
   const mediaURL = mediaUrlForProbe(launch)
   let upstream: Response
   try {

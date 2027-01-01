@@ -875,16 +875,17 @@ Success:
   are no embedded subtitles, and fewer than two audio tracks. Otherwise HLS.
 - Probe or HLS start failures are explicit 502s (or 409 for a stale/missing
   launch). There is no silent fallback.
-- Subtitle `url`s are same-origin. On hlsv2, ASS/SSA stay raw `.ass`
-  (`.../hls/source/subtitle/<id>.ass`). Other text tracks (SRT and similar)
-  are listed with a `format` field so the client can decide; their URL is the
-  HLS VTT playlist (`.../hls/subtitle<id>.m3u8`). On the legacy Stremio API,
-  embedded text tracks are extracted with ffmpeg to WebVTT and listed per
-  track id as `.../hls/subtitle<id>.vtt` with `format: "vtt"`. A track is
-  omitted when ffmpeg is missing or the extract is empty. Legacy
-  `subs-<lang>.m3u8` is not listed: on server 4.19.0 that playlist is an
-  empty 200. Image subtitles such as PGS are omitted. Fonts are same-origin
-  attachments for JASSUB on hlsv2.
+- Subtitle `url`s are same-origin. ASS/SSA is raw `.ass` at
+  `.../hls/source/subtitle/<id>.ass` with `format: "ass"`. Nightscreen extracts
+  that track itself (`ffmpeg -map 0:s:<n> -c:s copy -f ass`) because Stremio
+  4.20.12 has no `/hlsv2/<session>/source/subtitle/<id>.ass` route. Other text
+  tracks (SRT and similar) keep the hlsv2 VTT playlist
+  (`.../hls/subtitle<id>.m3u8`). On the legacy Stremio API those plain-text
+  tracks are extracted to WebVTT at `.../hls/subtitle<id>.vtt`. A subtitle or
+  font URL is omitted when the body would be empty or an error, including when
+  ffmpeg/ffprobe are missing. Image subtitles such as PGS are omitted. Fonts
+  are MKV attachments (ttf/otf) listed from ffprobe and served at
+  `.../hls/source/attachment/<streamIndex>` for JASSUB.
 - `startAtSec` is always present (0 from the beginning). Stremio's `/hlsv2`
   master URL has no start/offset query: seeking is the client's job. The
   browser must seek to `startAtSec` after the stream is playable, and can
@@ -926,13 +927,13 @@ taken from the request. 404 if the launch isn't a local file.
 
 ### GET /api/stream/:launchId/hls/<path>
 
-Playlists, segments, `source/subtitle/<n>.ass`, text-track VTT playlists and
-`source/attachment/<n>` for the HLS session created by probe. Legacy sessions
-also allow `stream-<n>.m3u8`, `stream-<n>/<seg>.ts`, `stream-q-<quality>.m3u8`,
-`stream-q-<quality>/<seg>.ts` and extracted `subtitle<n>.vtt`. Playlist URLs
-are rewritten onto this origin. Unknown paths, `..`, and URLs that aren't this
-launch's session are refused. The client never supplies the upstream URL.
-A listed subtitle URL is never an empty body.
+Playlists, segments, extracted `source/subtitle/<n>.ass`, text-track VTT
+playlists and extracted `source/attachment/<n>` for the HLS session created by
+probe. Legacy sessions also allow `stream-<n>.m3u8`, `stream-<n>/<seg>.ts`,
+`stream-q-<quality>.m3u8`, `stream-q-<quality>/<seg>.ts` and extracted
+`subtitle<n>.vtt`. Playlist URLs are rewritten onto this origin. Unknown paths,
+`..`, and URLs that aren't this launch's session are refused. The client never
+supplies the upstream URL. A listed subtitle or font URL is never an empty body.
 
 ### POST /api/stream/report
 
