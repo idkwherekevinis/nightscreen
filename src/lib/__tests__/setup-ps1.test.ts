@@ -31,4 +31,26 @@ describe("Windows setup.ps1", () => {
     })
     expect(invocations).toEqual([])
   })
+
+  it("refreshes Path and finds scoop mpv-git without a shim", () => {
+    expect(script).toMatch(/function Find-Mpv \{[\s\S]*Refresh-Path/)
+    expect(script).toContain("$env:SCOOP")
+    expect(script).toContain("apps\\mpv-git\\current\\mpv.exe")
+    expect(script).toContain("apps\\mpv\\current\\mpv.exe")
+    expect(script).toContain('Join-Path $_.FullName "current\\mpv.exe"')
+  })
+
+  it("persists NIGHTSCREEN_MPV when mpv is found off Path", () => {
+    expect(script).toContain('[Environment]::SetEnvironmentVariable("NIGHTSCREEN_MPV"')
+    expect(script).toContain("$env:NIGHTSCREEN_MPV = $mpvPath")
+    expect(script).toMatch(/if \(\$found -and -not \$found\.OnPath/)
+  })
+
+  it("restarts a running server only when Node, mpv, or NIGHTSCREEN_MPV changed", () => {
+    expect(script).toContain("$NeedRestart = $false")
+    expect(script).toContain("$script:NeedRestart = $true")
+    expect(script).toMatch(/if \(Test-App\) \{\s*if \(-not \$NeedRestart\) \{ Skip "already running at \$AppUrl"; return \}/)
+    expect(script).toContain("function Stop-App")
+    expect(script).toContain('Plan "stop Nightscreen on port $Port and start it again"')
+  })
 })

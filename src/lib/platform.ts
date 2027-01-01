@@ -1,4 +1,4 @@
-import { execFile as execFileCb } from "child_process"
+import { execFile as execFileCb, execFileSync } from "child_process"
 import fs from "fs"
 import os from "os"
 import path from "path"
@@ -25,7 +25,12 @@ export function currentOs(platform: NodeJS.Platform = process.platform): OsName 
  * the macOS Dock get a bare PATH without Homebrew, and Windows installers
  * rarely add themselves to PATH at all.
  */
-function knownLocations(name: string, osName: OsName, env: Record<string, string | undefined>): string[] {
+function knownLocations(
+  name: string,
+  osName: OsName,
+  env: Record<string, string | undefined>,
+  listDir: (dir: string) => string[] = defaultListDir,
+): string[] {
   const home = env.HOME || env.USERPROFILE || os.homedir()
   if (osName === "mac") {
     const dirs = ["/opt/homebrew/bin", "/usr/local/bin", "/opt/local/bin", path.posix.join(home, ".nix-profile/bin")]
@@ -42,12 +47,12 @@ function knownLocations(name: string, osName: OsName, env: Record<string, string
     const programData = env.ProgramData || "C:\\ProgramData"
     const exe = `${name}.exe`
     const out = [
-      path.win32.join(home, "scoop", "shims", exe),
       path.win32.join(programData, "chocolatey", "bin", exe),
       path.win32.join(localAppData, "Microsoft", "WinGet", "Links", exe),
       path.win32.join(programFiles, name, exe),
       path.win32.join(programFilesX86, name, exe),
     ]
+    out.push(...scoopLocations(name, osName, env, home, listDir))
     if (name === "mpv") {
       out.push(path.win32.join(localAppData, "Programs", "mpv", exe))
     }
@@ -70,10 +75,79 @@ function isFile(file: string): boolean {
   }
 }
 
+function defaultListDir(dir: string): string[] {
+  try {
+    return fs.readdirSync(/*turbopackIgnore: true*/ dir)
+  } catch {
+    return []
+  }
+}
+
+/** Scoop roots: $SCOOP, the user install, $SCOOP_GLOBAL, and the machine install. */
+function scoopRoots(env: Record<string, string | undefined>, home: string): string[] {
+  const programData = env.ProgramData || "C:\\ProgramData"
+  return [...new Set([env.SCOOP, path.win32.join(home, "scoop"), env.SCOOP_GLOBAL, path.win32.join(programData, "scoop")].filter((root): root is string => !!root))]
+}
+
+/**
+ * Scoop shims, the app's own `current` folder, and for mpv any scoop app that
+ * ships `current\mpv.exe` (the extras `mpv-git` package does not create a shim).
+ */
+function scoopLocations(
+  name: string,
+  osName: OsName,
+  env: Record<string, string | undefined>,
+  home: string,
+  listDir: (dir: string) => string[],
+): string[] {
+  if (osName !== "windows") return []
+  const exe = `${name}.exe`
+  const out: string[] = []
+  for (const root of scoopRoots(env, home)) {
+    out.push(path.win32.join(root, "shims", exe))
+    out.push(path.win32.join(root, "apps", name, "current", exe))
+    if (name === "mpv") {
+      out.push(path.win32.join(root, "apps", "mpv-git", "current", exe))
+      const apps = path.win32.join(root, "apps")
+      for (const app of listDir(apps)) {
+        out.push(path.win32.join(apps, app, "current", exe))
+      }
+    }
+  }
+  return out
+}
+
+function registryPathValue(key: string, env: Record<string, string | undefined>): string {
+  try {
+    const out = execFileSync("reg", ["query", key, "/v", "Path"], {
+      encoding: "utf8",
+      windowsHide: true,
+      timeout: 3000,
+    })
+    const match = out.match(/Path\s+REG_(?:EXPAND_)?SZ\s+(.*)$/im)
+    const raw = match?.[1]?.trim() ?? ""
+    return raw.replace(/%([^%]+)%/g, (_, name: string) => env[name] ?? env[name.toUpperCase()] ?? "")
+  } catch {
+    return ""
+  }
+}
+
+/** Machine and User Path as currently stored, so a process started before an install still sees it. */
+function windowsRegistryPath(env: Record<string, string | undefined>): string {
+  const machine = registryPathValue(
+    "HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment",
+    env,
+  )
+  const user = registryPathValue("HKCU\\Environment", env)
+  return [machine, user].filter(Boolean).join(";")
+}
+
 export type FindOptions = {
   platform?: NodeJS.Platform
   env?: Record<string, string | undefined>
   exists?: (file: string) => boolean
+  listDir?: (dir: string) => string[]
+  registryPath?: string
 }
 
 /**
@@ -91,7 +165,9 @@ export function findExecutable(name: string, opts: FindOptions = {}): string | n
   if (override && exists(override)) return override
 
   const pathVar = env.PATH ?? env.Path ?? ""
-  const dirs = pathVar.split(osName === "windows" ? ";" : ":").filter(Boolean)
+  const registryPath =
+    osName === "windows" ? (opts.registryPath ?? (opts.env ? "" : windowsRegistryPath(env))) : ""
+  const dirs = [...pathVar.split(osName === "windows" ? ";" : ":"), ...registryPath.split(";")].filter(Boolean)
   const exts = osName === "windows" ? windowsExtensions(env.PATHEXT) : [""]
   for (const dir of dirs) {
     for (const ext of exts) {
@@ -99,10 +175,25 @@ export function findExecutable(name: string, opts: FindOptions = {}): string | n
       if (exists(candidate)) return candidate
     }
   }
-  for (const candidate of knownLocations(name, osName, env)) {
+  for (const candidate of knownLocations(name, osName, env, opts.listDir ?? defaultListDir)) {
     if (exists(candidate)) return candidate
   }
   return null
+}
+
+/** Places findExecutable looks, for the setup check when a program is missing. */
+export function executableSearchPaths(name: string, opts: FindOptions = {}): string[] {
+  const env = opts.env ?? process.env
+  const osName = currentOs(opts.platform)
+  const overrideName = `NIGHTSCREEN_${name.toUpperCase().replace(/[^A-Z0-9]/g, "_")}`
+  const places: string[] = []
+  if (env[overrideName]) places.push(`${overrideName}=${env[overrideName]}`)
+  const pathVar = env.PATH ?? env.Path ?? ""
+  if (pathVar) places.push(`PATH (${pathVar})`)
+  else places.push("PATH")
+  if (osName === "windows") places.push("the current Machine and User Path")
+  places.push(...knownLocations(name, osName, env, opts.listDir ?? defaultListDir))
+  return [...new Set(places)]
 }
 
 /**

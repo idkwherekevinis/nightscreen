@@ -51,6 +51,8 @@ describe("runHealthCheck", () => {
     expect(report.ok).toBe(false)
     expect(byId(report, "mpv")).toMatchObject({ status: "fail" })
     expect(byId(report, "mpv")?.fix).toMatch(/install mpv/i)
+    expect(byId(report, "mpv")?.detail).toMatch(/Looked in:/)
+    expect(byId(report, "mpv")?.detail).toMatch(/PATH/)
   })
 
   it("accepts a stopped server when Stremio can start it", async () => {
@@ -137,5 +139,7 @@ describe("runHealthCheck on other systems", () => {
   it("gives Windows install advice", async () => {
     const report = await runHealthCheck(probes({ os: "windows", mpvVersion: async () => null }))
     expect(byId(report, "mpv")?.fix).toMatch(/mpv\.exe/)
+    expect(byId(report, "mpv")?.detail).toMatch(/Looked in:/)
+    expect(byId(report, "mpv")?.detail).toMatch(/scoop\\apps\\mpv-git\\current\\mpv\.exe/)
   })
 })
