@@ -2057,6 +2057,7 @@ html.ns-lineup-open .ns-channel[aria-checked="true"] {
   z-index: 10;
   margin-block: -0.5rem;
   padding-block: 0.5rem;
+  border-bottom: 1px solid var(--ns-line);
   background-color: var(--ns-bg);
   background-image: var(--ns-tex);
 }
