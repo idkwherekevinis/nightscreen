@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest"
 import {
   canControlScreen,
   currentOs,
+  disambiguateDisplayLabels,
   drmConnectorId,
   edidMonitorName,
   findExecutable,
@@ -12,6 +13,8 @@ import {
   installHint,
   linuxDisplays,
   listDisplays,
+  macSerialDecimal,
+  macUniqueScreenName,
   monitorsOn,
   parseMacDisplays,
 } from "@/lib/platform"
@@ -303,6 +306,33 @@ describe("linux display enumeration", () => {
   it("returns an empty list when the DRM folder is missing", () => {
     expect(linuxDisplays(path.join(os.tmpdir(), "ns-displays-missing-" + Date.now()))).toEqual([])
   })
+
+  it("appends the connector id only when two labels would match", () => {
+    withDir((dir) => {
+      output(dir, "card1-DP-1", "connected", edidWithName("LG ULTRAGEAR"))
+      output(dir, "card1-HDMI-A-1", "connected", edidWithName("LG ULTRAGEAR"))
+      output(dir, "card0-eDP-1", "connected")
+      expect(linuxDisplays(dir)).toEqual([
+        { id: "DP-1", label: "LG ULTRAGEAR · DP-1", primary: false },
+        { id: "eDP-1", label: "eDP-1", primary: true },
+        { id: "HDMI-A-1", label: "LG ULTRAGEAR · HDMI-A-1", primary: false },
+      ])
+    })
+  })
+})
+
+describe("disambiguateDisplayLabels", () => {
+  it("leaves unique labels alone", () => {
+    expect(
+      disambiguateDisplayLabels([
+        { id: "DP-1", label: "LG HDR 4K", primary: false },
+        { id: "eDP-1", label: "eDP-1", primary: true },
+      ]),
+    ).toEqual([
+      { id: "DP-1", label: "LG HDR 4K", primary: false },
+      { id: "eDP-1", label: "eDP-1", primary: true },
+    ])
+  })
 })
 
 describe("mac display enumeration", () => {
@@ -336,6 +366,54 @@ describe("mac display enumeration", () => {
     expect(parseMacDisplays(null)).toEqual([])
     expect(parseMacDisplays({})).toEqual([])
     expect(parseMacDisplays({ SPDisplaysDataType: "nope" })).toEqual([])
+  })
+
+  it("gives colliding names mpv uniqueName ids and disambiguated labels", () => {
+    // 0x324c4853 = 843860051, 0x3346384c = 860239948
+    expect(macSerialDecimal("324c4853")).toBe("843860051")
+    expect(macUniqueScreenName("DELL U2414H", "843860051")).toBe("DELL U2414H (843860051)")
+    expect(
+      parseMacDisplays({
+        SPDisplaysDataType: [
+          {
+            spdisplays_ndrvs: [
+              {
+                _name: "DELL U2414H",
+                "_spdisplays_display-serial-number": "324c4853",
+                spdisplays_main: "spdisplays_yes",
+              },
+              {
+                _name: "DELL U2414H",
+                "_spdisplays_display-serial-number": "3346384c",
+              },
+              { _name: "Color LCD" },
+            ],
+          },
+        ],
+      }),
+    ).toEqual([
+      { id: "DELL U2414H (843860051)", label: "DELL U2414H · DELL U2414H (843860051)", primary: true },
+      { id: "DELL U2414H (860239948)", label: "DELL U2414H · DELL U2414H (860239948)", primary: false },
+      { id: "Color LCD", label: "Color LCD", primary: false },
+    ])
+  })
+
+  it("keeps a shared name when serials cannot tell the displays apart", () => {
+    expect(
+      parseMacDisplays({
+        SPDisplaysDataType: [
+          {
+            spdisplays_ndrvs: [
+              { _name: "C27JG5x", "_spdisplays_display-serial-number": "3055324d" },
+              { _name: "C27JG5x", "_spdisplays_display-serial-number": "3055324d" },
+            ],
+          },
+        ],
+      }),
+    ).toEqual([
+      { id: "C27JG5x", label: "C27JG5x · C27JG5x", primary: true },
+      { id: "C27JG5x", label: "C27JG5x · C27JG5x", primary: false },
+    ])
   })
 })
 

@@ -117,9 +117,15 @@ export type PlaybackPolicy = {
 
 /** A connected monitor. `id` is the name mpv takes with `--screen-name`. */
 export type Display = {
-  /** The name mpv takes (`DP-1` on Linux, the display name on macOS). */
+  /**
+   * The name mpv takes (`DP-1` on Linux; on macOS the display name, or
+   * `Name (serial)` when two displays share a name).
+   */
   id: string
-  /** Human label, e.g. the monitor model from EDID; falls back to `id`. */
+  /**
+   * Human label, e.g. the monitor model from EDID; falls back to `id`.
+   * When two connected displays would share a label, each gets ` · <id>`.
+   */
   label: string
   primary: boolean
 }

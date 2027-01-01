@@ -331,7 +331,22 @@ export function linuxDisplays(drmDir = "/sys/class/drm"): Display[] {
   }
   found.sort((a, b) => a.id.localeCompare(b.id))
   const primaryId = found.find((d) => INTERNAL_CONNECTOR.test(d.id))?.id ?? found[0]?.id
-  return found.map((d) => ({ ...d, primary: d.id === primaryId }))
+  return disambiguateDisplayLabels(found.map((d) => ({ ...d, primary: d.id === primaryId })))
+}
+
+/**
+ * When two connected displays share a label, append ` · <id>` to those labels
+ * only. Unique labels stay as they are. Applied after Linux and macOS
+ * enumeration so the settings list can tell identical monitors apart.
+ */
+export function disambiguateDisplayLabels(displays: Display[]): Display[] {
+  const counts = new Map<string, number>()
+  for (const display of displays) {
+    counts.set(display.label, (counts.get(display.label) ?? 0) + 1)
+  }
+  return displays.map((display) =>
+    (counts.get(display.label) ?? 0) > 1 ? { ...display, label: `${display.label} · ${display.id}` } : display,
+  )
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -345,27 +360,70 @@ function macPrimaryFlag(value: unknown): boolean {
   return flag === "spdisplays_yes" || flag === "yes" || flag === "true"
 }
 
-function macDisplayFrom(entry: Record<string, unknown>): Display | null {
+/**
+ * Decimal serial mpv's `--screen-name` matches (`NSScreen.serialNumber`).
+ * `system_profiler` reports the same value in hex.
+ */
+export function macSerialDecimal(raw: unknown): string | null {
+  if (typeof raw !== "string" && typeof raw !== "number") return null
+  const text = String(raw).trim()
+  if (!text || text === "0" || !/^[0-9a-fA-F]+$/.test(text)) return null
+  const value = Number.parseInt(text, 16) >>> 0
+  return value === 0 ? null : String(value)
+}
+
+/** mpv `uniqueName`: display name with a trailing ` (N)` stripped, plus decimal serial. */
+export function macUniqueScreenName(name: string, serialDecimal: string): string {
+  return `${name.replace(/ \(\d+\)$/i, "")} (${serialDecimal})`
+}
+
+type MacDraft = Display & { serial: string | null }
+
+function macDisplayFrom(entry: Record<string, unknown>): MacDraft | null {
   const name = typeof entry._name === "string" ? entry._name.trim() : ""
   if (!name) return null
-  return { id: name, label: name, primary: macPrimaryFlag(entry.spdisplays_main) }
+  return {
+    id: name,
+    label: name,
+    primary: macPrimaryFlag(entry.spdisplays_main),
+    serial: macSerialDecimal(entry["_spdisplays_display-serial-number"]),
+  }
+}
+
+/**
+ * When two macOS displays share a name, mpv's `--screen-name=<name>` always
+ * hits the first match. mpv also accepts `uniqueName` (`Name (serial)`), so
+ * colliding names with distinct serials get that id. If the serial is missing
+ * or the same on both, mpv cannot tell them apart: both stay listed with the
+ * shared name, and `--screen-name` opens whichever NSScreen comes first.
+ */
+function uniquifyMacIds(drafts: MacDraft[]): Display[] {
+  const nameCounts = new Map<string, number>()
+  const serialCounts = new Map<string, number>()
+  for (const draft of drafts) {
+    nameCounts.set(draft.id, (nameCounts.get(draft.id) ?? 0) + 1)
+    if (draft.serial) serialCounts.set(draft.serial, (serialCounts.get(draft.serial) ?? 0) + 1)
+  }
+  return drafts.map(({ serial, ...display }) => {
+    if ((nameCounts.get(display.id) ?? 0) < 2) return display
+    if (!serial || (serialCounts.get(serial) ?? 0) > 1) return display
+    return { ...display, id: macUniqueScreenName(display.id, serial) }
+  })
 }
 
 /**
  * Displays from `system_profiler SPDisplaysDataType -json`. `id` is the
- * display name mpv's `--screen-name` matches on macOS. Primary comes from
- * `spdisplays_main`; if none is marked, the first display is primary.
+ * display name mpv's `--screen-name` matches on macOS, or mpv's uniqueName
+ * when two displays share a name and have distinct serials. Primary comes
+ * from `spdisplays_main`; if none is marked, the first display is primary.
  */
 export function parseMacDisplays(raw: unknown): Display[] {
   if (!isRecord(raw) || !Array.isArray(raw.SPDisplaysDataType)) return []
-  const found: Display[] = []
-  const seen = new Set<string>()
+  const found: MacDraft[] = []
   const take = (entry: unknown) => {
     if (!isRecord(entry)) return
     const display = macDisplayFrom(entry)
-    if (!display || seen.has(display.id)) return
-    seen.add(display.id)
-    found.push(display)
+    if (display) found.push(display)
   }
   for (const gpu of raw.SPDisplaysDataType) {
     if (!isRecord(gpu)) continue
@@ -376,7 +434,7 @@ export function parseMacDisplays(raw: unknown): Display[] {
     }
   }
   if (found.length > 0 && !found.some((d) => d.primary)) found[0]!.primary = true
-  return found
+  return disambiguateDisplayLabels(uniquifyMacIds(found))
 }
 
 /**
