@@ -17,6 +17,26 @@ describe("playTopStream launch guard", () => {
   })
 })
 
+describe("mpvScreenArgs", async () => {
+  const { mpvScreenArgs } = await import("@/lib/player")
+  const displays = [
+    { id: "DP-1", label: "LG HDR 4K", primary: false },
+    { id: "eDP-1", label: "eDP-1", primary: true },
+  ]
+
+  it("adds both screen flags when the saved id is connected", () => {
+    expect(mpvScreenArgs("DP-1", displays)).toEqual(["--screen-name=DP-1", "--fs-screen-name=DP-1"])
+  })
+
+  it("adds no flags when the saved id is disconnected", () => {
+    expect(mpvScreenArgs("HDMI-A-1", displays)).toEqual([])
+  })
+
+  it("adds no flags when the choice is automatic", () => {
+    expect(mpvScreenArgs(null, displays)).toEqual([])
+  })
+})
+
 describe("isSafePlayUrl", async () => {
   const { isSafePlayUrl } = await import("@/lib/player")
   it("accepts http and https", () => {

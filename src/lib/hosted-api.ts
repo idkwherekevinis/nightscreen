@@ -64,6 +64,8 @@ export const HOSTED_ENDPOINTS = [
   "POST /api/player",
   "GET /api/screen",
   "POST /api/screen",
+  "GET /api/displays",
+  "PUT /api/displays",
   "GET /api/setup/status",
   "PUT /api/setup/autostart",
   "POST /api/setup/stremio/:action",

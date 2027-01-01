@@ -3,7 +3,7 @@
  * See docs/local-api-contract.md. Existing local routes keep their legacy behavior.
  */
 import type {
-  AllowlistedShow, AppStore, Channel, PlaybackPolicy, SourceRow,
+  AllowlistedShow, AppStore, Channel, DisplaysResponse, PlaybackPolicy, SourceRow,
 } from "./types"
 import type { SettingsPatch } from "./show-settings"
 import type { ChannelPatch } from "./channels"
@@ -237,6 +237,8 @@ export interface LocalApi {
   "POST /api/player": { request: PlayerRequest; response: { playback: PlaybackState | null } }
   "GET /api/screen": { request: None; response: ScreenStatus }
   "POST /api/screen": { request: { action: "on" | "off" }; response: ScreenStatus }
+  "GET /api/displays": { request: None; response: DisplaysResponse }
+  "PUT /api/displays": { request: { openOn: string | null }; response: DisplaysResponse }
 
   "GET /api/access": { request: None; response: AccessResponse }
   "PUT /api/access": { request: { lan?: boolean; pin?: string }; response: AccessResponse }
