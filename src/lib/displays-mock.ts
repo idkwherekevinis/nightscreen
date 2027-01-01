@@ -1,31 +1,32 @@
-import type { DisplayInfo, DisplaysState } from "./displays"
+import type { Display, DisplaysResponse } from "./displays-client"
 
-const TWO: DisplayInfo[] = [
+const TWO: Display[] = [
   { id: "HDMI-1", label: "HDMI-1", primary: true },
   { id: "DP-1", label: "DP-1", primary: false },
 ]
 
-const ONE: DisplayInfo[] = [{ id: "eDP-1", label: "Built-in Display", primary: true }]
+const ONE: Display[] = [{ id: "eDP-1", label: "Built-in Display", primary: true }]
 
-const DISCONNECTED_DISPLAYS: DisplayInfo[] = [{ id: "HDMI-1", label: "HDMI-1", primary: true }]
+const DISCONNECTED_DISPLAYS: Display[] = [{ id: "HDMI-1", label: "HDMI-1", primary: true }]
 
-type MockKind = "two" | "one" | "disconnected"
+type MockKind = "two" | "one" | "disconnected" | "empty"
 
-let memory: DisplaysState | null = null
+let memory: DisplaysResponse | null = null
 let memoryKind: MockKind | null = null
 
 function kindOf(flag: string): MockKind {
-  if (flag === "one" || flag === "disconnected") return flag
+  if (flag === "one" || flag === "disconnected" || flag === "empty") return flag
   return "two"
 }
 
-function initial(kind: MockKind): DisplaysState {
+function initial(kind: MockKind): DisplaysResponse {
   if (kind === "one") return { displays: ONE, openOn: null }
   if (kind === "disconnected") return { displays: DISCONNECTED_DISPLAYS, openOn: "DP-2" }
+  if (kind === "empty") return { displays: [], openOn: null }
   return { displays: TWO, openOn: null }
 }
 
-function current(flag: string): DisplaysState {
+function current(flag: string): DisplaysResponse {
   const kind = kindOf(flag)
   if (!memory || memoryKind !== kind) {
     memory = initial(kind)
@@ -35,11 +36,11 @@ function current(flag: string): DisplaysState {
 }
 
 /** Fixture used when NEXT_PUBLIC_NIGHTSCREEN_DISPLAYS_MOCK is set. */
-export function mockDisplaysState(flag: string): DisplaysState {
+export function mockDisplaysState(flag: string): DisplaysResponse {
   return current(flag)
 }
 
-export function mockSaveOpenOn(flag: string, openOn: string | null): DisplaysState {
+export function mockSaveOpenOn(flag: string, openOn: string | null): DisplaysResponse {
   const state = current(flag)
   memory = { displays: state.displays, openOn }
   return current(flag)

@@ -7,8 +7,8 @@ import { OpenOnField } from "@/components/open-on-field"
 
 const fetchDisplays = vi.fn()
 const saveOpenOn = vi.fn()
-vi.mock("@/lib/displays", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/lib/displays")>()),
+vi.mock("@/lib/displays-client", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/displays-client")>()),
   fetchDisplays: (...args: unknown[]) => fetchDisplays(...args),
   saveOpenOn: (...args: unknown[]) => saveOpenOn(...args),
 }))
@@ -108,5 +108,36 @@ describe("OpenOnField", () => {
       await Promise.resolve()
     })
     expect(saveOpenOn).toHaveBeenCalledWith("DP-1")
+  })
+
+  it("shows only automatic when the display list is empty", async () => {
+    fetchDisplays.mockResolvedValue({ displays: [], openOn: null })
+    await render()
+    expect(host.textContent).toContain("Open on")
+    expect([...host.querySelectorAll("option")].map((option) => option.textContent)).toEqual(["automatic"])
+    expect((host.querySelector("select") as HTMLSelectElement).disabled).toBe(false)
+  })
+
+  it("reverts the select and shows the PUT error", async () => {
+    fetchDisplays.mockResolvedValue({
+      displays: [
+        { id: "HDMI-1", label: "HDMI-1", primary: true },
+        { id: "DP-1", label: "DP-1", primary: false },
+      ],
+      openOn: null,
+    })
+    saveOpenOn.mockRejectedValue(new Error("openOn must be a display id or null"))
+    await render()
+    const select = host.querySelector("select") as HTMLSelectElement
+    await act(async () => {
+      select.value = "DP-1"
+      select.dispatchEvent(new Event("change", { bubbles: true }))
+    })
+    await act(async () => {
+      await Promise.resolve()
+    })
+    expect(select.value).toBe("")
+    expect(host.textContent).toContain("openOn must be a display id or null")
+    expect(host.textContent).toContain("Not saved:")
   })
 })

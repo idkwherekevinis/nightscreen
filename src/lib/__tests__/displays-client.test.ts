@@ -4,9 +4,9 @@ import {
   fetchDisplays,
   isOpenOnDisconnected,
   openOnChoices,
-  readDisplaysState,
+  readDisplaysResponse,
   saveOpenOn,
-} from "@/lib/displays"
+} from "@/lib/displays-client"
 import { mockDisplaysState, resetDisplaysMock } from "@/lib/displays-mock"
 
 const apiFetch = vi.fn()
@@ -46,6 +46,10 @@ describe("display labels", () => {
       { value: "eDP-1", label: "Built-in Display · main" },
     ])
   })
+
+  it("lists only automatic when enumeration returns no displays", () => {
+    expect(openOnChoices([], null)).toEqual([{ value: "", label: "automatic" }])
+  })
 })
 
 describe("disconnected openOn", () => {
@@ -53,6 +57,7 @@ describe("disconnected openOn", () => {
     expect(isOpenOnDisconnected(two, null)).toBe(false)
     expect(isOpenOnDisconnected(two, "HDMI-1")).toBe(false)
     expect(isOpenOnDisconnected(two, "DP-2")).toBe(true)
+    expect(isOpenOnDisconnected([], "DP-2")).toBe(true)
   })
 
   it("keeps a missing saved id selected and shows the id as its label", () => {
@@ -65,10 +70,11 @@ describe("disconnected openOn", () => {
   })
 })
 
-describe("readDisplaysState", () => {
-  it("reads the assumed API shape", () => {
-    expect(readDisplaysState({ displays: two, openOn: "DP-1" })).toEqual({ displays: two, openOn: "DP-1" })
-    expect(readDisplaysState({ displays: two, openOn: null })).toEqual({ displays: two, openOn: null })
+describe("readDisplaysResponse", () => {
+  it("reads the confirmed API shape, including an empty list", () => {
+    expect(readDisplaysResponse({ displays: two, openOn: "DP-1" })).toEqual({ displays: two, openOn: "DP-1" })
+    expect(readDisplaysResponse({ displays: two, openOn: null })).toEqual({ displays: two, openOn: null })
+    expect(readDisplaysResponse({ displays: [], openOn: "DP-2" })).toEqual({ displays: [], openOn: "DP-2" })
   })
 })
 
@@ -77,6 +83,11 @@ describe("displays client", () => {
     apiFetch.mockResolvedValue(Response.json({ displays: two, openOn: null }))
     await expect(fetchDisplays()).resolves.toEqual({ displays: two, openOn: null })
     expect(apiFetch).toHaveBeenCalledWith("/api/displays", { cache: "no-store" })
+  })
+
+  it("treats an empty displays list as a successful load", async () => {
+    apiFetch.mockResolvedValue(Response.json({ displays: [], openOn: null }))
+    await expect(fetchDisplays()).resolves.toEqual({ displays: [], openOn: null })
   })
 
   it("PUTs openOn and reads the same shape back", async () => {
@@ -91,16 +102,17 @@ describe("displays client", () => {
     )
   })
 
-  it("surfaces a fetch error", async () => {
-    apiFetch.mockResolvedValue(Response.json({ error: "nope" }, { status: 500 }))
-    await expect(fetchDisplays()).rejects.toThrow("nope")
+  it("surfaces a 400 error string from PUT", async () => {
+    apiFetch.mockResolvedValue(Response.json({ error: "openOn must be a display id or null" }, { status: 400 }))
+    await expect(saveOpenOn("")).rejects.toThrow("openOn must be a display id or null")
   })
 })
 
 describe("displays mock fixtures", () => {
-  it("covers two displays, one display, and a saved-but-disconnected id", () => {
+  it("covers two displays, one display, empty, and a saved-but-disconnected id", () => {
     expect(mockDisplaysState("two").displays).toHaveLength(2)
     expect(mockDisplaysState("one").displays).toHaveLength(1)
+    expect(mockDisplaysState("empty")).toEqual({ displays: [], openOn: null })
     const gone = mockDisplaysState("disconnected")
     expect(isOpenOnDisconnected(gone.displays, gone.openOn)).toBe(true)
     expect(gone.openOn).toBe("DP-2")

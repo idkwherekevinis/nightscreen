@@ -8,8 +8,8 @@ import {
   isOpenOnDisconnected,
   openOnChoices,
   saveOpenOn,
-  type DisplaysState,
-} from "@/lib/displays"
+  type DisplaysResponse,
+} from "@/lib/displays-client"
 
 /**
  * Which monitor mpv opens on. Loads the display list when settings opens,
@@ -19,9 +19,10 @@ export function OpenOnField() {
   const id = useId()
   const hintId = `${id}-hint`
   const paused = usePaused()
-  const [state, setState] = useState<DisplaysState | null>(null)
+  const [state, setState] = useState<DisplaysResponse | null>(null)
   const [saved, setSaved] = useState<string | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
+  const [saveError, setSaveError] = useState<string | null>(null)
   const [unsaved, setUnsaved] = useState<string | null | undefined>(undefined)
   const [loading, setLoading] = useState(true)
 
@@ -34,6 +35,7 @@ export function OpenOnField() {
         setSaved(next.openOn)
         setUnsaved(undefined)
         setLoadError(null)
+        setSaveError(null)
       })
       .catch((err: unknown) => {
         if (gone) return
@@ -57,13 +59,15 @@ export function OpenOnField() {
     const previous = saved
     setState((prev) => (prev ? { ...prev, openOn: next } : { displays: [], openOn: next }))
     setUnsaved(undefined)
+    setSaveError(null)
     try {
       const result = await saveOpenOn(next)
       setState(result)
       setSaved(result.openOn)
-    } catch {
+    } catch (err) {
       setState((prev) => (prev ? { ...prev, openOn: previous } : prev))
       setUnsaved(next)
+      setSaveError(err instanceof Error ? err.message : "Couldn't save that setting")
     }
   }
 
@@ -74,6 +78,8 @@ export function OpenOnField() {
         ? "automatic"
         : (choices.find((choice) => choice.value === unsaved)?.label ?? unsaved)
 
+  const describedBy = disconnected || loadError || saveError ? hintId : undefined
+
   return (
     <div className="space-y-2">
       <Label htmlFor={id}>Open on</Label>
@@ -82,7 +88,7 @@ export function OpenOnField() {
         className="ns-select"
         value={selectValue}
         disabled={paused || loading || !!loadError}
-        aria-describedby={disconnected || loadError ? hintId : undefined}
+        aria-describedby={describedBy}
         onChange={(e) => {
           const value = e.target.value
           void save(value === "" ? null : value)
@@ -99,8 +105,13 @@ export function OpenOnField() {
           {loadError}
         </p>
       ) : null}
+      {saveError ? (
+        <p id={hintId} className="text-xs text-[var(--ns-warn)]" role="alert">
+          {saveError}
+        </p>
+      ) : null}
       {disconnected ? (
-        <p id={hintId} className="text-xs text-[var(--ns-muted)]">
+        <p id={saveError || loadError ? undefined : hintId} className="text-xs text-[var(--ns-muted)]">
           not connected, using automatic
         </p>
       ) : null}
@@ -118,7 +129,10 @@ export function OpenOnField() {
           <button
             type="button"
             className="text-[var(--ns-link)] underline underline-offset-4"
-            onClick={() => setUnsaved(undefined)}
+            onClick={() => {
+              setUnsaved(undefined)
+              setSaveError(null)
+            }}
           >
             Discard
           </button>
