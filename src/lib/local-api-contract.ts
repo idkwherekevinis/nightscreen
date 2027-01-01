@@ -115,7 +115,8 @@ export type StreamProbeResponse = {
    * Same-origin URL. Direct: the file or torrent bytes. HLS: one master
    * playlist for Safari native HLS and hls.js. Audio is chosen from the
    * master's alternate audio renditions (hls.audioTrack / Safari audioTracks),
-   * not from a query parameter.
+   * not from a query parameter. Legacy remux masters already include those
+   * renditions; hlsv2 selects a track by restarting conversion.
    */
   url: string
   subtitles: StreamSubtitle[]

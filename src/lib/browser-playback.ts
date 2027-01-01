@@ -6,7 +6,7 @@ import { Readable } from "stream"
 import { isPlayableLocalFile } from "@/lib/local-library"
 import { logEvent } from "@/lib/log"
 import type { PlaybackState } from "@/lib/mpv-ipc"
-import { browserHlsSource, HlsSourceError, type HlsProbeBody } from "@/lib/hls-source"
+import { browserHlsSource, HlsSourceError, resetStremioHlsDetection, stremioHlsApi, type HlsProbeBody } from "@/lib/hls-source"
 import { pinPlaying } from "@/lib/stream-engines"
 import { STREAM_SERVER } from "@/lib/streams"
 
@@ -134,7 +134,7 @@ const DEVICE_OK = /^[A-Za-z0-9._ -]{1,32}$/
 const LAUNCH_OK = /^[A-Za-z0-9-]{1,64}$/
 const HLS_ID_OK = /^[A-Za-z0-9_-]{1,128}$/
 const HLS_FILE_OK =
-  /^(?:master\.m3u8|(?:video|audio|subtitle)\d+\.m3u8|(?:video|audio)\d+\/(?:init\.mp4|segment\d+\.(?:m4s|ts|mp4|aac))|subtitle\d+\/segment\d+\.vtt|source\/subtitle\/\d+\.(?:ass|srt|vtt)|source\/attachment\/\d+)$/
+  /^(?:master\.m3u8|(?:video|audio|subtitle)\d+\.m3u8|(?:video|audio)\d+\/(?:init\.mp4|segment\d+\.(?:m4s|ts|mp4|aac))|subtitle\d+\/segment\d+\.vtt|source\/subtitle\/\d+\.(?:ass|srt|vtt)|source\/attachment\/\d+|stream(?:-q-(?:o|\d+)|-\d+)(?:\.m3u8|\/\d+\.ts)|subs-[A-Za-z0-9_-]{1,16}\.m3u8)$/
 
 const FONT_EXT = /\.(?:otc|otf|ttc|ttf|woff2?)(?:$|[?#])/i
 const FONT_MIME = new Set([
@@ -250,6 +250,7 @@ export function resetBrowserPlayback(): void {
     if (s.quietTimer) clearTimeout(s.quietTimer)
   }
   globalForBrowser.__nightscreenBrowser = undefined
+  resetStremioHlsDetection()
 }
 
 export function playbackHolder(): PlaybackHolder {
@@ -633,9 +634,10 @@ function tracksFromProbe(probe: ProbeBody, launch: LaunchMedia, hlsId: string): 
   audioTracks: BrowserAudioTrack[]
 } {
   const streams = Array.isArray(probe.streams) ? (probe.streams as ProbeStream[]) : []
+  const legacy = stremioHlsApi() === "legacy"
   const fonts: BrowserFont[] = []
   streams.forEach((stream, i) => {
-    if (!isFont(stream)) return
+    if (legacy || !isFont(stream)) return
     const id = streamId(stream, i)
     fonts.push({
       ...(textField(stream.filename) ? { name: textField(stream.filename) } : {}),
@@ -659,6 +661,8 @@ function tracksFromProbe(probe: ProbeBody, launch: LaunchMedia, hlsId: string): 
               ? "text"
               : null
     if (!format) return
+    const lang = textField(stream.language) ?? textField(stream.lang)
+    if (legacy && !lang) return
     const id = streamId(stream, i)
     const def = isDefault(stream)
     if (def) sawDefaultSub = true
@@ -669,11 +673,12 @@ function tracksFromProbe(probe: ProbeBody, launch: LaunchMedia, hlsId: string): 
         : {}),
       ...(textField(stream.title) ? { title: textField(stream.title) } : {}),
       default: def,
-      url:
-        format === "ass"
+      url: legacy
+        ? originPath(launch.launchId, `hls/subs-${textField(stream.language) ?? textField(stream.lang) ?? "und"}.m3u8`)
+        : format === "ass"
           ? originPath(launch.launchId, `hls/source/subtitle/${id}.ass`)
           : originPath(launch.launchId, `hls/subtitle${id}.m3u8`),
-      format,
+      format: legacy ? "vtt" : format,
     })
   })
   if (!sawDefaultSub && subtitles[0]) subtitles[0].default = true
@@ -859,7 +864,7 @@ export async function probeLaunch(launchId: string, caps: ProbeCapabilities): Pr
   }
 
   const master = await startHls(hlsId, mediaURL, caps, launch.audioTrack, launch.startAtSec)
-  const seekable = await hlsSeekable(master, hlsId, mediaURL, caps, launch.audioTrack)
+  const seekable = stremioHlsApi() === "legacy" ? true : await hlsSeekable(master, hlsId, mediaURL, caps, launch.audioTrack)
   rememberPrepared("hls", seekable, null, duration)
   return {
     mode: "hls",
@@ -884,18 +889,31 @@ export async function restartHlsAudio(launchId: string, audioTrack: string): Pro
   const position = s.heartbeat?.launchId === launchId ? s.heartbeat.position : launch.startAtSec
   launch.startAtSec = Math.max(0, Math.floor(position))
   launch.audioTrack = audioTrack
-  launch.hlsId = randomUUID().replace(/-/g, "").slice(0, 16)
-  s.phase = "preparing"
-  s.mode = "hls"
-  delete s.error
-  armPreparingTimeout()
-  emitStatus()
+  const renditions = browserHlsSource().audioChange === "renditions"
+  if (!renditions) {
+    launch.hlsId = randomUUID().replace(/-/g, "").slice(0, 16)
+    s.phase = "preparing"
+    s.mode = "hls"
+    delete s.error
+    armPreparingTimeout()
+    emitStatus()
+  }
 
   const mediaURL = mediaUrlForProbe(launch)
   const probe = await fetchProbe(mediaURL)
-  const tracks = tracksFromProbe(probe, launch, launch.hlsId)
-  const master = await startHls(launch.hlsId, mediaURL, launch.probeCaps, audioTrack, launch.startAtSec)
-  const seekable = await hlsSeekable(master, launch.hlsId, mediaURL, launch.probeCaps, audioTrack)
+  const tracks = tracksFromProbe(probe, launch, launch.hlsId!)
+  if (renditions) {
+    return {
+      mode: "hls",
+      url: originPath(launch.launchId, "hls/master.m3u8"),
+      ...tracks,
+      seekable: true,
+      readyRanges: null,
+      startAtSec: launch.startAtSec,
+    }
+  }
+  const master = await startHls(launch.hlsId!, mediaURL, launch.probeCaps, audioTrack, launch.startAtSec)
+  const seekable = await hlsSeekable(master, launch.hlsId!, mediaURL, launch.probeCaps, audioTrack)
   rememberPrepared("hls", seekable, null, probeDuration(probe))
   return {
     mode: "hls",

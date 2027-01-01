@@ -96,6 +96,8 @@ describe("no open proxy", () => {
     expect(allowedHlsPath("source/subtitle/0.ass")).toBe(true)
     expect(allowedHlsPath("subtitle3.m3u8")).toBe(true)
     expect(allowedHlsPath("video0/segment1.m4s")).toBe(true)
+    expect(allowedHlsPath("stream-q-720/100.ts")).toBe(true)
+    expect(allowedHlsPath("stream-1.m3u8")).toBe(true)
   })
 })
 
