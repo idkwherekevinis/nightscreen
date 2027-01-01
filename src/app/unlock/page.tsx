@@ -1,8 +1,11 @@
 import type { Metadata } from "next"
+import { appMetadata, appViewport } from "@/app/web-app"
 import { UnlockForm } from "@/components/unlock-form"
 import { safeNextPath } from "@/lib/locked"
 
-export const metadata: Metadata = { title: "Nightscreen · PIN" }
+export const metadata: Metadata = { ...appMetadata, title: "Nightscreen · PIN" }
+
+export const viewport = appViewport
 
 export default async function UnlockPage({
   searchParams,

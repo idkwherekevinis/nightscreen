@@ -1,0 +1,88 @@
+.w-pin {
+  display: flex;
+  min-height: 100dvh;
+  align-items: center;
+  justify-content: center;
+  padding: calc(env(safe-area-inset-top, 0px) + 24px) 24px calc(env(safe-area-inset-bottom, 0px) + 24px);
+}
+.w-pin-inner {
+  display: flex;
+  width: 100%;
+  max-width: 384px;
+  flex-direction: column;
+  gap: 28px;
+}
+.w-pin-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.w-pin-brand .ns-wordmark {
+  font-size: 2rem;
+}
+.w-pin-heading h1 {
+  margin-bottom: 12px;
+  font-size: 36px;
+  font-weight: 500;
+  line-height: 1.1;
+  letter-spacing: -0.01em;
+}
+.w-pin-heading p {
+  color: var(--ns-muted);
+  font-size: 15px;
+  line-height: 1.5;
+}
+.w-pin form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.w-pin label {
+  font-size: 14px;
+  font-weight: 500;
+}
+.w-pin input {
+  width: 100%;
+  height: 48px;
+  padding: 0 14px;
+  border: 1.5px solid var(--input);
+  border-radius: 0.75rem;
+  background: var(--ns-panel);
+  color: var(--ns-ink);
+  font-size: 16px;
+}
+.w-pin input[aria-invalid="true"] {
+  border-color: var(--ns-warn);
+}
+.w-pin-error {
+  color: var(--ns-warn);
+  font-size: 14px;
+}
+.w-pin form button {
+  gap: 8px;
+  min-height: 48px;
+  margin-top: 6px;
+  font-size: 14px;
+}
+.w-pin form button svg {
+  width: 18px;
+  height: 18px;
+}
+.w-pin-foot {
+  color: var(--ns-muted);
+  font-size: 13px;
+  line-height: 1.45;
+}
+@media (min-width: 1024px) {
+  .w-pin {
+    padding: 40px;
+  }
+  .w-pin-inner {
+    max-width: 400px;
+    padding: 40px;
+    border: 1px solid var(--ns-line);
+    border-radius: 1.25rem;
+    background-color: var(--ns-panel);
+    background-image: var(--ns-tex);
+  }
+}

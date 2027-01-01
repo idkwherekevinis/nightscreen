@@ -1,5 +1,23 @@
+import {
+  browserPlaybackState,
+  enqueueBrowserCommand,
+  playbackTarget,
+} from "@/lib/browser-playback"
 import { getPlaybackState, setPaused } from "@/lib/mpv-ipc"
 import { canControlScreen, monitorsOn, setMonitorsPower } from "@/lib/platform"
+
+async function currentPlayback() {
+  if (playbackTarget() === "browser") return browserPlaybackState()
+  return getPlaybackState()
+}
+
+async function pausePlayback(paused: boolean) {
+  if (playbackTarget() === "browser") {
+    enqueueBrowserCommand(paused ? "pause" : "play")
+    return
+  }
+  await setPaused(paused)
+}
 
 /**
  * Turn the monitors off from the phone remote and back on, and pause what
@@ -42,8 +60,8 @@ async function settle(on: boolean) {
 async function resumeWhatWePaused() {
   if (!state.pausedByScreenOff) return
   state.pausedByScreenOff = false
-  const playback = await getPlaybackState()
-  if (playback?.paused) await setPaused(false).catch(() => undefined)
+  const playback = await currentPlayback()
+  if (playback?.paused) await pausePlayback(false).catch(() => undefined)
 }
 
 export async function getScreen(): Promise<ScreenStatus> {
@@ -64,9 +82,9 @@ export async function resumeIfScreenWoke(): Promise<void> {
 export async function screenOff(): Promise<ScreenStatus> {
   await setMonitorsPower(false)
   state.commandedOff = true
-  const playback = await getPlaybackState()
+  const playback = await currentPlayback()
   if (playback && !playback.paused) {
-    await setPaused(true)
+    await pausePlayback(true)
     state.pausedByScreenOff = true
   }
   await settle(false)

@@ -1,3 +1,4 @@
+import path from "node:path"
 import type { NextConfig } from "next"
 
 const desktop = process.env.NIGHTSCREEN_STANDALONE === "1"
@@ -49,6 +50,9 @@ const nextConfig: NextConfig = {
       "*.css": {
         loaders: ["@tailwindcss/turbopack"],
         as: "*.css",
+      },
+      "**/jassub/dist/worker/worker.js": {
+        loaders: [path.join(__dirname, "scripts/jassub-loader.cjs")],
       },
     },
   },

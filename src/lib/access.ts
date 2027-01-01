@@ -1,6 +1,7 @@
 import { createHmac, randomBytes, scryptSync, timingSafeEqual } from "crypto"
 import fs from "fs"
 import path from "path"
+import { hostnameFromHeader } from "@/lib/lan"
 import { dataPath } from "@/lib/paths"
 
 /** Cookie set after the PIN is entered. */
@@ -118,6 +119,12 @@ export function hasInternalToken(token: string | null | undefined): boolean {
 
 const LOOPBACK_HOSTS = ["127.0.0.1", "localhost", "::1"]
 
+/** True for localhost, 127.0.0.1 and ::1, with or without a port. */
+export function isLoopbackHostHeader(host: string | null | undefined): boolean {
+  const name = hostnameFromHeader(host)
+  return !!name && LOOPBACK_HOSTS.includes(name)
+}
+
 /**
  * True when this server was launched listening on more than loopback. The bind
  * only changes on restart, so the launchers (desktop app, scripts/serve.cjs)
@@ -130,24 +137,26 @@ export function boundWide(): boolean {
 }
 
 /**
- * True when this process can actually receive a request from another device,
- * so the request has to prove access. That is the bind, not the stored "lan"
- * flag: turning Wi-Fi access on does not ask this computer for a PIN until
- * the restart, and turning it off does not drop the PIN while the process is
- * still bound wide.
+ * True when this request has to prove access. Bound wide, every request does.
+ * Bound to loopback, a PIN still applies when the Host isn't a loopback name:
+ * `tailscale serve` proxies https://peak.<tailnet>.ts.net to 127.0.0.1, so the
+ * bind address alone would skip the PIN. Loopback Hosts keep the old rule.
  */
-export function pinRequired(): boolean {
-  return boundWide()
+export function pinRequired(host?: string | null): boolean {
+  if (boundWide()) return true
+  if (!readAccess().pin) return false
+  if (host === undefined) return false
+  return !isLoopbackHostHeader(host)
 }
 
 /**
- * True when this process is bound to loopback (every request that can arrive
- * is from this computer), or the request carries the PIN cookie or the
- * internal token. A server still bound wide with no PIN stored lets in only
- * the internal token.
+ * True when this process is bound to loopback and the Host is a loopback name
+ * (every such request is from this computer), or the request carries the PIN
+ * cookie or the internal token. A server still bound wide with no PIN stored
+ * lets in only the internal token.
  */
-export function hasAccess(input: { cookie?: string | null; token?: string | null }): boolean {
-  if (!pinRequired()) return true
+export function hasAccess(input: { cookie?: string | null; token?: string | null; host?: string | null }): boolean {
+  if (!pinRequired(input.host)) return true
   if (hasInternalToken(input.token)) return true
   const { pin } = readAccess()
   return !!pin && !!input.cookie && same(input.cookie, accessCookieValue(pin))

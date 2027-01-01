@@ -1,3 +1,8 @@
+import {
+  browserPlaybackState,
+  enqueueBrowserCommand,
+  playbackTarget,
+} from "@/lib/browser-playback"
 import { hostedRoute } from "@/lib/hosted-api"
 import { changeVolume, getPlaybackState, seekBy, skipCurrentRange, togglePause } from "@/lib/mpv-ipc"
 import { rejectCrossSite } from "@/lib/request-guard"
@@ -5,8 +10,9 @@ import { rejectCrossSite } from "@/lib/request-guard"
 export const runtime = "nodejs"
 export const dynamic = "force-dynamic"
 
-/** Playback position, pause state and volume of the open mpv (null when none). */
+/** Playback position, pause state and volume of the open player (null when none). */
 export const GET = hostedRoute(async () => {
+  if (playbackTarget() === "browser") return Response.json({ playback: browserPlaybackState() })
   return Response.json({ playback: await getPlaybackState() })
 })
 
@@ -17,6 +23,28 @@ export const POST = hostedRoute(async (request) => {
   if (blocked) return blocked
   const body = ((await request.json().catch(() => null)) ?? {}) as Body
   const value = typeof body.value === "number" && Number.isFinite(body.value) ? body.value : 0
+
+  if (playbackTarget() === "browser") {
+    const playback = browserPlaybackState()
+    if (!playback) return Response.json({ error: "Nothing is playing in the browser right now" }, { status: 409 })
+    switch (body.action) {
+      case "pause":
+        enqueueBrowserCommand(playback.paused ? "play" : "pause")
+        break
+      case "seek":
+        enqueueBrowserCommand("seek", Math.max(-600, Math.min(600, Math.round(value || 10))))
+        break
+      case "volume":
+        enqueueBrowserCommand("volume", Math.max(-50, Math.min(50, Math.round(value || 5))))
+        break
+      case "skip":
+        enqueueBrowserCommand("skip")
+        break
+      default:
+        return Response.json({ error: "Unknown action" }, { status: 400 })
+    }
+    return Response.json({ playback: browserPlaybackState() })
+  }
 
   try {
     switch (body.action) {

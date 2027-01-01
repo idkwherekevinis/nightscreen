@@ -34,6 +34,7 @@ const { NextRequest } = await import("next/server")
 const { proxy, config } = await import("@/proxy")
 const { HOSTED_ENDPOINTS } = await import("@/lib/hosted-api")
 const { hashPin, writeAccess } = await import("@/lib/access")
+const { currentBrowserLaunch, recordBrowserLaunch, resetBrowserPlayback } = await import("@/lib/browser-playback")
 
 beforeEach(() => resetHostCache())
 afterEach(() => vi.unstubAllEnvs())
@@ -104,6 +105,33 @@ describe("proxy", () => {
     const res = proxy(req("/api/status", { host: "192.168.1.20:3847" }))
     expect(res.status).toBe(200)
     expect(res.headers.get("x-middleware-next")).toBe("1")
+  })
+
+  it("asks for the PIN on a ts.net Host even when the server is bound to loopback", () => {
+    vi.stubEnv("NIGHTSCREEN_BIND_HOST", "127.0.0.1")
+    vi.stubEnv("NIGHTSCREEN_ALLOWED_HOSTS", "*.ts.net")
+    writeAccess({ lan: false, pin: hashPin("246810") })
+    expect(proxy(req("/api/status", { host: "peak.tailnet.ts.net" })).status).toBe(401)
+    const page = proxy(req("/remote", { host: "peak.tailnet.ts.net" }))
+    expect(page.status).toBe(307)
+    expect(page.headers.get("location")).toMatch(/\/unlock/)
+    expect(proxy(req("/api/status", { host: "localhost:3847" })).headers.get("x-middleware-next")).toBe("1")
+    expect(proxy(req("/api/status", { host: "127.0.0.1:3847" })).headers.get("x-middleware-next")).toBe("1")
+    expect(proxy(req("/", { host: "[::1]:3847" })).headers.get("x-middleware-next")).toBe("1")
+  })
+
+  it("lets a local-file launch key skip the PIN only on a loopback Host", () => {
+    vi.stubEnv("NIGHTSCREEN_BIND_HOST", "127.0.0.1")
+    vi.stubEnv("NIGHTSCREEN_ALLOWED_HOSTS", "*.ts.net")
+    writeAccess({ lan: false, pin: hashPin("246810") })
+    resetBrowserPlayback()
+    recordBrowserLaunch({ launchId: "launch-local", playUrl: "/tmp/ep.mp4", local: true })
+    const key = currentBrowserLaunch()?.fileKey
+    expect(key).toMatch(/^[a-f0-9]{32}$/)
+    const path = `/api/stream/launch-local/file?k=${key}`
+    expect(proxy(req(path, { host: "127.0.0.1:3847" })).headers.get("x-middleware-next")).toBe("1")
+    expect(proxy(req(path, { host: "peak.tailnet.ts.net" })).status).toBe(401)
+    resetBrowserPlayback()
   })
 
   it("still asks for the PIN on a known host when the server is bound wide, except on the PIN page", () => {

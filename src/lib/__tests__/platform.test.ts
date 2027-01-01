@@ -10,6 +10,7 @@ import {
   edidMonitorName,
   executableSearchPaths,
   findExecutable,
+  findMediaBinary,
   findNiriSocket,
   installHint,
   linuxDisplays,
@@ -144,6 +145,35 @@ describe("findExecutable", () => {
 
   it("returns null when the program is nowhere", () => {
     expect(findExecutable("mpv", { platform: "linux", env: { PATH: "/usr/bin" }, exists: () => false })).toBeNull()
+  })
+})
+
+describe("findMediaBinary", () => {
+  it("prefers FFMPEG_BIN and FFPROBE_BIN when they point at a file", () => {
+    expect(
+      findMediaBinary("ffmpeg", {
+        platform: "linux",
+        env: { PATH: "/usr/bin", FFMPEG_BIN: "/opt/ffmpeg/ffmpeg" },
+        exists: only("/opt/ffmpeg/ffmpeg", "/usr/bin/ffmpeg"),
+      }),
+    ).toBe("/opt/ffmpeg/ffmpeg")
+    expect(
+      findMediaBinary("ffprobe", {
+        platform: "linux",
+        env: { PATH: "/usr/bin", FFPROBE_BIN: "/opt/ffmpeg/ffprobe" },
+        exists: only("/opt/ffmpeg/ffprobe", "/usr/bin/ffprobe"),
+      }),
+    ).toBe("/opt/ffmpeg/ffprobe")
+  })
+
+  it("falls back to PATH when the override is missing", () => {
+    expect(
+      findMediaBinary("ffmpeg", {
+        platform: "linux",
+        env: { PATH: "/usr/bin", FFMPEG_BIN: "/missing/ffmpeg" },
+        exists: only("/usr/bin/ffmpeg"),
+      }),
+    ).toBe("/usr/bin/ffmpeg")
   })
 })
 

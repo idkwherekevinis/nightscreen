@@ -35,6 +35,7 @@ import { storedOpenOn } from "@/lib/displays"
 import { readStore } from "@/lib/store"
 import type { Display, MediaKind, SkipIntroMode, SkipRange } from "@/lib/types"
 import { engineOf, forgetEngines, isDead, pinPlaying, serverLooksBusy } from "@/lib/stream-engines"
+import { playbackTarget, recordBrowserLaunch } from "@/lib/browser-playback"
 
 const DIALOGUE_SUB_SCRIPT = scriptPath("mpv-prefer-dialogue-subs.lua")
 
@@ -674,7 +675,8 @@ export async function launchPreparedStream(
       streamTitle: prepared.label,
     }
   }
-  const mpvBin = findExecutable("mpv")
+  const forBrowser = playbackTarget() === "browser"
+  const mpvBin = forBrowser ? "browser" : findExecutable("mpv")
   if (!mpvBin) {
     logEvent("play", "mpv missing", { label: prepared.label })
     return {
@@ -691,15 +693,42 @@ export async function launchPreparedStream(
   if (opts?.shouldLaunch && !(await opts.shouldLaunch())) {
     return { ok: false, mock: false, cancelled: true, detail: CANCELLED_DETAIL }
   }
-  await stopPlayer()
-  // Brief pause so the old window is gone before the next mpv starts.
-  await new Promise((r) => setTimeout(r, 150))
+  if (!forBrowser) {
+    await stopPlayer()
+    // Brief pause so the old window is gone before the next mpv starts.
+    await new Promise((r) => setTimeout(r, 150))
+  } else if (await isPlayerRunning()) {
+    await stopPlayer()
+  }
   // Read before the last check: nothing may be awaited between that check and
   // starting mpv, or a Stop in between would be missed.
   const prefs = await currentPrefs()
   const screenArgs = await currentMpvScreenArgs()
   if (opts?.shouldLaunch && !(await opts.shouldLaunch())) {
     return { ok: false, mock: false, cancelled: true, detail: CANCELLED_DETAIL }
+  }
+  if (forBrowser) {
+    const launchId = cleanLaunchId(opts?.launchId)
+    if (!launchId) {
+      return { ok: false, mock: false, detail: "Browser playback needs a launch id", streamTitle: prepared.label }
+    }
+    pinPlaying(STREAM_SERVER, prepared.local ? null : prepared.playUrl)
+    recordBrowserLaunch({
+      launchId,
+      playUrl: prepared.playUrl,
+      local: prepared.local,
+      startAtSec: opts?.startAtSec,
+    })
+    return {
+      ok: true,
+      mock: false,
+      detail: `Ready for the browser: ${prepared.label}`,
+      playUrl: prepared.playUrl,
+      streamTitle: prepared.label,
+      ...(skipTimes.length > 0
+        ? { skips: skipTimes.map(({ kind, start, end }) => ({ kind, start, end })) }
+        : {}),
+    }
   }
   launchMpv(mpvBin, prepared.playUrl, prepared.label, {
     notifyOnExit: opts?.notifyOnExit ?? true,
@@ -709,6 +738,15 @@ export async function launchPreparedStream(
     shouldLaunch: opts?.shouldLaunch,
     extraArgs: [...skipArgs, ...screenArgs],
   })
+  const mpvLaunchId = cleanLaunchId(opts?.launchId)
+  if (mpvLaunchId) {
+    recordBrowserLaunch({
+      launchId: mpvLaunchId,
+      playUrl: prepared.playUrl,
+      local: prepared.local,
+      startAtSec: opts?.startAtSec,
+    })
+  }
   return {
     ok: true,
     mock: false,

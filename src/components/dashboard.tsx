@@ -2,8 +2,6 @@
 
 import { useCallback, useEffect, useRef, useState, useTransition } from "react"
 import { ChevronDown, ListVideo, Plus, Radio, Settings, WifiOff } from "lucide-react"
-import { Input } from "@/components/ui/input"
-import { Label } from "@/components/ui/label"
 import { Channels } from "@/components/channels"
 import { Discover } from "@/components/discover"
 import { Drawer } from "@/components/drawer"
@@ -14,14 +12,20 @@ import { HostedStopNightscreen } from "@/components/install-guide"
 import { PhoneRemote } from "@/components/phone-remote"
 import { SettingsDrawer } from "@/components/settings"
 import { Logo } from "@/components/logo"
+import { WatchLink } from "@/components/watch/watch-link"
 import { useSession } from "@/components/session"
 import { Shelf } from "@/components/shelf"
+import { addToShelf, ShelfSearch, useShelfSearch } from "@/components/shelf-search"
 import { ThemeToggle } from "@/components/theme-toggle"
 import { useDraft } from "@/hooks/use-draft"
 import { usePoll } from "@/hooks/use-poll"
+import { useOwnDevice, usePlaybackStatus } from "@/hooks/use-playback-status"
 import { SingleTabGate } from "@/hooks/use-single-tab"
 import { apiErrorMessage, apiFetch, isConnectionMessage } from "@/lib/api"
 import { lineupHoursOf } from "@/lib/lineup-ui"
+import type { PlaybackStatus } from "@/lib/local-api-contract"
+import { handBackIfAbandoned, takeItBack } from "@/lib/watch/entry"
+import { deviceName } from "@/lib/watch/state"
 import type { LineupHours, LineupPolicyResponse } from "@/lib/lineup-contract"
 import { goToUnlockIfLocked } from "@/lib/locked"
 import { activeChannel, channelLabel, enabledInChannel } from "@/lib/channels"
@@ -29,15 +33,6 @@ import type { HealthReport } from "@/lib/health"
 import { enter, useOnChange } from "@/lib/motion"
 import type { SettingsPatch } from "@/lib/show-settings"
 import type { AllowlistedShow, AppStore, PlaybackPolicy } from "@/lib/types"
-
-type SearchHit = {
-  id: string
-  imdb_id?: string
-  type: "series" | "movie"
-  name: string
-  poster?: string
-  releaseInfo?: string
-}
 
 const STATUS_POLL_MS = 4000
 /** Failed status polls in a row before we say the connection is lost. */
@@ -68,11 +63,8 @@ function DashboardView({
   remoteUrls?: string[]
 }) {
   const [store, setStore] = useState(initial)
-  const [query, setQuery] = useDraft("search", "")
-  const [results, setResults] = useState<SearchHit[]>([])
-  const [searchedFor, setSearchedFor] = useState<string | null>(null)
-  const [searching, setSearching] = useState(false)
-  const [searchError, setSearchError] = useState<string | null>(null)
+  const search = useShelfSearch("search")
+  const searchInput = search.inputRef
   const [actionError, setActionError] = useState<string | null>(null)
   const [statusFails, setStatusFails] = useState(0)
   const [setupFailures, setSetupFailures] = useState(0)
@@ -82,6 +74,12 @@ function DashboardView({
   const [lineupUpdate, setLineupUpdate] = useState<"idle" | "working" | "ok" | "error">("idle")
   const [lineupUpdateLog, setLineupUpdateLog] = useState("")
   const pending = sending || !!session?.paused
+  // The hosted site has no browser playback.
+  const [playback, setPlayback] = usePlaybackStatus((store as { playback?: PlaybackStatus }).playback, !session)
+  const browserHolds = playback?.target === "browser" && store.runtime.running
+  const browserDevice = browserHolds ? playback.device : undefined
+  const ownDevice = useOwnDevice()
+  const heldHere = browserHolds && browserDevice === ownDevice
   // One drawer at a time over the canvas.
   const [drawer, setDrawer] = useState<"settings" | "add" | null>(null)
   const [navOpen, setNavOpen] = useState(false)
@@ -89,13 +87,10 @@ function DashboardView({
   const navTrigger = useRef<HTMLButtonElement>(null)
   const navPanel = useRef<HTMLDivElement>(null)
   const restoreNavFocus = useRef(false)
-  const searchInput = useRef<HTMLInputElement>(null)
   const lastStatusText = useRef<string | null>(null)
   // Behavior as the server last confirmed it, to go back to when a save fails.
   const savedPolicy = useRef(initial.policy as PlaybackPolicy & { lineupHours?: LineupHours })
   const [unsaved, setUnsaved] = useDraft<Partial<PlaybackPolicy>>("policy", {})
-  const trimmedQuery = query.trim()
-  const searchActive = trimmedQuery.length >= 2
 
   async function refreshStatus() {
     try {
@@ -127,30 +122,6 @@ function DashboardView({
     void refreshStatus()
   })
 
-  useEffect(() => {
-    // Short queries just hide the results (see searchActive below).
-    if (trimmedQuery.length < 2) return
-    const handle = setTimeout(() => {
-      setSearching(true)
-      void apiFetch(`/api/search?q=${encodeURIComponent(trimmedQuery)}`)
-        .then(async (res) => {
-          const data = await res.json().catch(() => ({}))
-          if (!res.ok) throw new Error(apiErrorMessage(data, "Search failed"))
-          setResults(data.results ?? [])
-          setSearchError(null)
-        })
-        .catch(() => {
-          setResults([])
-          setSearchError("Couldn't search right now. Check your connection and try again.")
-        })
-        .finally(() => {
-          setSearching(false)
-          setSearchedFor(trimmedQuery)
-        })
-    }, 280)
-    return () => clearTimeout(handle)
-  }, [trimmedQuery])
-
   const onSetupReport = useCallback((report: HealthReport) => {
     setSetupFailures(report.checks.filter((c) => c.status === "fail").length)
   }, [])
@@ -159,6 +130,7 @@ function DashboardView({
     setActionError(null)
     startTransition(async () => {
       try {
+        await handBackIfAbandoned(playback, store.runtime.running, action)
         const res = await apiFetch("/api/tv", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -177,19 +149,9 @@ function DashboardView({
     setActionError(null)
     startTransition(async () => {
       try {
-        const res = await apiFetch("/api/shows", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ imdbId }),
-        })
-        const data = await res.json()
-        if (!res.ok) throw new Error(apiErrorMessage(data, "Could not add show"))
-        setStore((prev) => ({ ...prev, shows: data.shows }))
-        setQuery("")
-        setResults([])
-        setSearchedFor(null)
-        // The button that was pressed is gone or disabled now.
-        searchInput.current?.focus()
+        const { shows } = await addToShelf(imdbId)
+        setStore((prev) => ({ ...prev, shows }))
+        search.clear()
       } catch (err) {
         setActionError(err instanceof Error ? err.message : "Could not add show")
       }
@@ -259,9 +221,33 @@ function DashboardView({
 
   const reportError = (err: Error) => setActionError(err.message)
 
+  function reclaim() {
+    setActionError(null)
+    startTransition(async () => {
+      try {
+        setPlayback(await takeItBack())
+        await refreshStatus()
+      } catch (err) {
+        setActionError(err instanceof Error ? err.message : "Couldn't take it back")
+      }
+    })
+  }
+
+  // A link from /watch's sidebar can ask for a drawer, once.
+  useEffect(() => {
+    const url = new URL(window.location.href)
+    const panel = url.searchParams.get("panel")
+    if (session || (panel !== "settings" && panel !== "remote")) return
+    queueMicrotask(() => {
+      if (panel === "settings") setDrawer("settings")
+      url.searchParams.delete("panel")
+      window.history.replaceState(window.history.state, "", url)
+    })
+  }, [session])
+
   useEffect(() => {
     if (drawer === "add") searchInput.current?.focus()
-  }, [drawer])
+  }, [drawer, searchInput])
 
   const np = store.runtime.nowPlaying
   const onAir = store.runtime.running
@@ -272,8 +258,6 @@ function DashboardView({
   const enabledCount = enabledInChannel(store, channel)
   const lostConnection = statusFails >= FAILS_BEFORE_LOST
   const errorText = (isConnectionMessage(actionError) ? null : actionError) || store.runtime.lastError
-  const noResults =
-    searchActive && !searching && !searchError && searchedFor === trimmedQuery && results.length === 0
 
   const options = [null, ...(store.channels ?? [])]
   const channelIndex = Math.max(0, options.findIndex((c) => c?.id === channel?.id))
@@ -364,7 +348,7 @@ function DashboardView({
   }, [navOpen])
 
   return (
-    <div className="ns-shell">
+    <div className="ns-shell ns-safe">
       {navOpen ? (
         <button type="button" className="ns-side-backdrop" aria-label="Close channels" onClick={closeNav} />
       ) : null}
@@ -425,6 +409,7 @@ function DashboardView({
             <ListVideo aria-hidden />
             Lineup
           </button>
+          {session || heldHere ? null : <WatchLink className="ns-side-link" />}
           <div className="flex flex-col gap-1 border-t border-[var(--ns-line)] pt-5 lg:mt-auto">
             <PhoneRemote urls={remoteUrls} />
             <button type="button" className="ns-side-link" aria-haspopup="dialog" onClick={() => setDrawer("settings")}>
@@ -450,7 +435,11 @@ function DashboardView({
             {session ? (
               <span className="font-mono text-xs text-[var(--ns-muted)]">{session.address}</span>
             ) : null}
-            {onAir ? (
+            {browserHolds ? (
+              <div className="ns-signal" aria-live="polite">
+                Watching on {deviceName(browserDevice)}
+              </div>
+            ) : onAir ? (
               <div className="ns-signal ns-signal-live" aria-live="polite">
                 <Radio className="size-4" aria-hidden />
                 {mock ? "Mock" : "On air"}
@@ -498,6 +487,7 @@ function DashboardView({
             channel={channel}
             hours={lineupHoursOf((store.policy as { lineupHours?: unknown }).lineupHours)}
             lineupReady={lineupReady}
+            watchHere={!session && !browserHolds && onAir && !!np}
             onBack={() => setLineupView(false)}
             onStart={() => runAction("start")}
             onAddTitles={() => setDrawer("add")}
@@ -525,13 +515,16 @@ function DashboardView({
             onStore={setStore}
             onRefresh={refreshStatus}
             onError={setActionError}
+            watchHere={!session}
+            watchingOn={browserHolds ? deviceName(browserDevice) : null}
+            onTakeBack={reclaim}
           />
 
           {errorText ? (
             <p className="break-words text-sm text-[var(--ns-warn)]" role="alert">
               {errorText}
             </p>
-          ) : store.runtime.notice ? (
+          ) : store.runtime.notice && !(browserHolds && store.runtime.notice === `Watching on ${browserDevice}`) ? (
             <p className="break-words text-sm text-[var(--ns-muted)]" role="status">
               {store.runtime.notice}
             </p>
@@ -567,65 +560,14 @@ function DashboardView({
 
       <Drawer open={drawer === "add"} onClose={() => setDrawer(null)} kicker="The shelf" title="Add to your shelf">
         <div className="space-y-6">
-          <div className="space-y-2">
-            <Label htmlFor="search">Search shows and films</Label>
-            <Input
-              id="search"
-              ref={searchInput}
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search shows and films…"
-              autoComplete="off"
-            />
-            {searchActive && searching ? (
-              <p className="text-xs text-[var(--ns-muted)]" role="status">
-                Searching…
-              </p>
-            ) : null}
-            {searchActive && searchError ? (
-              <p className="text-xs text-[var(--ns-warn)]" role="status">
-                {searchError}
-              </p>
-            ) : null}
-            {noResults ? (
-              <p className="break-words text-xs text-[var(--ns-muted)]" role="status">
-                No matches for &ldquo;{trimmedQuery}&rdquo;.
-              </p>
-            ) : null}
-            {actionError && drawer === "add" ? (
-              <p className="break-words text-xs text-[var(--ns-warn)]" role="alert">
-                {actionError}
-              </p>
-            ) : null}
-            {searchActive && results.length > 0 && (
-              <ul className="ns-results max-h-72 overflow-auto">
-                {results.map((hit) => {
-                  const imdbId = hit.imdb_id || hit.id
-                  const already = store.shows.some((s) => s.imdbId === imdbId)
-                  return (
-                    <li key={hit.id}>
-                      <button
-                        type="button"
-                        disabled={already || pending}
-                        onClick={() => void addShow(imdbId)}
-                        className="ns-result-row"
-                      >
-                        <span className="min-w-0 flex-1 truncate text-left">
-                          {hit.name}
-                          <span className="text-[var(--ns-muted)]">
-                            {" "}
-                            · {hit.type === "movie" ? "Film" : "Show"}
-                            {hit.releaseInfo ? ` · ${hit.releaseInfo}` : ""}
-                          </span>
-                        </span>
-                        <span className="text-xs text-[var(--ns-link)]">{already ? "Added" : "Add"}</span>
-                      </button>
-                    </li>
-                  )
-                })}
-              </ul>
-            )}
-          </div>
+          <ShelfSearch
+            id="search"
+            search={search}
+            shows={store.shows}
+            pending={pending}
+            error={drawer === "add" ? actionError : null}
+            onAdd={(imdbId) => void addShow(imdbId)}
+          />
 
           {drawer === "add" ? (
             <Discover

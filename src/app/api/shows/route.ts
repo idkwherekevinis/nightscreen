@@ -4,6 +4,7 @@ import {
   getSeriesMeta,
   movieAsEpisode,
   parseRuntimeMinutes,
+  seriesRuntimeMinutes,
 } from "@/lib/cinemeta"
 import { hostedRoute } from "@/lib/hosted-api"
 import { logEvent } from "@/lib/log"
@@ -43,7 +44,7 @@ export const POST = hostedRoute(async (request) => {
       poster: meta.poster,
       background: meta.background,
       year: meta.year,
-      runtimeMinutes: parseRuntimeMinutes(meta.runtime),
+      runtimeMinutes: kind === "movie" ? parseRuntimeMinutes(meta.runtime) : seriesRuntimeMinutes(meta.runtime),
       enabled: true,
       weight: 1,
       episodeCount: episodes.length || (kind === "movie" ? 1 : 0),

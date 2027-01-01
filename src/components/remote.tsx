@@ -22,10 +22,15 @@ import { PosterArt } from "@/components/poster-art"
 import { useSession } from "@/components/session"
 import { SleepTimer } from "@/components/sleep-timer"
 import { ThemeToggle } from "@/components/theme-toggle"
+import { WatchLink } from "@/components/watch/watch-link"
+import { usePlaybackStatus } from "@/hooks/use-playback-status"
 import { usePoll } from "@/hooks/use-poll"
 import { apiErrorMessage, apiFetch, isConnectionMessage } from "@/lib/api"
 import type { AppStore } from "@/lib/types"
 import type { PlaybackState } from "@/lib/mpv-ipc"
+import type { PlaybackStatus } from "@/lib/local-api-contract"
+import { handBackIfAbandoned, takeItBack } from "@/lib/watch/entry"
+import { deviceName } from "@/lib/watch/state"
 import type { ScreenStatus } from "@/lib/screen"
 import { nextLabel } from "@/lib/labels"
 import { goToUnlockIfLocked } from "@/lib/locked"
@@ -88,6 +93,21 @@ export function Remote({ initial }: { initial: AppStore }) {
   const session = useSession()
   const pending = sending || !!session?.paused
   const onAir = store.runtime.running
+  // The hosted site has no browser playback.
+  const [holder, setHolder] = usePlaybackStatus((store as { playback?: PlaybackStatus }).playback, !session)
+  const browserHolds = holder?.target === "browser" && onAir
+
+  function reclaim() {
+    setError(null)
+    startTransition(async () => {
+      try {
+        setHolder(await takeItBack())
+        await refreshStatus()
+      } catch (err) {
+        setError(err instanceof Error ? `Couldn't take it back. ${err.message}` : "Couldn't take it back.")
+      }
+    })
+  }
 
   async function refreshStatus() {
     try {
@@ -133,6 +153,7 @@ export function Remote({ initial }: { initial: AppStore }) {
     setError(null)
     startTransition(async () => {
       try {
+        await handBackIfAbandoned(holder, onAir, action)
         setStore(await postJson("/api/tv", { action, ...extra }))
       } catch (err) {
         setError(describeError(action, err))
@@ -162,7 +183,9 @@ export function Remote({ initial }: { initial: AppStore }) {
   const skip = shown && np?.playerStarted ? currentSkip(np.skips, shown.position) : null
   const lostConnection = statusFails >= FAILS_BEFORE_LOST
   const problem = error ?? store.runtime.lastError ?? null
-  const notice = problem ? null : (store.runtime.notice ?? null)
+  // The panel under the title already says who is watching.
+  const said = browserHolds && store.runtime.notice === `Watching on ${holder.device}`
+  const notice = problem || said ? null : (store.runtime.notice ?? null)
   const channels = store.channels ?? []
   const channel = activeChannel(store)
   // Start picks from the shows that are on in the active channel.
@@ -174,11 +197,11 @@ export function Remote({ initial }: { initial: AppStore }) {
   const fromElsewhere = onAir && !!channel && !!npShow && !channelHasShow(channel, npShow)
 
   return (
-    <div className="relative min-h-dvh">
+    <div className="ns-safe relative min-h-dvh">
       <p className="sr-only" aria-live="polite">
         {np ? `Now playing ${np.showName}, ${np.label}` : ""}
       </p>
-      <main className="relative z-10 mx-auto flex min-h-dvh w-full max-w-md flex-col gap-6 px-4 pb-8 pt-6 sm:px-5">
+      <main className="relative z-10 mx-auto flex min-h-dvh w-full max-w-md flex-col gap-6 px-4 pb-8 pt-[calc(1.5rem+env(safe-area-inset-top))] sm:px-5">
         <header className="flex flex-wrap items-center justify-between gap-3">
           <span className="ns-wordmark text-3xl">
             Night<i>screen</i>
@@ -222,6 +245,20 @@ export function Remote({ initial }: { initial: AppStore }) {
               </p>
             </div>
           </section>
+        ) : null}
+
+        {session ? null : browserHolds ? (
+          <section className="ns-panel flex flex-wrap items-center justify-between gap-3 p-4">
+            <p className="font-medium">Watching on {deviceName(holder.device)}</p>
+            <button type="button" className="ns-key ns-key-hl min-h-11 px-5 text-sm" disabled={pending} onClick={reclaim}>
+              Take it back
+            </button>
+          </section>
+        ) : np ? (
+          <div className="-mt-3 space-y-2">
+            <WatchLink className="ns-key ns-key-hl min-h-12 w-full gap-2 text-base [&_svg]:size-5" />
+            <p className="text-center text-xs text-[var(--ns-muted)]">Play the channel on this phone.</p>
+          </div>
         ) : null}
 
         {onAir && !np ? (
@@ -341,6 +378,9 @@ export function Remote({ initial }: { initial: AppStore }) {
               <Play className="size-6" /> Start TV mode
             </RemoteButton>
           )}
+          {!onAir && !session ? (
+            <WatchLink className="ns-key min-h-14 gap-2 px-3 text-sm [&_svg]:size-5" />
+          ) : null}
           <RemoteButton
             label="New title"
             wide

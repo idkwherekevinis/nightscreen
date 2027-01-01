@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { episodesFromMeta, getSeriesMeta, parseRuntimeMinutes } from "@/lib/cinemeta"
+import { episodesFromMeta, getSeriesMeta, parseRuntimeMinutes, seriesRuntimeMinutes } from "@/lib/cinemeta"
 
 it("leaves missing runtimes to the shelf and prefers per-episode durations", () => {
   const videos = [
@@ -26,6 +26,14 @@ describe("parseRuntimeMinutes", () => {
   it("falls back to an episode's usual length", () => {
     expect(parseRuntimeMinutes(undefined)).toBe(24)
     expect(parseRuntimeMinutes("N/A")).toBe(24)
+  })
+})
+
+describe("seriesRuntimeMinutes", () => {
+  it("ignores a whole-run total listed as the runtime", () => {
+    expect(seriesRuntimeMinutes("600 min")).toBe(24)
+    expect(seriesRuntimeMinutes("24 min")).toBe(24)
+    expect(seriesRuntimeMinutes("45 min")).toBe(45)
   })
 })
 

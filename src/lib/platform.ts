@@ -7,7 +7,8 @@ import type { Display } from "@/lib/types"
 
 /**
  * The parts of Nightscreen that differ between Linux, macOS and Windows:
- * finding mpv and Stremio, and checking for or stopping a running mpv.
+ * finding mpv, Stremio, ffmpeg and ffprobe, and checking for or stopping a
+ * running mpv.
  */
 
 const execFile = promisify(execFileCb)
@@ -194,6 +195,18 @@ export function executableSearchPaths(name: string, opts: FindOptions = {}): str
   if (osName === "windows") places.push("the current Machine and User Path")
   places.push(...knownLocations(name, osName, env, opts.listDir ?? defaultListDir))
   return [...new Set(places)]
+}
+
+/**
+ * ffmpeg or ffprobe. FFMPEG_BIN / FFPROBE_BIN win when they point at a file;
+ * otherwise the same search as other programs (PATH, then usual install folders).
+ */
+export function findMediaBinary(kind: "ffmpeg" | "ffprobe", opts: FindOptions = {}): string | null {
+  const env = opts.env ?? process.env
+  const exists = opts.exists ?? isFile
+  const override = env[kind === "ffmpeg" ? "FFMPEG_BIN" : "FFPROBE_BIN"]?.trim()
+  if (override && exists(override)) return override
+  return findExecutable(kind, opts)
 }
 
 /**

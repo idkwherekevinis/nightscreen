@@ -47,6 +47,7 @@ vi.mock("@/lib/cinemeta", () => ({
   episodesFromMeta: () => [{}],
   movieAsEpisode: () => ({}),
   parseRuntimeMinutes: () => 24,
+  seriesRuntimeMinutes: () => 24,
 }))
 vi.mock("@/lib/discover", () => ({ discover: lib("discover", []) }))
 vi.mock("@/lib/upcoming", () => ({

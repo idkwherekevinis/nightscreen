@@ -18,6 +18,23 @@ import { playLabel } from "@/lib/labels"
 import { logEvent } from "@/lib/log"
 import { getPlaybackState, getStreamHealth, showText } from "@/lib/mpv-ipc"
 import {
+  beginTakeover,
+  browserPlaybackState,
+  browserSessionLive,
+  browserStreamHealth,
+  cancelTakeover,
+  clearBrowserLaunch,
+  consumeMpvStopAfterTakeover,
+  noteBrowserStartAt,
+  playbackHolder,
+  playbackTarget,
+  setBrowserQuietHook,
+  setPlaybackHolder,
+  setTakeoverCommitHook,
+  takeoverPending,
+  type PlaybackTarget,
+} from "@/lib/browser-playback"
+import {
   isPlayerRunning,
   playTopStream,
   prepareTopStream,
@@ -421,8 +438,8 @@ function scheduleAdvance(advanceAtIso: string, gen: number, mock: boolean) {
 
   const check = async () => {
     if (!isCurrentGeneration(gen)) return
-    if (!mock && (await isPlayerRunning())) {
-      const playback = await getPlaybackState().catch(() => null)
+    if (!mock && (await playerOpen())) {
+      const playback = await readPlayback()
       if (!isCurrentGeneration(gen)) return
       const position = playback?.position ?? null
       if (Date.now() < giveUpAt) {
@@ -489,9 +506,9 @@ function scheduleWatch(store: AppStore, gen: number) {
   const look = async () => {
     state.watchTimer = null
     if (!isCurrentGeneration(gen)) return
-    const playback = await getPlaybackState().catch(() => null)
+    const playback = await readPlayback()
     if (!isCurrentGeneration(gen)) return
-    const health = playback ? await getStreamHealth().catch(() => null) : null
+    const health = playback ? await readHealth() : null
     if (!isCurrentGeneration(gen)) return
     const watch = state.watchFor
     if (playback?.position != null && playback.position > 0) {
@@ -643,7 +660,7 @@ function scheduleUpNext(store: AppStore, gen: number) {
   const check = async () => {
     state.upNextTimer = null
     if (!isCurrentGeneration(gen)) return
-    const playback = await getPlaybackState().catch(() => null)
+    const playback = await readPlayback()
     if (!isCurrentGeneration(gen)) return
     const left = secondsLeft(playback)
     if (left === null) return later(UP_NEXT_NO_PLAYER_MS)
@@ -679,7 +696,7 @@ function upNextText(target: Target): string {
 async function announceUpNext(gen: number, launchId: string) {
   const target = await planNextPick(gen, launchId)
   if (!target || !isCurrentGeneration(gen)) return
-  await showText(upNextText(target), UP_NEXT_SHOW_MS)
+  if (playbackTarget() !== "browser") await showText(upNextText(target), UP_NEXT_SHOW_MS)
   logEvent("play", "up next", { show: target.show.name, episode: target.episode.id })
 }
 
@@ -908,6 +925,21 @@ function isCurrentGeneration(gen: number): boolean {
   return orchState().generation === gen
 }
 
+async function playerOpen(): Promise<boolean> {
+  if (playbackTarget() === "browser") return browserSessionLive()
+  return isPlayerRunning()
+}
+
+async function readPlayback() {
+  if (playbackTarget() === "browser") return browserPlaybackState()
+  return getPlaybackState().catch(() => null)
+}
+
+async function readHealth() {
+  if (playbackTarget() === "browser") return browserStreamHealth()
+  return getStreamHealth().catch(() => null)
+}
+
 /**
  * Turn TV mode off properly after too many failures in a row, or the laptop
  * would be kept awake all night with nothing on screen.
@@ -921,6 +953,7 @@ function giveUp(detail: string) {
   clearPresence()
   void setStayAwake(false).catch(logFailure("releasing stay-awake failed"))
   void stopPlayer().catch(logFailure("stopping the player failed"))
+  clearBrowserLaunch()
   void updateStore((store) => {
     store.runtime.lastError = detail
     store.runtime.running = false
@@ -1458,7 +1491,7 @@ async function captureResumePoint(known?: StopPosition): Promise<ResumePoint | u
   // While Next resolves a stream, mpv still shows the previous episode: its
   // position isn't this episode's.
   if (!known && np.launchId && !np.playerStarted) return undefined
-  const playback = known ?? (await getPlaybackState().catch(() => null))
+  const playback = known ?? (await readPlayback())
   const position = playback?.position
   const duration = playback?.duration
   if (position == null || position < RESUME_MIN_SEC) return undefined
@@ -1663,6 +1696,7 @@ export async function stopTv(opts?: {
   void setStayAwake(false).catch(logFailure("releasing stay-awake failed"))
   const resume = opts?.forgetSpot ? undefined : await captureResumePoint(opts?.stoppedAt)
   await stopPlayer()
+  clearBrowserLaunch()
   orchState().lastSeen = null
   orchState().rescues = null
   orchState().watchFor = null
@@ -1727,7 +1761,8 @@ export async function playerFailed(launchId?: string, code?: number): Promise<Ap
   if (await rescueFromServerCrash(store, launchId).catch(() => false)) return readStore()
   const np = store.runtime.nowPlaying
   const what = np ? `${np.showName} ${np.label}` : "the stream"
-  const detail = `mpv couldn't play ${what}${code != null && code >= 0 ? ` (exit code ${code})` : ""}`
+  const who = playbackTarget() === "browser" ? "the browser" : "mpv"
+  const detail = `${who} couldn't play ${what}${code != null && code >= 0 ? ` (exit code ${code})` : ""}`
   logEvent("play", "player failed", { detail, launchId })
   clearPresence()
   const after = await updateStore((s) => {
@@ -1963,6 +1998,78 @@ export function replanPicks(): void {
       if (announced && announced.launchId === np.launchId) return announceUpNext(gen, announced.launchId)
     })
     .catch(logFailure("replanning after a channel change failed"))
+}
+
+async function saveQuietResume(position: number, duration: number | null): Promise<void> {
+  const resume = await captureResumePoint({ position, duration })
+  if (!resume) return
+  await updateStore((s) => {
+    if (s.runtime.running) s.runtime.resume = resume
+  })
+}
+
+async function finishTakeover(): Promise<void> {
+  if (!consumeMpvStopAfterTakeover()) return
+  await stopPlayer()
+  const device = playbackHolder().device
+  logEvent("play", "playback target", { target: "browser", device })
+  await updateStore((s) => {
+    s.runtime.notice = device ? `Watching on ${device}` : "Watching in the browser"
+  })
+}
+
+setBrowserQuietHook((position, duration) => {
+  void saveQuietResume(position, duration).catch(logFailure("saving the browser's last position failed"))
+})
+setTakeoverCommitHook(() => finishTakeover())
+
+/**
+ * Takeover only: one holder at a time. Asking for the browser starts a pending
+ * takeover; mpv keeps playing until the browser reports first playable data.
+ * Cancel or failure leaves ownership unchanged. Handback resumes mpv at the
+ * browser's last reported position. `device` is a short label the browser
+ * sends (e.g. iphone).
+ */
+export async function setPlaybackTarget(target: PlaybackTarget, device?: string): Promise<AppStore> {
+  const previous = playbackTarget()
+  if (target === "browser") {
+    if (previous === "browser") {
+      setPlaybackHolder("browser", device)
+      return readStore()
+    }
+    const playback = await getPlaybackState().catch(() => null)
+    if (playback?.position != null) noteBrowserStartAt(playback.position)
+    beginTakeover(device)
+    logEvent("play", "browser takeover preparing", { device })
+    return readStore()
+  }
+  if (takeoverPending()) {
+    cancelTakeover()
+    logEvent("play", "browser takeover cancelled")
+    return readStore()
+  }
+  if (previous === "mpv") {
+    setPlaybackHolder("mpv")
+    return readStore()
+  }
+  const store = await readStore()
+  const np = store.runtime.nowPlaying
+  const playing = !!(store.runtime.running && np?.playerStarted && !store.policy.mockLaunch)
+  let startAtSec = 0
+  if (playing) {
+    const playback = await readPlayback()
+    if (playback?.position != null && playback.position > 0) startAtSec = Math.max(0, Math.floor(playback.position))
+  }
+  setPlaybackHolder("mpv")
+  clearBrowserLaunch()
+  logEvent("play", "playback target", { target: "mpv", startAtSec })
+  if (playing) {
+    return replayCurrent({
+      startAtSec,
+      notice: "Playing on this computer again",
+    })
+  }
+  return readStore()
 }
 
 /**

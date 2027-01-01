@@ -792,3 +792,188 @@ site reaches a desktop app that moved ports. Don't deploy until Kevin says deplo
 - **Open PRs:** #32 changes the dashboard layout and #33 changes repository URLs; neither
   changes the API routes inventoried here. Rebuild the hosted frontend from main after
   both merge.
+
+## 13. Browser playback (same origin on port 3847)
+
+Watching from a browser on the LAN or Tailscale uses the local server, not
+Stremio's port 11470. These routes use the same PIN cookie / internal token
+as the rest of the panel. When a PIN is set, a request whose Host is not
+`localhost`, `127.0.0.1` or `::1` must enter it, even if the server is bound
+to loopback. They are not hosted-site endpoints.
+
+Playback is takeover only: either mpv or one browser holds the picture. There
+is no sync mode. Takeover commits only when the browser reports first playable
+data; mpv keeps playing while the browser is preparing. Cancel or failure
+leaves ownership unchanged.
+
+`GET /api/status` includes `playback` (same body as `GET /api/playback`).
+Poll that as a fallback if the event stream drops.
+
+### GET /api/playback
+
+```
+{ "target": "mpv" | "browser", "device"?: "iphone", "launchId"?: "...", "startAtSec"?: 0,
+  "browser"?: { "phase": "preparing" | "ready" | "failed", "mode"?: "direct" | "hls",
+    "idle"?: true, "seekable": boolean, "readyRanges": [{ "start", "end" }] | null,
+    "error"?: { "code", "message" } } }
+```
+
+`device` is the short label from takeover: the client may send one, otherwise
+the server derives it from the User-Agent (`iphone`, `mac`, …). There is no
+naming flow. `browser.phase` is `preparing`
+until the browser reports first playable data, `ready` after that, `failed`
+with an error code when probe, HLS start, or preparing fails. While
+`preparing`, `mode` is set once the probe decides: `direct` means the UI can
+say "Loading from Peak"; `hls` means "Preparing on Peak". Preparing times out
+after 60 seconds (`prepare_timeout`). `seekable` is whether the current media
+can be sought. `readyRanges` are seconds the server knows are ready; HLS
+ranges are `null` when they cannot be determined.
+
+If the browser sends no heartbeat for about 30 seconds (phone locked, tab
+closed), Nightscreen saves the last position, marks the session paused/idle,
+and does not start mpv again.
+
+Error codes: `probe_failed`, `hls_failed`, `stream_server_down`, `no_launch`,
+`stale_launch`, `unsupported`, `prepare_timeout`.
+
+### GET /api/playback/events
+
+Server-sent events. Each `playback` event is a `PlaybackStatus` body. The
+current status is sent on connect, then again when target, device, or phase
+changes. Keep polling `GET /api/playback` or `GET /api/status` as a fallback.
+
+### POST /api/playback
+
+`{ "target": "browser", "device"?: "iphone" }` starts a takeover. mpv keeps
+playing until the browser's first playable heartbeat. `{ "target": "mpv" }`
+cancels a pending takeover, or hands back if the browser already holds
+playback: mpv resumes at the browser's last reported position.
+
+400 if `target` is missing or `device` isn't a short label.
+
+### POST /api/stream/probe
+
+Body: `{ launchId, formats, videoCodecs, audioCodecs, maxAudioChannels }` —
+the browser's own capabilities.
+
+Success:
+
+```
+{
+  "mode": "direct" | "hls",
+  "url": "/api/stream/<launchId>/direct" | "/api/stream/<launchId>/file" | "/api/stream/<launchId>/hls/master.m3u8",
+  "subtitles": [{ "id", "lang"?, "title"?, "default", "url", "format": "ass" | "srt" | "vtt" | "text" }],
+  "fonts": [{ "name"?, "url" }],
+  "audioTracks": [{ "id", "lang"?, "title"?, "channels"?, "default" }],
+  "seekable": boolean,
+  "readyRanges": [{ "start", "end" }] | null,
+  "startAtSec": number
+}
+```
+
+- Direct only when the probe says the container and codecs are supported, there
+  are no embedded subtitles, and fewer than two audio tracks. Otherwise HLS.
+- Probe or HLS start failures are explicit 502s (or 409 for a stale/missing
+  launch). There is no silent fallback.
+- Subtitle `url`s are same-origin. ASS/SSA is raw `.ass` at
+  `.../hls/source/subtitle/<id>.ass` with `format: "ass"`. Nightscreen extracts
+  that track itself (`ffmpeg -map 0:s:<n> -c:s copy -f ass`) because Stremio
+  4.20.12 has no `/hlsv2/<session>/source/subtitle/<id>.ass` route. Other text
+  tracks (SRT and similar) keep the hlsv2 VTT playlist
+  (`.../hls/subtitle<id>.m3u8`). On the legacy Stremio API those plain-text
+  tracks are extracted to WebVTT at `.../hls/subtitle<id>.vtt`. A subtitle or
+  font URL is omitted when the body would be empty or an error, including when
+  ffmpeg/ffprobe are missing. Image subtitles such as PGS are omitted. Fonts
+  are MKV attachments (ttf/otf) listed from ffprobe and served at
+  `.../hls/source/attachment/<streamIndex>` for JASSUB.
+- `startAtSec` is always present (0 from the beginning). Stremio's `/hlsv2`
+  master URL has no start/offset query: seeking is the client's job. The
+  browser must seek to `startAtSec` after the stream is playable, and can
+  place the scrubber there during preparing.
+- HLS `url` is a single master playlist for Safari native HLS and hls.js.
+  On hlsv2, changing audio is `POST /api/stream/audio`: the server restarts
+  conversion at the current position and phase goes back to `preparing`.
+  On the legacy Stremio API, a remux master already lists each audio track as
+  an alternate rendition, so the client switches with hls.js `audioTrack` /
+  Safari `audioTracks` and the POST does not restart conversion. A legacy
+  transcode (`stream-q-*`) muxes the default audio into the video segments.
+- A successful probe leaves phase `preparing` until the first playable
+  heartbeat.
+- Legacy VOD playlists list every segment and end with `#EXT-X-ENDLIST`, so
+  probe reports `seekable: true`. The browser still seeks to `startAtSec`.
+
+Probe, HLS start, playlist fetch, and playlist-ref mapping go through
+`BrowserHlsSource` in `src/lib/hls-source.ts`. Stremio is probed once and the
+API is cached: `/hlsv2/probe` when that route answers, otherwise the legacy
+routes on servers such as 4.19.0 (`GET /probe?url=`, `/{infoHash}/{idx}/master.m3u8`,
+`stream-N` remux, `stream-q-720` transcode). Routes do not call Stremio
+directly, so a later Nightscreen ffmpeg source can replace it without route
+changes. That ffmpeg path is not in this change.
+
+On peak, Stremio desktop 4.4.183 bundles streaming server 4.19.0, which has
+no `/hlsv2` routes (`/hlsv2/probe` is an empty 500). Failures stay explicit.
+
+### GET /api/stream/:launchId/direct
+
+Byte-range proxy of the current (or just-previous) launch's torrent or addon
+URL. Forwards `Range` / `If-Range` and returns the upstream status, including
+206. 404 if the launch isn't current or recent. Never takes a URL from the
+client.
+
+### GET /api/stream/:launchId/file
+
+The prepared local library file for that launch, with Range. The path is never
+taken from the request. 404 if the launch isn't a local file.
+
+### GET /api/stream/:launchId/hls/<path>
+
+Playlists, segments, extracted `source/subtitle/<n>.ass`, text-track VTT
+playlists and extracted `source/attachment/<n>` for the HLS session created by
+probe. Legacy sessions also allow `stream-<n>.m3u8`, `stream-<n>/<seg>.ts`,
+`stream-q-<quality>.m3u8`, `stream-q-<quality>/<seg>.ts` and extracted
+`subtitle<n>.vtt`. Playlist URLs are rewritten onto this origin. Unknown paths,
+`..`, and URLs that aren't this launch's session are refused. The client never
+supplies the upstream URL. A listed subtitle or font URL is never an empty body.
+
+### POST /api/stream/report
+
+Requires `launchId`. Stale ids are ignored by the orchestrator (same guard as
+mpv exit reports).
+
+- `{ action: "heartbeat", launchId, position, duration?, paused, buffering, volume? }`
+- `{ action: "ended" | "failed", launchId }`
+- `{ action: "closed", launchId, position?, duration? }`
+
+Heartbeats are accepted while a takeover is preparing or the browser holds
+playback. The first heartbeat that is not buffering, after a successful probe,
+commits takeover: mpv stops and `target` becomes `browser`. 409 if playback
+isn't in the browser and no takeover is pending, or a heartbeat names another
+launch. `ended` during a pending takeover is refused; `failed` or `closed`
+cancels the takeover and leaves mpv playing.
+
+### POST /api/stream/audio
+
+`{ "launchId", "audioTrack" }` — HLS only. On hlsv2 this restarts conversion
+at the current position, returns the same shape as probe (including
+`startAtSec`), and sets phase back to `preparing`. The browser must seek to
+`startAtSec`. On a legacy remux master the audio tracks are already separate
+renditions, so this records the choice and returns the probe shape without
+restarting.
+
+### GET /api/stream/commands?launchId=&after=
+
+`{ commands: [{ seq, action: "pause"|"play"|"seek"|"volume"|"skip", value? }] }`
+Phone-remote `POST /api/player` enqueues these while the target is browser.
+`GET /api/player` then reads the last heartbeat.
+
+### Access notes
+
+- Tailscale names belong in `NIGHTSCREEN_ALLOWED_HOSTS` (`*.ts.net` for Serve).
+  A PIN is required when the Host is not a loopback name, even if the server
+  is bound to loopback.
+- Port 11470 is never exposed by Nightscreen; the proxy fetches it on loopback.
+  Stremio's own server on peak listens on all interfaces (`*:11470`). This
+  change does not alter that.
+- A local-file probe lets Stremio read `/api/stream/:launchId/file?k=<launch key>`
+  without the PIN, and only when the Host is a loopback name. The key is per
+  launch and is not sent to the browser.
