@@ -14,14 +14,19 @@ import { HostedStopNightscreen } from "@/components/install-guide"
 import { PhoneRemote } from "@/components/phone-remote"
 import { SettingsDrawer } from "@/components/settings"
 import { Logo } from "@/components/logo"
+import { WatchLink } from "@/components/watch/watch-link"
 import { useSession } from "@/components/session"
 import { Shelf } from "@/components/shelf"
 import { ThemeToggle } from "@/components/theme-toggle"
 import { useDraft } from "@/hooks/use-draft"
 import { usePoll } from "@/hooks/use-poll"
+import { usePlaybackStatus } from "@/hooks/use-playback-status"
 import { SingleTabGate } from "@/hooks/use-single-tab"
 import { apiErrorMessage, apiFetch, isConnectionMessage } from "@/lib/api"
 import { lineupHoursOf } from "@/lib/lineup-ui"
+import type { PlaybackStatus } from "@/lib/local-api-contract"
+import { handBackIfAbandoned, takeItBack } from "@/lib/watch/entry"
+import { deviceName } from "@/lib/watch/state"
 import type { LineupHours, LineupPolicyResponse } from "@/lib/lineup-contract"
 import { goToUnlockIfLocked } from "@/lib/locked"
 import { activeChannel, channelLabel, enabledInChannel } from "@/lib/channels"
@@ -82,6 +87,10 @@ function DashboardView({
   const [lineupUpdate, setLineupUpdate] = useState<"idle" | "working" | "ok" | "error">("idle")
   const [lineupUpdateLog, setLineupUpdateLog] = useState("")
   const pending = sending || !!session?.paused
+  // The hosted site has no browser playback.
+  const [playback, setPlayback] = usePlaybackStatus((store as { playback?: PlaybackStatus }).playback, !session)
+  const browserHolds = playback?.target === "browser" && store.runtime.running
+  const browserDevice = browserHolds ? playback.device : undefined
   // One drawer at a time over the canvas.
   const [drawer, setDrawer] = useState<"settings" | "add" | null>(null)
   const [navOpen, setNavOpen] = useState(false)
@@ -159,6 +168,7 @@ function DashboardView({
     setActionError(null)
     startTransition(async () => {
       try {
+        await handBackIfAbandoned(playback, store.runtime.running, action)
         const res = await apiFetch("/api/tv", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -258,6 +268,30 @@ function DashboardView({
   }
 
   const reportError = (err: Error) => setActionError(err.message)
+
+  function reclaim() {
+    setActionError(null)
+    startTransition(async () => {
+      try {
+        setPlayback(await takeItBack())
+        await refreshStatus()
+      } catch (err) {
+        setActionError(err instanceof Error ? err.message : "Couldn't take it back")
+      }
+    })
+  }
+
+  // A link from /watch's sidebar can ask for a drawer, once.
+  useEffect(() => {
+    const url = new URL(window.location.href)
+    const panel = url.searchParams.get("panel")
+    if (session || (panel !== "settings" && panel !== "remote")) return
+    queueMicrotask(() => {
+      if (panel === "settings") setDrawer("settings")
+      url.searchParams.delete("panel")
+      window.history.replaceState(window.history.state, "", url)
+    })
+  }, [session])
 
   useEffect(() => {
     if (drawer === "add") searchInput.current?.focus()
@@ -364,7 +398,7 @@ function DashboardView({
   }, [navOpen])
 
   return (
-    <div className="ns-shell">
+    <div className="ns-shell ns-safe">
       {navOpen ? (
         <button type="button" className="ns-side-backdrop" aria-label="Close channels" onClick={closeNav} />
       ) : null}
@@ -425,6 +459,7 @@ function DashboardView({
             <ListVideo aria-hidden />
             Lineup
           </button>
+          {session || browserHolds ? null : <WatchLink className="ns-side-link" />}
           <div className="flex flex-col gap-1 border-t border-[var(--ns-line)] pt-5 lg:mt-auto">
             <PhoneRemote urls={remoteUrls} />
             <button type="button" className="ns-side-link" aria-haspopup="dialog" onClick={() => setDrawer("settings")}>
@@ -450,7 +485,11 @@ function DashboardView({
             {session ? (
               <span className="font-mono text-xs text-[var(--ns-muted)]">{session.address}</span>
             ) : null}
-            {onAir ? (
+            {browserHolds ? (
+              <div className="ns-signal" aria-live="polite">
+                Watching on {deviceName(browserDevice)}
+              </div>
+            ) : onAir ? (
               <div className="ns-signal ns-signal-live" aria-live="polite">
                 <Radio className="size-4" aria-hidden />
                 {mock ? "Mock" : "On air"}
@@ -525,13 +564,16 @@ function DashboardView({
             onStore={setStore}
             onRefresh={refreshStatus}
             onError={setActionError}
+            watchHere={!session}
+            watchingOn={browserHolds ? deviceName(browserDevice) : null}
+            onTakeBack={reclaim}
           />
 
           {errorText ? (
             <p className="break-words text-sm text-[var(--ns-warn)]" role="alert">
               {errorText}
             </p>
-          ) : store.runtime.notice ? (
+          ) : store.runtime.notice && !(browserHolds && store.runtime.notice === `Watching on ${browserDevice}`) ? (
             <p className="break-words text-sm text-[var(--ns-muted)]" role="status">
               {store.runtime.notice}
             </p>
