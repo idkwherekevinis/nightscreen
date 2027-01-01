@@ -89,7 +89,10 @@ export type StreamSubtitle = {
   default: boolean
   /**
    * Same-origin URL. ASS is raw `.ass`. Other text tracks use the HLS VTT
-   * playlist (`.../hls/subtitle<id>.m3u8`). Image subtitles (PGS) are omitted.
+   * playlist (`.../hls/subtitle<id>.m3u8`). On the legacy Stremio API, text
+   * tracks are extracted to WebVTT (`.../hls/subtitle<id>.vtt`) and omitted
+   * when ffmpeg is missing or the extract is empty. Image subtitles (PGS)
+   * are omitted.
    */
   url: string
   format: "ass" | "srt" | "vtt" | "text"

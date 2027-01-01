@@ -173,6 +173,7 @@ Copy `.env.example` to `.env.local` and adjust:
 | `NIGHTSCREEN_MPV_SOCKET` | `$XDG_RUNTIME_DIR/nightscreen-mpv.sock` (Windows: `\\.\pipe\nightscreen-mpv`) | mpv IPC socket used by the remote |
 | `NIGHTSCREEN_MPV` | found on PATH | Full path to the mpv program, when it isn't found by itself |
 | `NIGHTSCREEN_STREMIO` | found on PATH | Full path to the Stremio program, when it isn't found by itself |
+| `NIGHTSCREEN_FFMPEG` | found on PATH | Full path to ffmpeg, used to extract embedded text subtitles when the Stremio server has no hlsv2 API |
 | `NIGHTSCREEN_ALLOWED_HOSTS` | — | Comma-separated extra host names the server answers to, such as a Tailscale name or a reverse proxy (`*.example.net` wildcards work). For Tailscale Serve use `*.ts.net` or the machine's `*.ts.net` name. `localhost`, the computer's LAN addresses and its name (also with `.local`, `.lan`, `.home` or `.home.arpa`) always work |
 | `NIGHTSCREEN_ALLOW_LOCAL_ADDONS` | `0` | `1` lets you add addons on `http://` and on private-network addresses (an addon you run yourself). Addons set in `NIGHTSCREEN_STREAM_ADDONS` or `NIGHTSCREEN_TORRENTIO_URL` may always be local |
 | `NIGHTSCREEN_DATA_DIR` | `./data` | Where the shelf, settings and log are kept (the desktop app uses your user folder, see above) |
