@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import {
+  beginTakeover,
   noteBrowserHeartbeat,
+  playbackTarget,
   recordBrowserLaunch,
   resetBrowserPlayback,
   setPlaybackHolder,
@@ -75,5 +77,20 @@ describe("browser reports", () => {
     const res = await post({ action: "ended", launchId: "launch-now" })
     expect(res.status).toBe(200)
     expect(ended).toEqual(["launch-now"])
+  })
+
+  it("accepts a heartbeat while takeover is still preparing", async () => {
+    resetBrowserPlayback()
+    recordBrowserLaunch({ launchId: "launch-now", playUrl: "http://127.0.0.1:11470/" + "b".repeat(40) + "/0" })
+    beginTakeover("iphone")
+    const res = await post({
+      action: "heartbeat",
+      launchId: "launch-now",
+      position: 12,
+      paused: false,
+      buffering: true,
+    })
+    expect(res.status).toBe(200)
+    expect(playbackTarget()).toBe("mpv")
   })
 })

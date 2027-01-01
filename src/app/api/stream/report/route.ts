@@ -1,4 +1,10 @@
-import { noteBrowserHeartbeat, playbackTarget } from "@/lib/browser-playback"
+import {
+  browserReportsAllowed,
+  failBrowserSession,
+  noteBrowserHeartbeat,
+  playbackTarget,
+  takeoverPending,
+} from "@/lib/browser-playback"
 import { hostedRoute } from "@/lib/hosted-api"
 import { playerClosed, playerEnded, playerFailed } from "@/lib/orchestrator"
 import { cleanLaunchId } from "@/lib/player"
@@ -27,7 +33,7 @@ export const POST = hostedRoute(async (request) => {
   }
   const launchId = cleanLaunchId(body.launchId)
   if (!launchId) return Response.json({ error: "launchId is required" }, { status: 400 })
-  if (playbackTarget() !== "browser") {
+  if (!browserReportsAllowed()) {
     return Response.json({ error: "Playback is not in the browser" }, { status: 409 })
   }
 
@@ -44,6 +50,16 @@ export const POST = hostedRoute(async (request) => {
     })
     if (!ok) return Response.json({ error: "That launch is no longer playing" }, { status: 409 })
     return Response.json({ ok: true })
+  }
+  if (takeoverPending()) {
+    if (body.action === "failed" || body.action === "closed") {
+      failBrowserSession("unsupported", "The browser could not take over")
+      return Response.json({ ok: true })
+    }
+    return Response.json({ error: "Takeover is still preparing" }, { status: 409 })
+  }
+  if (playbackTarget() !== "browser") {
+    return Response.json({ error: "Playback is not in the browser" }, { status: 409 })
   }
   if (body.action === "ended") {
     await playerEnded(launchId)

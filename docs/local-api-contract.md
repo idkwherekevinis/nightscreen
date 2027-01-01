@@ -801,31 +801,51 @@ token as the rest of the panel when the server is bound wide. They are not
 hosted-site endpoints.
 
 Playback is takeover only: either mpv or one browser holds the picture. There
-is no sync mode.
+is no sync mode. Takeover commits only when the browser reports first playable
+data; mpv keeps playing while the browser is preparing. Cancel or failure
+leaves ownership unchanged.
 
 `GET /api/status` includes `playback` (same body as `GET /api/playback`).
+Poll that as a fallback if the event stream drops.
 
 ### GET /api/playback
 
 ```
 { "target": "mpv" | "browser", "device"?: "iphone", "launchId"?: "...", "startAtSec"?: 0,
-  "browser"?: { "phase": "preparing" | "ready" | "failed", "error"?: { "code", "message" } } }
+  "browser"?: { "phase": "preparing" | "ready" | "failed", "mode"?: "direct" | "hls",
+    "idle"?: true, "seekable": boolean, "readyRanges": [{ "start", "end" }] | null,
+    "error"?: { "code", "message" } } }
 ```
 
-`device` is the short label the browser sent when it took over. `browser.phase`
-is `preparing` while the stream is resolved and the probe/HLS start is in
-flight, `ready` after a successful probe, `failed` with an error code when
-probe or HLS start fails.
+`device` is the short label the browser sent on takeover (from the user agent,
+e.g. `iphone`, `mac`). There is no naming flow. `browser.phase` is `preparing`
+until the browser reports first playable data, `ready` after that, `failed`
+with an error code when probe, HLS start, or preparing fails. While
+`preparing`, `mode` is set once the probe decides: `direct` means the UI can
+say "Loading from Peak"; `hls` means "Preparing on Peak". Preparing times out
+after 60 seconds (`prepare_timeout`). `seekable` is whether the current media
+can be sought. `readyRanges` are seconds the server knows are ready; HLS
+ranges are `null` when they cannot be determined.
+
+If the browser sends no heartbeat for about 30 seconds (phone locked, tab
+closed), Nightscreen saves the last position, marks the session paused/idle,
+and does not start mpv again.
 
 Error codes: `probe_failed`, `hls_failed`, `stream_server_down`, `no_launch`,
-`stale_launch`, `unsupported`.
+`stale_launch`, `unsupported`, `prepare_timeout`.
+
+### GET /api/playback/events
+
+Server-sent events. Each `playback` event is a `PlaybackStatus` body. The
+current status is sent on connect, then again when target, device, or phase
+changes. Keep polling `GET /api/playback` or `GET /api/status` as a fallback.
 
 ### POST /api/playback
 
-`{ "target": "browser", "device"?: "iphone" }` takes over: if mpv is playing,
-Nightscreen notes the position, stops mpv, and continues the same episode for
-the browser. `{ "target": "mpv" }` hands back: mpv resumes at the browser's
-last reported position.
+`{ "target": "browser", "device"?: "iphone" }` starts a takeover. mpv keeps
+playing until the browser's first playable heartbeat. `{ "target": "mpv" }`
+cancels a pending takeover, or hands back if the browser already holds
+playback: mpv resumes at the browser's last reported position.
 
 400 if `target` is missing or `device` isn't a short label.
 
@@ -842,7 +862,9 @@ Success:
   "url": "/api/stream/<launchId>/direct" | "/api/stream/<launchId>/file" | "/api/stream/<launchId>/hls/master.m3u8",
   "subtitles": [{ "id", "lang"?, "title"?, "default", "url", "format": "ass" }],
   "fonts": [{ "name"?, "url" }],
-  "audioTracks": [{ "id", "lang"?, "title"?, "channels"?, "default" }]
+  "audioTracks": [{ "id", "lang"?, "title"?, "channels"?, "default" }],
+  "seekable": boolean,
+  "readyRanges": [{ "start", "end" }] | null
 }
 ```
 
@@ -853,12 +875,22 @@ Success:
 - Subtitle `url`s are same-origin raw `.ass` (`.../hls/source/subtitle/<id>.ass`).
   Fonts are same-origin attachments for JASSUB. No VTT conversion.
 - HLS `url` is a single master playlist for Safari native HLS and hls.js.
-  Pick audio from the master's alternate audio renditions (`hls.audioTrack` in
-  hls.js, `audioTracks` in Safari). There is no audioTrack query parameter.
+  Changing audio in HLS mode is `POST /api/stream/audio`: the server restarts
+  conversion at the current position and phase goes back to `preparing`.
+  Passing `audioStream` to Stremio was not re-checked against a live process.
+- A successful probe leaves phase `preparing` until the first playable
+  heartbeat.
 
-The server probes Stremio at `/hlsv2/probe?mediaURL=` and, for HLS, starts
-`/hlsv2/<id>/master.m3u8?...`. Those responses were not re-checked against a
-live Stremio process in this change; failures stay explicit.
+Probe, HLS start, playlist fetch, and playlist-ref mapping go through
+`BrowserHlsSource` in `src/lib/hls-source.ts`. The current implementation is
+Stremio (`/hlsv2/probe?mediaURL=` and `/hlsv2/<id>/master.m3u8?...`). Routes
+do not call Stremio directly, so a later Nightscreen ffmpeg source can replace
+it without route changes. That ffmpeg path is not in this change.
+
+On peak, Stremio 4.19.0 `/hlsv2/probe` returned 500 and `master.m3u8` returned
+415 `no video stream found` for a local test MKV served by Python
+`http.server` (likely because that server has no Range support; unconfirmed).
+Failures stay explicit.
 
 ### GET /api/stream/:launchId/direct
 
@@ -887,7 +919,17 @@ mpv exit reports).
 - `{ action: "ended" | "failed", launchId }`
 - `{ action: "closed", launchId, position?, duration? }`
 
-409 if playback isn't in the browser, or a heartbeat names another launch.
+Heartbeats are accepted while a takeover is preparing or the browser holds
+playback. The first heartbeat that is not buffering, after a successful probe,
+commits takeover: mpv stops and `target` becomes `browser`. 409 if playback
+isn't in the browser and no takeover is pending, or a heartbeat names another
+launch. `ended` during a pending takeover is refused; `failed` or `closed`
+cancels the takeover and leaves mpv playing.
+
+### POST /api/stream/audio
+
+`{ "launchId", "audioTrack" }` — HLS only. Restarts conversion at the current
+position, returns the same shape as probe, and sets phase back to `preparing`.
 
 ### GET /api/stream/commands?launchId=&after=
 
@@ -897,7 +939,11 @@ Phone-remote `POST /api/player` enqueues these while the target is browser.
 
 ### Access notes
 
-- Tailscale names belong in `NIGHTSCREEN_ALLOWED_HOSTS`.
-- Port 11470 is never exposed; the proxy fetches it on loopback.
+- Tailscale names belong in `NIGHTSCREEN_ALLOWED_HOSTS` (`*.ts.net` for Serve).
+  A PIN is required when the Host is not a loopback name, even if the server
+  is bound to loopback.
+- Port 11470 is never exposed by Nightscreen; the proxy fetches it on loopback.
+  Stremio's own server on peak listens on all interfaces (`*:11470`). This
+  change does not alter that.
 - A local-file probe lets Stremio read `/api/stream/:launchId/file?k=<launch key>`
   without the PIN. The key is per launch and is not sent to the browser.

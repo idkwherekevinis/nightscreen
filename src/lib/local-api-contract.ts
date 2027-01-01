@@ -40,6 +40,8 @@ export type HostedStatus = ClientStore & {
 /** Who holds the picture. Takeover only: one target at a time. */
 export type PlaybackTarget = "mpv" | "browser"
 
+export type ReadyRange = { start: number; end: number }
+
 export type PlaybackStatus = {
   target: PlaybackTarget
   /** Short label the browser sent when it took over, e.g. "iphone". */
@@ -48,6 +50,12 @@ export type PlaybackStatus = {
   startAtSec?: number
   browser?: {
     phase: "preparing" | "ready" | "failed"
+    /** Present while preparing or after a successful probe. */
+    mode?: "direct" | "hls"
+    idle?: boolean
+    seekable: boolean
+    /** Seconds. Null when the server cannot know (typical for HLS). */
+    readyRanges: ReadyRange[] | null
     error?: { code: BrowserErrorCode; message: string }
   }
 }
@@ -59,6 +67,7 @@ export type BrowserErrorCode =
   | "no_launch"
   | "stale_launch"
   | "unsupported"
+  | "prepare_timeout"
 
 export type PlaybackTargetRequest = {
   target: PlaybackTarget
@@ -109,6 +118,14 @@ export type StreamProbeResponse = {
   subtitles: StreamSubtitle[]
   fonts: StreamFont[]
   audioTracks: StreamAudioTrack[]
+  seekable: boolean
+  /** Seconds. Null when the server cannot know (typical for HLS). */
+  readyRanges: ReadyRange[] | null
+}
+
+export type StreamAudioRequest = {
+  launchId: string
+  audioTrack: string
 }
 
 export type StreamReportRequest =
@@ -291,8 +308,10 @@ export interface LocalApi {
 
   "GET /api/status": { request: None; response: HostedStatus }
   "GET /api/playback": { request: None; response: PlaybackStatus }
+  "GET /api/playback/events": { request: None; response: PlaybackStatus }
   "POST /api/playback": { request: PlaybackTargetRequest; response: PlaybackStatus }
   "POST /api/stream/probe": { request: StreamProbeRequest; response: StreamProbeResponse }
+  "POST /api/stream/audio": { request: StreamAudioRequest; response: StreamProbeResponse }
   "POST /api/stream/report": { request: StreamReportRequest; response: { ok: true } }
   "GET /api/stream/commands": { request: { launchId: string; after?: number }; response: { commands: StreamCommand[] } }
   "GET /api/stream/:launchId/direct": { request: None; response: unknown }

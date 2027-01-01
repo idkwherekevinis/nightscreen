@@ -108,6 +108,7 @@ The first run installs a systemd user service (`nightscreen.service`) pointed at
 - **Phone remote** — open `http://<laptop-ip>:3847/remote` on your phone (the panel shows the address) for big buttons: pause/play, skip back 10 s or ahead 30 s, volume, skip intro (while one is on screen), next episode, new show, not this one, start and stop, a channel switcher once you have channels, and, on Linux with niri, a **Turn screen off / on** key. It talks to mpv over its IPC socket. You can add it to your home screen.
 - **Screen off from the remote** — on Linux with [niri](https://github.com/YaLTeR/niri), the phone remote can turn the monitors off and back on (`niri msg action power-off-monitors` / `power-on-monitors`), behind the same PIN as the other controls. Turning the screen off pauses mpv if it was playing; the screen coming back on resumes it, but only what the screen-off paused. The monitors' real state is read from `/sys/class/drm`, so waking the screen with the mouse or keyboard shows up on the remote and resumes playback too (on the next poll of the remote or panel). Nightscreen finds niri's socket in `$XDG_RUNTIME_DIR` when run from a systemd service. Elsewhere the key is hidden. API: `GET /api/screen`, `POST /api/screen` with `{ "action": "off" | "on" }`.
 - **Phone remote and PIN** — Nightscreen listens on this computer only until you turn on **Phone remote** in the settings. Turning it on needs a PIN (stored as a salted hash, never shown again), and every other device on your Wi-Fi must enter it once. Only the desktop window on the computer can change the setting or the PIN. The desktop app and `npm run start` / `npm run dev` (what the systemd service runs) restart the server themselves to apply a change. The `anime` command and the mpv wrapper get through with a private token the server keeps in `data/.internal-token`. After five wrong tries, each further try waits longer (1 minute, doubling up to an hour), counted for all devices together.
+- **Tailscale** — leave Nightscreen bound to loopback and put HTTPS in front with Tailscale Serve, for example `tailscale serve --bg 3847`. That publishes `https://<machine>.<tailnet>.ts.net` and proxies to `127.0.0.1:3847`. Add the name to `NIGHTSCREEN_ALLOWED_HOSTS` (`*.ts.net` is enough for MagicDNS names). Set a PIN: a request whose Host is not `localhost`, `127.0.0.1` or `::1` must enter it, even though the process is still on loopback. Open `https://<machine>.<tailnet>.ts.net` (or `/remote`) from a device on the tailnet.
 - **Stay awake** — the laptop doesn't sleep while TV mode is on (see *How playback differs by system*).
 
 ## Channels
@@ -172,7 +173,7 @@ Copy `.env.example` to `.env.local` and adjust:
 | `NIGHTSCREEN_MPV_SOCKET` | `$XDG_RUNTIME_DIR/nightscreen-mpv.sock` (Windows: `\\.\pipe\nightscreen-mpv`) | mpv IPC socket used by the remote |
 | `NIGHTSCREEN_MPV` | found on PATH | Full path to the mpv program, when it isn't found by itself |
 | `NIGHTSCREEN_STREMIO` | found on PATH | Full path to the Stremio program, when it isn't found by itself |
-| `NIGHTSCREEN_ALLOWED_HOSTS` | — | Comma-separated extra host names the server answers to, such as a Tailscale name or a reverse proxy (`*.example.net` wildcards work). `localhost`, the computer's LAN addresses and its name (also with `.local`, `.lan`, `.home` or `.home.arpa`) always work |
+| `NIGHTSCREEN_ALLOWED_HOSTS` | — | Comma-separated extra host names the server answers to, such as a Tailscale name or a reverse proxy (`*.example.net` wildcards work). For Tailscale Serve use `*.ts.net` or the machine's `*.ts.net` name. `localhost`, the computer's LAN addresses and its name (also with `.local`, `.lan`, `.home` or `.home.arpa`) always work |
 | `NIGHTSCREEN_ALLOW_LOCAL_ADDONS` | `0` | `1` lets you add addons on `http://` and on private-network addresses (an addon you run yourself). Addons set in `NIGHTSCREEN_STREAM_ADDONS` or `NIGHTSCREEN_TORRENTIO_URL` may always be local |
 | `NIGHTSCREEN_DATA_DIR` | `./data` | Where the shelf, settings and log are kept (the desktop app uses your user folder, see above) |
 | `NIGHTSCREEN_DEV` | `0` | `1` makes the systemd service run `next dev` (hot reload) instead of the production build |
@@ -229,8 +230,10 @@ Routes that change state call `rejectCrossSite` first. With Phone remote on, oth
 | `GET` | `/api/player` | Position, pause state and volume of mpv, or of the browser session (`null` when nothing is open) |
 | `POST` | `/api/player` | Player actions: `{ "action": "pause" \| "seek" \| "volume" \| "skip", "value"? }` |
 | `GET` | `/api/playback` | Who holds playback: `{ target, device? }` and browser `phase` |
+| `GET` | `/api/playback/events` | SSE of playback status (`event: playback`) |
 | `POST` | `/api/playback` | Takeover: `{ "target": "mpv" \| "browser", "device"? }` |
 | `POST` | `/api/stream/probe` | Browser codec probe for the current launch |
+| `POST` | `/api/stream/audio` | HLS audio change: restart conversion at the current position |
 | `POST` | `/api/stream/report` | Browser heartbeat / ended / failed / closed |
 | `GET` | `/api/stream/commands` | Commands queued for the browser session |
 | `GET` | `/api/stream/<launchId>/direct` | Range proxy of the current torrent or addon stream |
@@ -262,7 +265,7 @@ The panel's Setup card (and `GET /api/health`) checks most of this for you and s
 | No tray icon on GNOME | Install and turn on the AppIndicator extension (Ubuntu has it already). Without a tray, closing the window quits Nightscreen. |
 | The AppImage won't open on Ubuntu 24.04 | It needs FUSE 2: `sudo apt install libfuse2t64`. Or install the `.deb` instead. |
 | Windows or macOS won't open the app the first time | The builds aren't signed. See the SmartScreen and Gatekeeper steps under [Desktop app](#desktop-app). |
-| The phone can't reach the remote | Put the phone on the same Wi-Fi as the computer (not a guest network). On Windows, allow Nightscreen on private networks when the firewall asks; on macOS, allow incoming connections. Use the address the panel shows. To reach it by a Tailscale name or through a reverse proxy, add that name to `NIGHTSCREEN_ALLOWED_HOSTS`. |
+| The phone can't reach the remote | Put the phone on the same Wi-Fi as the computer (not a guest network). On Windows, allow Nightscreen on private networks when the firewall asks; on macOS, allow incoming connections. Use the address the panel shows. To reach it by a Tailscale name or through a reverse proxy, add that name to `NIGHTSCREEN_ALLOWED_HOSTS`. For Tailscale Serve, use `*.ts.net` (see **Tailscale** above) and set a PIN. |
 | Something else | Look in the log (above) and [open an issue](https://github.com/idkwherekevinis/nightscreen/issues/new/choose). |
 
 ## FAQ
@@ -277,7 +280,7 @@ The panel's Setup card (and `GET /api/health`) checks most of this for you and s
 
 ## Security
 
-The server listens on this computer only (port 3847) until you turn on Phone remote, which needs a PIN. With it on, anyone on your Wi-Fi who knows the PIN can use the panel and the remote, start and stop playback and change your shelf. To report a security problem, see [SECURITY.md](../SECURITY.md).
+The server listens on this computer only (port 3847) until you turn on Phone remote, which needs a PIN. With it on, anyone on your Wi-Fi who knows the PIN can use the panel and the remote, start and stop playback and change your shelf. Tailscale Serve can proxy a `*.ts.net` HTTPS name to loopback; set a PIN, because those requests are not treated as local. To report a security problem, see [SECURITY.md](../SECURITY.md).
 
 ## Contributing
 

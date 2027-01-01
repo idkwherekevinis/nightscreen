@@ -7,8 +7,9 @@ import { hostedOrigin, isLegacySetupRead, rejectNonLocal } from "@/lib/setup"
 
 /** Reachable without the PIN: the PIN page itself and the files it needs.
  * Setup routes are not on this list: their localhost check reads the Host
- * header, which a device on the network can fake, so bound wide they need the
- * PIN like everything else. On loopback the PIN isn't required anyway. */
+ * header, which a device on the network can fake, so they need the PIN like
+ * everything else whenever a PIN is required. A loopback Host on a loopback
+ * bind still skips the PIN. */
 const PUBLIC_PATH =
   /^\/(?:unlock(?:\/|$)|api\/unlock(?:\/|$)|_next\/static\/|_next\/image(?:\/|$)|favicon\.ico$|icon-[0-9]+\.png$|grain-(?:light|dark)\.png$|manifest\.webmanifest$)/
 
@@ -16,8 +17,9 @@ const PUBLIC_PATH =
  * Every request must name a host this machine answers to (stops DNS
  * rebinding, see lib/lan.ts). While this process listens beyond loopback,
  * every page and API also needs the PIN cookie (or the internal token the
- * mpv wrapper and the desktop app send). Bound to loopback, a known host is
- * all it takes.
+ * mpv wrapper and the desktop app send). Bound to loopback, a loopback Host
+ * is enough; a PIN still applies when the Host is a Tailscale or LAN name,
+ * because `tailscale serve` can proxy those to 127.0.0.1.
  */
 export function proxy(request: NextRequest) {
   if (!isAllowedHost(request.headers.get("host"))) {
@@ -44,6 +46,7 @@ export function proxy(request: NextRequest) {
   const ok = hasAccess({
     cookie: request.cookies.get(ACCESS_COOKIE)?.value,
     token: request.headers.get(TOKEN_HEADER),
+    host: request.headers.get("host"),
   })
   if (ok) return NextResponse.next()
 

@@ -18,13 +18,19 @@ import { playLabel } from "@/lib/labels"
 import { logEvent } from "@/lib/log"
 import { getPlaybackState, getStreamHealth, showText } from "@/lib/mpv-ipc"
 import {
+  beginTakeover,
   browserPlaybackState,
   browserSessionLive,
   browserStreamHealth,
+  cancelTakeover,
   clearBrowserLaunch,
+  consumeMpvStopAfterTakeover,
   playbackHolder,
   playbackTarget,
+  setBrowserQuietHook,
   setPlaybackHolder,
+  setTakeoverCommitHook,
+  takeoverPending,
   type PlaybackTarget,
 } from "@/lib/browser-playback"
 import {
@@ -1993,22 +1999,54 @@ export function replanPicks(): void {
     .catch(logFailure("replanning after a channel change failed"))
 }
 
+async function saveQuietResume(position: number, duration: number | null): Promise<void> {
+  const resume = await captureResumePoint({ position, duration })
+  if (!resume) return
+  await updateStore((s) => {
+    if (s.runtime.running) s.runtime.resume = resume
+  })
+}
+
+async function finishTakeover(): Promise<void> {
+  if (!consumeMpvStopAfterTakeover()) return
+  await stopPlayer()
+  const device = playbackHolder().device
+  logEvent("play", "playback target", { target: "browser", device })
+  await updateStore((s) => {
+    s.runtime.notice = device ? `Watching on ${device}` : "Watching in the browser"
+  })
+}
+
+setBrowserQuietHook((position, duration) => {
+  void saveQuietResume(position, duration).catch(logFailure("saving the browser's last position failed"))
+})
+setTakeoverCommitHook(() => finishTakeover())
+
 /**
- * Pick from another channel (null: Everything). The episode on now keeps
- * playing and the next pick comes from the new channel; with `now`, the new
- * channel starts at once, as Next does (and TV mode starts if it was off).
- * A channel with no show turned on can't be picked.
- */
-/**
- * Takeover only: one holder at a time. Switching to the browser while mpv
- * plays captures the position, stops mpv, and continues the same episode in
- * the browser. Switching back does the reverse, from the browser's last
- * reported position. `device` is a short label the browser sends (e.g. iphone).
+ * Takeover only: one holder at a time. Asking for the browser starts a pending
+ * takeover; mpv keeps playing until the browser reports first playable data.
+ * Cancel or failure leaves ownership unchanged. Handback resumes mpv at the
+ * browser's last reported position. `device` is a short label the browser
+ * sends (e.g. iphone).
  */
 export async function setPlaybackTarget(target: PlaybackTarget, device?: string): Promise<AppStore> {
   const previous = playbackTarget()
-  if (previous === target) {
-    setPlaybackHolder(target, device)
+  if (target === "browser") {
+    if (previous === "browser") {
+      setPlaybackHolder("browser", device)
+      return readStore()
+    }
+    beginTakeover(device)
+    logEvent("play", "browser takeover preparing", { device })
+    return readStore()
+  }
+  if (takeoverPending()) {
+    cancelTakeover()
+    logEvent("play", "browser takeover cancelled")
+    return readStore()
+  }
+  if (previous === "mpv") {
+    setPlaybackHolder("mpv")
     return readStore()
   }
   const store = await readStore()
@@ -2019,24 +2057,24 @@ export async function setPlaybackTarget(target: PlaybackTarget, device?: string)
     const playback = await readPlayback()
     if (playback?.position != null && playback.position > 0) startAtSec = Math.max(0, Math.floor(playback.position))
   }
-  setPlaybackHolder(target, device)
-  if (previous === "mpv") await stopPlayer()
-  if (previous === "browser") clearBrowserLaunch()
-  logEvent("play", "playback target", { target, device: playbackHolder().device, startAtSec })
+  setPlaybackHolder("mpv")
+  clearBrowserLaunch()
+  logEvent("play", "playback target", { target: "mpv", startAtSec })
   if (playing) {
     return replayCurrent({
       startAtSec,
-      notice:
-        target === "browser"
-          ? playbackHolder().device
-            ? `Watching on ${playbackHolder().device}`
-            : "Watching in the browser"
-          : "Playing on this computer again",
+      notice: "Playing on this computer again",
     })
   }
   return readStore()
 }
 
+/**
+ * Pick from another channel (null: Everything). The episode on now keeps
+ * playing and the next pick comes from the new channel; with `now`, the new
+ * channel starts at once, as Next does (and TV mode starts if it was off).
+ * A channel with no show turned on can't be picked.
+ */
 export async function switchChannel(channelId: string | null, opts?: { now?: boolean }): Promise<AppStore> {
   let changed = false
   const store = await updateStore((s) => {

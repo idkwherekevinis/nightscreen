@@ -106,6 +106,19 @@ describe("proxy", () => {
     expect(res.headers.get("x-middleware-next")).toBe("1")
   })
 
+  it("asks for the PIN on a ts.net Host even when the server is bound to loopback", () => {
+    vi.stubEnv("NIGHTSCREEN_BIND_HOST", "127.0.0.1")
+    vi.stubEnv("NIGHTSCREEN_ALLOWED_HOSTS", "*.ts.net")
+    writeAccess({ lan: false, pin: hashPin("246810") })
+    expect(proxy(req("/api/status", { host: "peak.tailnet.ts.net" })).status).toBe(401)
+    const page = proxy(req("/remote", { host: "peak.tailnet.ts.net" }))
+    expect(page.status).toBe(307)
+    expect(page.headers.get("location")).toMatch(/\/unlock/)
+    expect(proxy(req("/api/status", { host: "localhost:3847" })).headers.get("x-middleware-next")).toBe("1")
+    expect(proxy(req("/api/status", { host: "127.0.0.1:3847" })).headers.get("x-middleware-next")).toBe("1")
+    expect(proxy(req("/", { host: "[::1]:3847" })).headers.get("x-middleware-next")).toBe("1")
+  })
+
   it("still asks for the PIN on a known host when the server is bound wide, except on the PIN page", () => {
     // The restarted server is listening beyond loopback; the file flag alone isn't that.
     vi.stubEnv("NIGHTSCREEN_BIND_HOST", "0.0.0.0")

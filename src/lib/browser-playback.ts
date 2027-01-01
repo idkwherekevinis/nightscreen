@@ -6,6 +6,7 @@ import { Readable } from "stream"
 import { isPlayableLocalFile } from "@/lib/local-library"
 import { logEvent } from "@/lib/log"
 import type { PlaybackState } from "@/lib/mpv-ipc"
+import { browserHlsSource, HlsSourceError, type HlsProbeBody } from "@/lib/hls-source"
 import { pinPlaying } from "@/lib/stream-engines"
 import { STREAM_SERVER } from "@/lib/streams"
 
@@ -21,6 +22,7 @@ export type BrowserErrorCode =
   | "no_launch"
   | "stale_launch"
   | "unsupported"
+  | "prepare_timeout"
 
 export type BrowserSubtitle = {
   id: string
@@ -52,12 +54,17 @@ export type ProbeCapabilities = {
   maxAudioChannels: number
 }
 
+export type ReadyRange = { start: number; end: number }
+
 export type ProbeResult = {
   mode: "direct" | "hls"
   url: string
   subtitles: BrowserSubtitle[]
   fonts: BrowserFont[]
   audioTracks: BrowserAudioTrack[]
+  seekable: boolean
+  /** Seconds. Null when the server cannot know (typical for HLS). */
+  readyRanges: ReadyRange[] | null
 }
 
 export type BrowserCommand = {
@@ -80,6 +87,8 @@ type LaunchMedia = {
   hlsId?: string
   probeCaps?: ProbeCapabilities
   startAtSec: number
+  audioTrack?: string
+  duration?: number | null
 }
 
 type Heartbeat = {
@@ -95,18 +104,29 @@ type Heartbeat = {
 type Session = {
   target: PlaybackTarget
   device?: string
+  pendingDevice?: string
+  pending: boolean
   current: LaunchMedia | null
   previous: LaunchMedia | null
   heartbeat: Heartbeat | null
   phase: BrowserPhase
+  mode?: "direct" | "hls"
+  seekable: boolean
+  readyRanges: ReadyRange[] | null
+  idle: boolean
   error?: { code: BrowserErrorCode; message: string }
   commands: BrowserCommand[]
   nextSeq: number
   volume: number
+  prepareTimer: ReturnType<typeof setTimeout> | null
+  quietTimer: ReturnType<typeof setTimeout> | null
 }
 
 const KEEP_PREVIOUS_MS = 2 * 60_000
-const HEARTBEAT_STALE_MS = 45_000
+/** No heartbeat this long: phone locked or tab closed. */
+export const QUIET_AFTER_MS = 30_000
+/** Preparing (probe, HLS start, first playable data) gives up after this. */
+export const PREPARING_TIMEOUT_MS = 60_000
 const DEVICE_MAX = 32
 const DEVICE_OK = /^[A-Za-z0-9._ -]{1,32}$/
 const LAUNCH_OK = /^[A-Za-z0-9-]{1,64}$/
@@ -130,25 +150,103 @@ const FONT_MIME = new Set([
   "font/woff2",
 ])
 
-const globalForBrowser = globalThis as typeof globalThis & { __nightscreenBrowser?: Session }
+const globalForBrowser = globalThis as typeof globalThis & {
+  __nightscreenBrowser?: Session
+  __nightscreenPlaybackListeners?: Set<(payload: ReturnType<typeof playbackStatusPayload>) => void>
+  __nightscreenQuietHook?: (position: number, duration: number | null) => void
+  __nightscreenCommitHook?: () => void | Promise<void>
+}
 
 function session(): Session {
   if (!globalForBrowser.__nightscreenBrowser) {
     globalForBrowser.__nightscreenBrowser = {
       target: "mpv",
+      pending: false,
       current: null,
       previous: null,
       heartbeat: null,
       phase: "preparing",
+      seekable: false,
+      readyRanges: null,
+      idle: false,
       commands: [],
       nextSeq: 1,
       volume: 100,
+      prepareTimer: null,
+      quietTimer: null,
     }
   }
   return globalForBrowser.__nightscreenBrowser
 }
 
+function listeners() {
+  return (globalForBrowser.__nightscreenPlaybackListeners ??= new Set())
+}
+
+export function onPlaybackStatus(listener: (payload: ReturnType<typeof playbackStatusPayload>) => void): () => void {
+  listeners().add(listener)
+  return () => listeners().delete(listener)
+}
+
+export function setBrowserQuietHook(hook: (position: number, duration: number | null) => void): void {
+  globalForBrowser.__nightscreenQuietHook = hook
+}
+
+export function setTakeoverCommitHook(hook: () => void | Promise<void>): void {
+  globalForBrowser.__nightscreenCommitHook = hook
+}
+
+function emitStatus() {
+  const payload = playbackStatusPayload()
+  for (const listener of listeners()) listener(payload)
+}
+
+function clearTimer(key: "prepareTimer" | "quietTimer") {
+  const s = session()
+  if (s[key]) clearTimeout(s[key]!)
+  s[key] = null
+}
+
+function armPreparingTimeout() {
+  const s = session()
+  clearTimer("prepareTimer")
+  s.prepareTimer = setTimeout(() => {
+    s.prepareTimer = null
+    if (s.phase !== "preparing") return
+    s.phase = "failed"
+    s.error = { code: "prepare_timeout", message: "The browser did not become playable in time" }
+    if (s.pending) {
+      s.pending = false
+      delete s.pendingDevice
+    }
+    emitStatus()
+  }, PREPARING_TIMEOUT_MS)
+}
+
+function armQuietWatch() {
+  const s = session()
+  clearTimer("quietTimer")
+  if (s.target !== "browser") return
+  s.quietTimer = setTimeout(() => {
+    s.quietTimer = null
+    if (s.target !== "browser" || !s.heartbeat) return
+    if (Date.now() - s.heartbeat.at < QUIET_AFTER_MS) {
+      armQuietWatch()
+      return
+    }
+    s.idle = true
+    s.heartbeat = { ...s.heartbeat, paused: true, buffering: false }
+    globalForBrowser.__nightscreenQuietHook?.(s.heartbeat.position, s.heartbeat.duration)
+    emitStatus()
+  }, QUIET_AFTER_MS)
+}
+
 export function resetBrowserPlayback(): void {
+  const s = globalForBrowser.__nightscreenBrowser
+  if (s) {
+    if (s.prepareTimer) clearTimeout(s.prepareTimer)
+    if (s.quietTimer) clearTimeout(s.quietTimer)
+  }
   globalForBrowser.__nightscreenBrowser = undefined
 }
 
@@ -170,19 +268,75 @@ export function cleanDevice(value: unknown): string | undefined {
 export function setPlaybackHolder(target: PlaybackTarget, device?: string): PlaybackHolder {
   const s = session()
   s.target = target
+  s.pending = false
+  delete s.pendingDevice
   if (target === "browser") {
     const label = cleanDevice(device)
     if (label) s.device = label
+    s.idle = false
+    armQuietWatch()
   } else {
     delete s.device
     s.commands = []
+    s.idle = false
+    clearTimer("quietTimer")
   }
+  emitStatus()
   return playbackHolder()
 }
 
-export function browserPhase(): { phase: BrowserPhase; error?: { code: BrowserErrorCode; message: string } } {
+/** Start a takeover without giving the browser ownership yet. mpv keeps playing. */
+export function beginTakeover(device?: string): void {
   const s = session()
-  return s.error ? { phase: s.phase, error: s.error } : { phase: s.phase }
+  s.pending = true
+  const label = cleanDevice(device)
+  if (label) s.pendingDevice = label
+  s.phase = "preparing"
+  delete s.mode
+  delete s.error
+  s.idle = false
+  armPreparingTimeout()
+  emitStatus()
+}
+
+export function cancelTakeover(): void {
+  const s = session()
+  if (!s.pending) return
+  s.pending = false
+  delete s.pendingDevice
+  clearTimer("prepareTimer")
+  s.phase = "preparing"
+  delete s.mode
+  delete s.error
+  emitStatus()
+}
+
+export function takeoverPending(): boolean {
+  return session().pending
+}
+
+export function browserReportsAllowed(): boolean {
+  const s = session()
+  return s.target === "browser" || s.pending
+}
+
+export function browserPhase(): {
+  phase: BrowserPhase
+  mode?: "direct" | "hls"
+  idle?: boolean
+  seekable: boolean
+  readyRanges: ReadyRange[] | null
+  error?: { code: BrowserErrorCode; message: string }
+} {
+  const s = session()
+  return {
+    phase: s.phase,
+    ...(s.mode ? { mode: s.mode } : {}),
+    ...(s.idle ? { idle: true } : {}),
+    seekable: s.seekable,
+    readyRanges: s.readyRanges,
+    ...(s.error ? { error: s.error } : {}),
+  }
 }
 
 function appPort(): string {
@@ -219,10 +373,16 @@ export function recordBrowserLaunch(input: {
     startAtSec: input.startAtSec && input.startAtSec > 0 ? input.startAtSec : 0,
   }
   s.heartbeat = null
-  s.phase = "preparing"
+  s.idle = false
+  if (s.target === "browser" || s.pending) {
+    s.phase = "preparing"
+    delete s.mode
+    armPreparingTimeout()
+  }
   delete s.error
   s.commands = []
   pinPlaying(STREAM_SERVER, input.local ? null : input.playUrl)
+  emitStatus()
 }
 
 export function clearBrowserLaunch(): void {
@@ -231,9 +391,16 @@ export function clearBrowserLaunch(): void {
   s.current = null
   s.heartbeat = null
   s.phase = "preparing"
+  s.pending = false
+  delete s.pendingDevice
+  delete s.mode
   delete s.error
   s.commands = []
+  s.idle = false
+  clearTimer("prepareTimer")
+  clearTimer("quietTimer")
   pinPlaying(STREAM_SERVER, null)
+  emitStatus()
 }
 
 export function currentBrowserLaunch(): LaunchMedia | null {
@@ -248,10 +415,7 @@ export function browserSessionLive(): boolean {
   const s = session()
   if (s.target !== "browser" || !s.current) return false
   if (s.phase === "failed") return false
-  if (s.heartbeat && Date.now() - s.heartbeat.at > HEARTBEAT_STALE_MS && s.phase === "ready") {
-    return true
-  }
-  return s.phase === "preparing" || s.phase === "ready"
+  return s.phase === "preparing" || s.phase === "ready" || s.idle
 }
 
 export function browserPlaybackState(): PlaybackState | null {
@@ -259,10 +423,10 @@ export function browserPlaybackState(): PlaybackState | null {
   if (s.target !== "browser" || !s.current) return null
   const beat = s.heartbeat
   if (!beat || beat.launchId !== s.current.launchId) {
-    return { paused: false, position: s.current.startAtSec || null, duration: null, volume: s.volume }
+    return { paused: s.idle, position: s.current.startAtSec || null, duration: null, volume: s.volume }
   }
   return {
-    paused: beat.paused,
+    paused: s.idle || beat.paused,
     position: beat.position,
     duration: beat.duration,
     volume: beat.volume ?? s.volume,
@@ -301,7 +465,22 @@ export function noteBrowserHeartbeat(input: {
   if (typeof input.volume === "number" && Number.isFinite(input.volume)) {
     s.volume = Math.max(0, Math.min(100, input.volume))
   }
-  if (s.phase === "preparing") s.phase = "ready"
+  s.idle = false
+  const playable = !input.buffering
+  if (s.phase === "preparing" && playable && s.mode) {
+    s.phase = "ready"
+    clearTimer("prepareTimer")
+    if (s.pending) {
+      s.pending = false
+      s.target = "browser"
+      if (s.pendingDevice) s.device = s.pendingDevice
+      delete s.pendingDevice
+      stopMpvAfterCommit = true
+      void Promise.resolve(globalForBrowser.__nightscreenCommitHook?.()).catch(() => undefined)
+    }
+  }
+  armQuietWatch()
+  emitStatus()
   return true
 }
 
@@ -325,10 +504,20 @@ export function browserFileKeyMatches(launchId: string, key: string | null): boo
   return !!launch?.local && launch.fileKey === key
 }
 
-function fail(code: BrowserErrorCode, message: string): never {
+export function failBrowserSession(code: BrowserErrorCode, message: string): void {
   const s = session()
   s.phase = "failed"
   s.error = { code, message }
+  clearTimer("prepareTimer")
+  if (s.pending) {
+    s.pending = false
+    delete s.pendingDevice
+  }
+  emitStatus()
+}
+
+function fail(code: BrowserErrorCode, message: string): never {
+  failBrowserSession(code, message)
   throw Object.assign(new Error(message), { code, status: code === "stale_launch" || code === "no_launch" ? 409 : 502 })
 }
 
@@ -356,9 +545,14 @@ type ProbeStream = {
   disposition?: { default?: unknown }
 }
 
-type ProbeBody = {
-  format?: { name?: unknown }
-  streams?: unknown
+type ProbeBody = HlsProbeBody
+
+let stopMpvAfterCommit = false
+
+export function consumeMpvStopAfterTakeover(): boolean {
+  const stop = stopMpvAfterCommit
+  stopMpvAfterCommit = false
+  return stop
 }
 
 function streamId(stream: ProbeStream, fallback: number): string {
@@ -475,54 +669,94 @@ function tracksFromProbe(probe: ProbeBody, launch: LaunchMedia, hlsId: string): 
   return { subtitles, fonts, audioTracks }
 }
 
+function failSource(err: unknown): never {
+  if (err instanceof HlsSourceError) fail(err.code, err.message)
+  const message = err instanceof Error ? err.message : String(err)
+  fail("hls_failed", message)
+}
+
 async function fetchProbe(mediaURL: string): Promise<ProbeBody> {
-  let res: Response
   try {
-    res = await fetch(`${STREAM_SERVER}/hlsv2/probe?mediaURL=${encodeURIComponent(mediaURL)}`, {
-      cache: "no-store",
-      signal: AbortSignal.timeout(20_000),
-    })
+    return await browserHlsSource().probe(mediaURL)
   } catch (err) {
-    const message = err instanceof Error ? err.message : String(err)
-    fail("stream_server_down", `Stremio's streaming server did not answer the probe (${message})`)
+    failSource(err)
   }
-  if (!res!.ok) {
-    const body = await res!.text().catch(() => "")
-    fail("probe_failed", `Probe failed (${res!.status})${body ? `: ${body.slice(0, 160)}` : ""}`)
-  }
+}
+
+async function startHls(
+  hlsId: string,
+  mediaURL: string,
+  caps: ProbeCapabilities,
+  audioTrack?: string,
+  startAtSec?: number,
+): Promise<string> {
   try {
-    return (await res!.json()) as ProbeBody
+    return await browserHlsSource().start(hlsId, mediaURL, caps, audioTrack, startAtSec)
+  } catch (err) {
+    failSource(err)
+  }
+}
+
+function probeDuration(probe: ProbeBody): number | null {
+  const raw = probe.format?.duration
+  const n = typeof raw === "number" ? raw : typeof raw === "string" ? Number(raw) : NaN
+  return Number.isFinite(n) && n > 0 ? n : null
+}
+
+async function directSeekable(url: string): Promise<boolean> {
+  try {
+    const head = await fetch(url, { method: "HEAD", cache: "no-store", signal: AbortSignal.timeout(8_000) })
+    if (head.headers.get("accept-ranges")?.toLowerCase().includes("bytes")) return true
+    if (head.status === 206) return true
   } catch {
-    fail("probe_failed", "Probe returned a body that isn't JSON")
+    // Fall through to a one-byte Range request.
   }
-}
-
-function hlsQuery(mediaURL: string, caps: ProbeCapabilities): string {
-  const q = new URLSearchParams()
-  q.set("mediaURL", mediaURL)
-  for (const codec of caps.videoCodecs) q.append("videoCodecs", codec)
-  for (const codec of caps.audioCodecs) q.append("audioCodecs", codec)
-  q.set("maxAudioChannels", String(caps.maxAudioChannels))
-  return q.toString()
-}
-
-async function startHls(hlsId: string, mediaURL: string, caps: ProbeCapabilities): Promise<void> {
-  let res: Response
   try {
-    res = await fetch(`${STREAM_SERVER}/hlsv2/${hlsId}/master.m3u8?${hlsQuery(mediaURL, caps)}`, {
+    const ranged = await fetch(url, {
+      headers: { Range: "bytes=0-0" },
       cache: "no-store",
-      signal: AbortSignal.timeout(30_000),
+      signal: AbortSignal.timeout(8_000),
     })
-  } catch (err) {
-    const message = err instanceof Error ? err.message : String(err)
-    fail("hls_failed", `HLS start failed (${message})`)
+    return ranged.status === 206 || ranged.headers.get("accept-ranges")?.toLowerCase().includes("bytes") === true
+  } catch {
+    return false
   }
-  if (!res!.ok) {
-    const body = await res!.text().catch(() => "")
-    fail("hls_failed", `HLS start failed (${res!.status})${body ? `: ${body.slice(0, 160)}` : ""}`)
+}
+
+async function hlsSeekable(master: string, hlsId: string, mediaURL: string, caps: ProbeCapabilities, audioTrack?: string): Promise<boolean> {
+  if (master.includes("#EXT-X-ENDLIST")) return true
+  const media = master
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .find((line) => line && !line.startsWith("#") && /\.m3u8(?:$|\?)/.test(line))
+  if (!media) return false
+  const file = media.includes("/") ? media.slice(media.lastIndexOf("/") + 1).split("?")[0]! : media.split("?")[0]!
+  if (!allowedHlsPath(file)) return false
+  try {
+    const res = await browserHlsSource().fetchFile(
+      hlsId,
+      file,
+      mediaURL,
+      caps,
+      audioTrack,
+      new Request("http://127.0.0.1/hls-seekable"),
+    )
+    if (!res.ok) return false
+    const text = await res.text()
+    return text.includes("#EXT-X-ENDLIST")
+  } catch {
+    return false
   }
-  const text = await res!.text()
-  if (!text.includes("#EXTM3U")) fail("hls_failed", "HLS start did not return a playlist")
+}
+
+function rememberPrepared(mode: "direct" | "hls", seekable: boolean, readyRanges: ReadyRange[] | null, duration: number | null) {
+  const s = session()
+  s.mode = mode
+  s.seekable = seekable
+  s.readyRanges = readyRanges
+  if (s.current) s.current.duration = duration
+  s.phase = "preparing"
+  emitStatus()
 }
 
 export function parseCapabilities(body: Record<string, unknown>): ProbeCapabilities | null {
@@ -563,33 +797,78 @@ export async function probeLaunch(launchId: string, caps: ProbeCapabilities): Pr
 
   const mediaURL = mediaUrlForProbe(launch)
   const probe = await fetchProbe(mediaURL)
+  const duration = probeDuration(probe)
   const hlsId = launch.hlsId ?? randomUUID().replace(/-/g, "").slice(0, 16)
   launch.hlsId = hlsId
   const tracks = tracksFromProbe(probe, launch, hlsId)
 
   if (canPlayDirect(probe, caps) && !launch.local) {
-    s.phase = "ready"
+    const seekable = await directSeekable(launch.playUrl)
+    rememberPrepared("direct", seekable, null, duration)
     return {
       mode: "direct",
       url: originPath(launch.launchId, "direct"),
       ...tracks,
+      seekable,
+      readyRanges: null,
     }
   }
   if (canPlayDirect(probe, caps) && launch.local) {
-    s.phase = "ready"
+    const readyRanges = duration != null ? [{ start: 0, end: duration }] : null
+    rememberPrepared("direct", true, readyRanges, duration)
     return {
       mode: "direct",
       url: originPath(launch.launchId, "file"),
       ...tracks,
+      seekable: true,
+      readyRanges,
     }
   }
 
-  await startHls(hlsId, mediaURL, caps)
-  s.phase = "ready"
+  const master = await startHls(hlsId, mediaURL, caps, launch.audioTrack, launch.startAtSec)
+  const seekable = await hlsSeekable(master, hlsId, mediaURL, caps, launch.audioTrack)
+  rememberPrepared("hls", seekable, null, duration)
   return {
     mode: "hls",
     url: originPath(launch.launchId, "hls/master.m3u8"),
     ...tracks,
+    seekable,
+    readyRanges: null,
+  }
+}
+
+/** HLS audio change: restart conversion at the current position and go back to preparing. */
+export async function restartHlsAudio(launchId: string, audioTrack: string): Promise<ProbeResult> {
+  const s = session()
+  if (!LAUNCH_OK.test(launchId)) fail("stale_launch", "That launch id isn't valid")
+  if (!s.current) fail("no_launch", "Nothing is prepared for the browser")
+  if (s.current.launchId !== launchId) fail("stale_launch", "That launch is no longer the one playing")
+  if (s.mode !== "hls") fail("unsupported", "Audio restart is only for HLS playback")
+  if (!/^\d+$/.test(audioTrack)) fail("unsupported", "audioTrack must be a track id")
+  const launch = s.current
+  if (!launch.probeCaps) fail("unsupported", "Probe this launch before changing audio")
+  const position = s.heartbeat?.launchId === launchId ? s.heartbeat.position : launch.startAtSec
+  launch.startAtSec = Math.max(0, Math.floor(position))
+  launch.audioTrack = audioTrack
+  launch.hlsId = randomUUID().replace(/-/g, "").slice(0, 16)
+  s.phase = "preparing"
+  s.mode = "hls"
+  delete s.error
+  armPreparingTimeout()
+  emitStatus()
+
+  const mediaURL = mediaUrlForProbe(launch)
+  const probe = await fetchProbe(mediaURL)
+  const tracks = tracksFromProbe(probe, launch, launch.hlsId)
+  const master = await startHls(launch.hlsId, mediaURL, launch.probeCaps, audioTrack, launch.startAtSec)
+  const seekable = await hlsSeekable(master, launch.hlsId, mediaURL, launch.probeCaps, audioTrack)
+  rememberPrepared("hls", seekable, null, probeDuration(probe))
+  return {
+    mode: "hls",
+    url: originPath(launch.launchId, "hls/master.m3u8"),
+    ...tracks,
+    seekable,
+    readyRanges: null,
   }
 }
 
@@ -740,46 +1019,11 @@ export function allowedHlsPath(file: string): boolean {
  * streaming server are dropped rather than proxied.
  */
 export function rewritePlaylist(body: string, launchId: string, playlistPath: string): string {
-  const baseDir = playlistPath.includes("/") ? playlistPath.slice(0, playlistPath.lastIndexOf("/") + 1) : ""
   const prefix = `/api/stream/${launchId}/hls/`
-  const server = STREAM_SERVER.replace(/\/$/, "")
 
   const rewriteRef = (raw: string): string | null => {
-    const trimmed = raw.trim()
-    if (!trimmed) return null
-    let pathPart = trimmed
-    try {
-      if (/^https?:\/\//i.test(trimmed)) {
-        const url = new URL(trimmed)
-        const allowed = new URL(server)
-        if (url.origin !== allowed.origin) return null
-        pathPart = url.pathname + url.search
-        const marker = "/hlsv2/"
-        const at = pathPart.indexOf(marker)
-        if (at < 0) return null
-        const rest = pathPart.slice(at + marker.length)
-        const slash = rest.indexOf("/")
-        if (slash < 0) return null
-        pathPart = rest.slice(slash + 1)
-      } else if (trimmed.startsWith("/")) {
-        const marker = "/hlsv2/"
-        const at = trimmed.indexOf(marker)
-        if (at >= 0) {
-          const rest = trimmed.slice(at + marker.length)
-          const slash = rest.indexOf("/")
-          pathPart = slash < 0 ? rest : rest.slice(slash + 1)
-        } else {
-          return null
-        }
-      } else {
-        pathPart = baseDir + trimmed
-      }
-    } catch {
-      return null
-    }
-    const q = pathPart.indexOf("?")
-    const file = q >= 0 ? pathPart.slice(0, q) : pathPart
-    if (!allowedHlsPath(file)) return null
+    const file = browserHlsSource().pathFromPlaylistRef(raw, playlistPath)
+    if (!file || !allowedHlsPath(file)) return null
     return prefix + file
   }
 
@@ -809,12 +1053,16 @@ export async function proxyHls(request: Request, launchId: string, file: string)
     return Response.json({ error: "Probe this launch before opening HLS" }, { status: 409 })
   }
   const mediaURL = mediaUrlForProbe(launch)
-  const upstreamUrl = `${STREAM_SERVER}/hlsv2/${launch.hlsId}/${file}?${hlsQuery(mediaURL, launch.probeCaps)}`
-  const headers = new Headers()
-  passRange(request, headers)
   let upstream: Response
   try {
-    upstream = await fetch(upstreamUrl, { headers, cache: "no-store" })
+    upstream = await browserHlsSource().fetchFile(
+      launch.hlsId,
+      file,
+      mediaURL,
+      launch.probeCaps,
+      launch.audioTrack,
+      request,
+    )
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err)
     logEvent("play", "hls proxy failed", { error: message, file })
@@ -848,14 +1096,11 @@ export async function proxyHls(request: Request, launchId: string, file: string)
 export function playbackStatusPayload(): PlaybackHolder & {
   launchId?: string
   startAtSec?: number
-  browser?: {
-    phase: BrowserPhase
-    error?: { code: BrowserErrorCode; message: string }
-  }
+  browser?: ReturnType<typeof browserPhase>
 } {
   const s = session()
   const holder = playbackHolder()
-  if (s.target !== "browser") return holder
+  if (s.target !== "browser" && !s.pending) return holder
   return {
     ...holder,
     ...(s.current ? { launchId: s.current.launchId, startAtSec: s.current.startAtSec } : {}),

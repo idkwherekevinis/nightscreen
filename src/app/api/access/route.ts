@@ -21,13 +21,14 @@ function view(canChange: boolean) {
 }
 
 /**
- * While this process is bound to loopback, any request is from this computer,
- * even if Wi-Fi access was just turned on. While it is bound beyond loopback,
- * only the internal token (the desktop window, the anime command) may change
- * the setting; a phone that has the PIN may not.
+ * While this process is bound to loopback and the Host is a loopback name,
+ * the request is from this computer, even if Wi-Fi access was just turned on.
+ * A Tailscale Host, or a process bound beyond loopback, may change the
+ * setting only with the internal token (the desktop window, the anime
+ * command); a phone that has the PIN may not.
  */
 function mayChange(request: Request): boolean {
-  return !pinRequired() || hasInternalToken(request.headers.get(TOKEN_HEADER))
+  return !pinRequired(request.headers.get("host")) || hasInternalToken(request.headers.get(TOKEN_HEADER))
 }
 
 export const GET = hostedRoute(async (request) => {

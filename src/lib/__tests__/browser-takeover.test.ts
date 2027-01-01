@@ -1,11 +1,19 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { DEFAULT_POLICY, DEFAULT_STORE, type AppStore } from "@/lib/types"
 import {
+  browserPhase,
+  browserPlaybackState,
   noteBrowserHeartbeat,
+  onPlaybackStatus,
   playbackHolder,
+  playbackStatusPayload,
+  probeLaunch,
   recordBrowserLaunch,
   resetBrowserPlayback,
   setPlaybackHolder,
+  takeoverPending,
+  PREPARING_TIMEOUT_MS,
+  QUIET_AFTER_MS,
 } from "@/lib/browser-playback"
 
 let memStore: AppStore
@@ -76,6 +84,36 @@ vi.mock("@/lib/player", () => ({
 
 const orch = await import("@/lib/orchestrator")
 
+const PLAY = "http://127.0.0.1:11470/" + "c".repeat(40) + "/0"
+const CAPS = {
+  formats: ["mp4"],
+  videoCodecs: ["h264"],
+  audioCodecs: ["aac"],
+  maxAudioChannels: 2,
+}
+
+function stubDirectProbe() {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string, init?: RequestInit) => {
+      const href = String(url)
+      if (href.includes("/hlsv2/probe")) {
+        return Response.json({
+          format: { name: "mp4", duration: "1400" },
+          streams: [
+            { track: "video", codec: "h264" },
+            { track: "audio", codec: "aac", channels: 2 },
+          ],
+        })
+      }
+      if (init?.method === "HEAD" || href === PLAY) {
+        return new Response(null, { status: 200, headers: { "Accept-Ranges": "bytes" } })
+      }
+      return new Response("no", { status: 404 })
+    }),
+  )
+}
+
 beforeEach(() => {
   vi.useFakeTimers()
   resetBrowserPlayback()
@@ -117,28 +155,63 @@ beforeEach(() => {
       },
     },
   })
+  recordBrowserLaunch({ launchId: "launch-mpv", playUrl: PLAY })
 })
 
 afterEach(async () => {
   resetBrowserPlayback()
+  vi.unstubAllGlobals()
   vi.useRealTimers()
 })
 
 describe("takeover and handback", () => {
-  it("stops mpv and continues the same episode in the browser", async () => {
+  it("leaves mpv playing until the browser reports first playable data", async () => {
+    stubDirectProbe()
     await orch.setPlaybackTarget("browser", "iphone")
-    await vi.waitFor(() => expect(startOffsets.length).toBeGreaterThan(0))
-    expect(stopCalls.length).toBeGreaterThan(0)
+    expect(takeoverPending()).toBe(true)
+    expect(playbackHolder()).toEqual({ target: "mpv" })
+    expect(stopCalls.length).toBe(0)
+    expect(browserPhase().phase).toBe("preparing")
+
+    const probed = await probeLaunch("launch-mpv", CAPS)
+    expect(probed.mode).toBe("direct")
+    expect(browserPhase()).toMatchObject({ phase: "preparing", mode: "direct" })
+    expect(playbackHolder().target).toBe("mpv")
+
+    noteBrowserHeartbeat({
+      launchId: "launch-mpv",
+      position: 401,
+      duration: 1400,
+      paused: false,
+      buffering: false,
+    })
+    await vi.waitFor(() => expect(stopCalls.length).toBeGreaterThan(0))
     expect(playbackHolder()).toEqual({ target: "browser", device: "iphone" })
-    expect(startOffsets.at(-1)).toBe(400)
-    expect(memStore.runtime.nowPlaying?.episodeId).toBe("tt1:1:1")
+    expect(browserPhase().phase).toBe("ready")
+    expect(startOffsets.length).toBe(0)
+  })
+
+  it("cancel leaves ownership with mpv", async () => {
+    await orch.setPlaybackTarget("browser", "iphone")
+    await orch.setPlaybackTarget("mpv")
+    expect(takeoverPending()).toBe(false)
+    expect(playbackHolder()).toEqual({ target: "mpv" })
+    expect(stopCalls.length).toBe(0)
+  })
+
+  it("preparing times out without changing ownership", async () => {
+    await orch.setPlaybackTarget("browser", "iphone")
+    await vi.advanceTimersByTimeAsync(PREPARING_TIMEOUT_MS)
+    expect(playbackHolder()).toEqual({ target: "mpv" })
+    expect(browserPhase()).toMatchObject({ phase: "failed", error: { code: "prepare_timeout" } })
+    expect(stopCalls.length).toBe(0)
   })
 
   it("hands back to mpv at the browser's last reported position", async () => {
     setPlaybackHolder("browser", "iphone")
     recordBrowserLaunch({
       launchId: "launch-mpv",
-      playUrl: "http://127.0.0.1:11470/" + "c".repeat(40) + "/0",
+      playUrl: PLAY,
     })
     noteBrowserHeartbeat({
       launchId: "launch-mpv",
@@ -151,5 +224,34 @@ describe("takeover and handback", () => {
     await vi.waitFor(() => expect(startOffsets.length).toBeGreaterThan(0))
     expect(playbackHolder()).toEqual({ target: "mpv" })
     expect(startOffsets.at(-1)).toBe(512)
+  })
+
+  it("quiet heartbeat saves position, marks idle, and does not start mpv", async () => {
+    setPlaybackHolder("browser", "iphone")
+    recordBrowserLaunch({ launchId: "launch-mpv", playUrl: PLAY })
+    noteBrowserHeartbeat({
+      launchId: "launch-mpv",
+      position: 512,
+      duration: 1400,
+      paused: false,
+      buffering: false,
+    })
+    await vi.advanceTimersByTimeAsync(QUIET_AFTER_MS)
+    await vi.waitFor(() => expect(memStore.runtime.resume?.positionSec).toBe(507))
+    expect(browserPlaybackState()?.paused).toBe(true)
+    expect(browserPhase().idle).toBe(true)
+    expect(playbackHolder().target).toBe("browser")
+    expect(startOffsets.length).toBe(0)
+  })
+
+  it("pushes status when a takeover starts", async () => {
+    const seen: string[] = []
+    const off = onPlaybackStatus((payload) => {
+      seen.push(`${payload.target}:${payload.browser?.phase ?? ""}`)
+    })
+    await orch.setPlaybackTarget("browser", "mac")
+    off()
+    expect(seen.some((row) => row.startsWith("mpv:preparing"))).toBe(true)
+    expect(playbackStatusPayload().browser?.phase).toBe("preparing")
   })
 })

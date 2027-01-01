@@ -29,7 +29,7 @@ function unlocked(pin: PinCredential): Response {
 export async function POST(request: Request) {
   const blocked = rejectCrossSite(request)
   if (blocked) return blocked
-  if (!pinRequired()) return Response.json({ ok: true })
+  if (!pinRequired(request.headers.get("host"))) return Response.json({ ok: true })
   const { pin } = readAccess()
   if (!pin) return Response.json({ error: "Set a PIN in the Nightscreen window first" }, { status: 403 })
 

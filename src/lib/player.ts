@@ -738,6 +738,15 @@ export async function launchPreparedStream(
     shouldLaunch: opts?.shouldLaunch,
     extraArgs: [...skipArgs, ...screenArgs],
   })
+  const mpvLaunchId = cleanLaunchId(opts?.launchId)
+  if (mpvLaunchId) {
+    recordBrowserLaunch({
+      launchId: mpvLaunchId,
+      playUrl: prepared.playUrl,
+      local: prepared.local,
+      startAtSec: opts?.startAtSec,
+    })
+  }
   return {
     ok: true,
     mock: false,
