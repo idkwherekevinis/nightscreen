@@ -25,6 +25,7 @@ import {
   cancelTakeover,
   clearBrowserLaunch,
   consumeMpvStopAfterTakeover,
+  noteBrowserStartAt,
   playbackHolder,
   playbackTarget,
   setBrowserQuietHook,
@@ -2036,6 +2037,8 @@ export async function setPlaybackTarget(target: PlaybackTarget, device?: string)
       setPlaybackHolder("browser", device)
       return readStore()
     }
+    const playback = await getPlaybackState().catch(() => null)
+    if (playback?.position != null) noteBrowserStartAt(playback.position)
     beginTakeover(device)
     logEvent("play", "browser takeover preparing", { device })
     return readStore()

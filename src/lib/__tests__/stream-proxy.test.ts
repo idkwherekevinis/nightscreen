@@ -94,6 +94,7 @@ describe("no open proxy", () => {
     expect(allowedHlsPath("../secret")).toBe(false)
     expect(allowedHlsPath("master.m3u8/../../etc/passwd")).toBe(false)
     expect(allowedHlsPath("source/subtitle/0.ass")).toBe(true)
+    expect(allowedHlsPath("subtitle3.m3u8")).toBe(true)
     expect(allowedHlsPath("video0/segment1.m4s")).toBe(true)
   })
 })

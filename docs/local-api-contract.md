@@ -796,9 +796,10 @@ site reaches a desktop app that moved ports. Don't deploy until Kevin says deplo
 ## 13. Browser playback (same origin on port 3847)
 
 Watching from a browser on the LAN or Tailscale uses the local server, not
-Stremio's port 11470. These routes sit behind the same PIN cookie / internal
-token as the rest of the panel when the server is bound wide. They are not
-hosted-site endpoints.
+Stremio's port 11470. These routes use the same PIN cookie / internal token
+as the rest of the panel. When a PIN is set, a request whose Host is not
+`localhost`, `127.0.0.1` or `::1` must enter it, even if the server is bound
+to loopback. They are not hosted-site endpoints.
 
 Playback is takeover only: either mpv or one browser holds the picture. There
 is no sync mode. Takeover commits only when the browser reports first playable
@@ -817,8 +818,9 @@ Poll that as a fallback if the event stream drops.
     "error"?: { "code", "message" } } }
 ```
 
-`device` is the short label the browser sent on takeover (from the user agent,
-e.g. `iphone`, `mac`). There is no naming flow. `browser.phase` is `preparing`
+`device` is the short label from takeover: the client may send one, otherwise
+the server derives it from the User-Agent (`iphone`, `mac`, …). There is no
+naming flow. `browser.phase` is `preparing`
 until the browser reports first playable data, `ready` after that, `failed`
 with an error code when probe, HLS start, or preparing fails. While
 `preparing`, `mode` is set once the probe decides: `direct` means the UI can
@@ -860,11 +862,12 @@ Success:
 {
   "mode": "direct" | "hls",
   "url": "/api/stream/<launchId>/direct" | "/api/stream/<launchId>/file" | "/api/stream/<launchId>/hls/master.m3u8",
-  "subtitles": [{ "id", "lang"?, "title"?, "default", "url", "format": "ass" }],
+  "subtitles": [{ "id", "lang"?, "title"?, "default", "url", "format": "ass" | "srt" | "vtt" | "text" }],
   "fonts": [{ "name"?, "url" }],
   "audioTracks": [{ "id", "lang"?, "title"?, "channels"?, "default" }],
   "seekable": boolean,
-  "readyRanges": [{ "start", "end" }] | null
+  "readyRanges": [{ "start", "end" }] | null,
+  "startAtSec": number
 }
 ```
 
@@ -872,8 +875,15 @@ Success:
   are no embedded subtitles, and fewer than two audio tracks. Otherwise HLS.
 - Probe or HLS start failures are explicit 502s (or 409 for a stale/missing
   launch). There is no silent fallback.
-- Subtitle `url`s are same-origin raw `.ass` (`.../hls/source/subtitle/<id>.ass`).
-  Fonts are same-origin attachments for JASSUB. No VTT conversion.
+- Subtitle `url`s are same-origin. ASS/SSA stay raw `.ass`
+  (`.../hls/source/subtitle/<id>.ass`). Other text tracks (SRT and similar)
+  are listed with a `format` field so the client can decide; their URL is the
+  HLS VTT playlist (`.../hls/subtitle<id>.m3u8`). Image subtitles such as PGS
+  are omitted. Fonts are same-origin attachments for JASSUB.
+- `startAtSec` is always present (0 from the beginning). Stremio's `/hlsv2`
+  master URL has no start/offset query: seeking is the client's job. The
+  browser must seek to `startAtSec` after the stream is playable, and can
+  place the scrubber there during preparing.
 - HLS `url` is a single master playlist for Safari native HLS and hls.js.
   Changing audio in HLS mode is `POST /api/stream/audio`: the server restarts
   conversion at the current position and phase goes back to `preparing`.
@@ -906,9 +916,10 @@ taken from the request. 404 if the launch isn't a local file.
 
 ### GET /api/stream/:launchId/hls/<path>
 
-Playlists, segments, `source/subtitle/<n>.ass` and `source/attachment/<n>` for
-the HLS session created by probe. Playlist URLs are rewritten onto this origin.
-Unknown paths, `..`, and URLs that aren't this launch's session are refused.
+Playlists, segments, `source/subtitle/<n>.ass`, text-track VTT playlists and
+`source/attachment/<n>` for the HLS session created by probe. Playlist URLs
+are rewritten onto this origin. Unknown paths, `..`, and URLs that aren't
+this launch's session are refused.
 
 ### POST /api/stream/report
 
@@ -929,7 +940,8 @@ cancels the takeover and leaves mpv playing.
 ### POST /api/stream/audio
 
 `{ "launchId", "audioTrack" }` — HLS only. Restarts conversion at the current
-position, returns the same shape as probe, and sets phase back to `preparing`.
+position, returns the same shape as probe (including `startAtSec`), and sets
+phase back to `preparing`. The browser must seek to `startAtSec`.
 
 ### GET /api/stream/commands?launchId=&after=
 
@@ -946,4 +958,5 @@ Phone-remote `POST /api/player` enqueues these while the target is browser.
   Stremio's own server on peak listens on all interfaces (`*:11470`). This
   change does not alter that.
 - A local-file probe lets Stremio read `/api/stream/:launchId/file?k=<launch key>`
-  without the PIN. The key is per launch and is not sent to the browser.
+  without the PIN, and only when the Host is a loopback name. The key is per
+  launch and is not sent to the browser.

@@ -96,7 +96,10 @@ const stremioHlsSource: BrowserHlsSource = {
     }
   },
 
-  async start(sessionId, mediaURL, caps, audioTrack) {
+  async start(sessionId, mediaURL, caps, audioTrack, startAtSec) {
+    // Stremio hlsv2 has no start/offset query. Seek is the client's job
+    // (hls.js startPosition / video.currentTime) using probe.startAtSec.
+    void startAtSec
     let res: Response
     try {
       res = await fetch(`${STREAM_SERVER}/hlsv2/${sessionId}/master.m3u8?${hlsQuery(mediaURL, caps, audioTrack)}`, {

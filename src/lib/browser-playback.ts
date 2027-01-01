@@ -29,9 +29,9 @@ export type BrowserSubtitle = {
   lang?: string
   title?: string
   default: boolean
-  /** Same-origin proxied raw .ass (never VTT). */
+  /** Same-origin proxied subtitle. ASS is raw; other text tracks use the HLS VTT playlist. */
   url: string
-  format: "ass"
+  format: "ass" | "srt" | "vtt" | "text"
 }
 
 export type BrowserFont = {
@@ -65,6 +65,8 @@ export type ProbeResult = {
   seekable: boolean
   /** Seconds. Null when the server cannot know (typical for HLS). */
   readyRanges: ReadyRange[] | null
+  /** Where the browser should start. 0 from the beginning. Always present. */
+  startAtSec: number
 }
 
 export type BrowserCommand = {
@@ -132,7 +134,7 @@ const DEVICE_OK = /^[A-Za-z0-9._ -]{1,32}$/
 const LAUNCH_OK = /^[A-Za-z0-9-]{1,64}$/
 const HLS_ID_OK = /^[A-Za-z0-9_-]{1,128}$/
 const HLS_FILE_OK =
-  /^(?:master\.m3u8|(?:video|audio|subtitle)\d+\.m3u8|(?:video|audio)\d+\/(?:init\.mp4|segment\d+\.(?:m4s|ts|mp4|aac))|subtitle\d+\/segment\d+\.vtt|source\/subtitle\/\d+\.ass|source\/attachment\/\d+)$/
+  /^(?:master\.m3u8|(?:video|audio|subtitle)\d+\.m3u8|(?:video|audio)\d+\/(?:init\.mp4|segment\d+\.(?:m4s|ts|mp4|aac))|subtitle\d+\/segment\d+\.vtt|source\/subtitle\/\d+\.(?:ass|srt|vtt)|source\/attachment\/\d+)$/
 
 const FONT_EXT = /\.(?:otc|otf|ttc|ttf|woff2?)(?:$|[?#])/i
 const FONT_MIME = new Set([
@@ -263,6 +265,19 @@ export function cleanDevice(value: unknown): string | undefined {
   if (typeof value !== "string") return undefined
   const trimmed = value.trim().slice(0, DEVICE_MAX)
   return DEVICE_OK.test(trimmed) ? trimmed : undefined
+}
+
+/** Short label from a User-Agent when the client did not send `device`. */
+export function deviceFromUserAgent(ua: string | null | undefined): string | undefined {
+  if (!ua) return undefined
+  const lower = ua.toLowerCase()
+  if (lower.includes("iphone")) return "iphone"
+  if (lower.includes("ipad")) return "ipad"
+  if (lower.includes("android")) return "android"
+  if (lower.includes("mac os") || lower.includes("macintosh")) return "mac"
+  if (lower.includes("windows")) return "windows"
+  if (lower.includes("linux")) return "linux"
+  return undefined
 }
 
 export function setPlaybackHolder(target: PlaybackTarget, device?: string): PlaybackHolder {
@@ -407,8 +422,10 @@ export function currentBrowserLaunch(): LaunchMedia | null {
   return session().current
 }
 
-export function browserStartAtSec(): number {
-  return session().current?.startAtSec ?? 0
+export function noteBrowserStartAt(position: number): void {
+  const s = session()
+  if (!s.current || !Number.isFinite(position)) return
+  s.current.startAtSec = Math.max(0, Math.floor(position))
 }
 
 export function browserSessionLive(): boolean {
@@ -630,7 +647,18 @@ function tracksFromProbe(probe: ProbeBody, launch: LaunchMedia, hlsId: string): 
   streams.forEach((stream, i) => {
     if (stream.track !== "subtitle") return
     const codec = String(stream.codec ?? "").toLowerCase()
-    if (codec !== "ass" && codec !== "ssa") return
+    if (/pgs|dvd_sub|dvdsub|xsub|hdmv/.test(codec)) return
+    const format: BrowserSubtitle["format"] | null =
+      codec === "ass" || codec === "ssa"
+        ? "ass"
+        : codec === "srt" || codec === "subrip"
+          ? "srt"
+          : codec === "webvtt" || codec === "vtt"
+            ? "vtt"
+            : codec === "mov_text" || codec === "text"
+              ? "text"
+              : null
+    if (!format) return
     const id = streamId(stream, i)
     const def = isDefault(stream)
     if (def) sawDefaultSub = true
@@ -641,8 +669,11 @@ function tracksFromProbe(probe: ProbeBody, launch: LaunchMedia, hlsId: string): 
         : {}),
       ...(textField(stream.title) ? { title: textField(stream.title) } : {}),
       default: def,
-      url: originPath(launch.launchId, `hls/source/subtitle/${id}.ass`),
-      format: "ass",
+      url:
+        format === "ass"
+          ? originPath(launch.launchId, `hls/source/subtitle/${id}.ass`)
+          : originPath(launch.launchId, `hls/subtitle${id}.m3u8`),
+      format,
     })
   })
   if (!sawDefaultSub && subtitles[0]) subtitles[0].default = true
@@ -811,6 +842,7 @@ export async function probeLaunch(launchId: string, caps: ProbeCapabilities): Pr
       ...tracks,
       seekable,
       readyRanges: null,
+      startAtSec: launch.startAtSec,
     }
   }
   if (canPlayDirect(probe, caps) && launch.local) {
@@ -822,6 +854,7 @@ export async function probeLaunch(launchId: string, caps: ProbeCapabilities): Pr
       ...tracks,
       seekable: true,
       readyRanges,
+      startAtSec: launch.startAtSec,
     }
   }
 
@@ -834,6 +867,7 @@ export async function probeLaunch(launchId: string, caps: ProbeCapabilities): Pr
     ...tracks,
     seekable,
     readyRanges: null,
+    startAtSec: launch.startAtSec,
   }
 }
 
@@ -869,6 +903,7 @@ export async function restartHlsAudio(launchId: string, audioTrack: string): Pro
     ...tracks,
     seekable,
     readyRanges: null,
+    startAtSec: launch.startAtSec,
   }
 }
 

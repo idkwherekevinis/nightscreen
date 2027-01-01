@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server"
-import { ACCESS_COOKIE, TOKEN_HEADER, hasAccess } from "@/lib/access"
+import { ACCESS_COOKIE, TOKEN_HEADER, hasAccess, isLoopbackHostHeader } from "@/lib/access"
 import { browserFileKeyMatches } from "@/lib/browser-playback"
 import { hostedMethods, hostedPreflight, isLocalOnlyPath } from "@/lib/hosted-api"
 import { isAllowedHost } from "@/lib/lan"
@@ -39,7 +39,11 @@ export function proxy(request: NextRequest) {
   if (PUBLIC_PATH.test(pathname)) return NextResponse.next()
   // Stremio's streaming server probes a local file on loopback with a launch key.
   const localFile = pathname.match(/^\/api\/stream\/([A-Za-z0-9-]{1,64})\/file$/)
-  if (localFile && browserFileKeyMatches(localFile[1]!, request.nextUrl.searchParams.get("k"))) {
+  if (
+    localFile &&
+    isLoopbackHostHeader(request.headers.get("host")) &&
+    browserFileKeyMatches(localFile[1]!, request.nextUrl.searchParams.get("k"))
+  ) {
     return NextResponse.next()
   }
 

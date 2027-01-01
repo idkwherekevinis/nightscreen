@@ -57,6 +57,7 @@ describe("probe seekable and ready ranges", () => {
     expect(result.mode).toBe("direct")
     expect(result.seekable).toBe(true)
     expect(result.readyRanges).toBeNull()
+    expect(result.startAtSec).toBe(0)
     expect(playbackStatusPayload().browser).toMatchObject({
       phase: "preparing",
       mode: "direct",
@@ -120,6 +121,39 @@ describe("probe seekable and ready ranges", () => {
     expect(result.mode).toBe("hls")
     expect(result.seekable).toBe(true)
     expect(result.readyRanges).toBeNull()
+    expect(result.startAtSec).toBe(0)
+  })
+
+  it("always returns startAtSec so the client can seek and place the scrubber", async () => {
+    recordBrowserLaunch({ launchId: "launch-1", playUrl: PLAY, startAtSec: 120 })
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => {
+        const href = String(url)
+        if (href.includes("/hlsv2/probe")) {
+          return Response.json({
+            format: { name: "matroska", duration: "400" },
+            streams: [
+              { track: "video", codec: "hevc" },
+              { track: "audio", codec: "aac", channels: 2 },
+              { id: 3, track: "subtitle", codec: "subrip", language: "eng" },
+              { id: 4, track: "subtitle", codec: "hdmv_pgs_subtitle" },
+            ],
+          })
+        }
+        if (href.includes("master.m3u8")) return new Response("#EXTM3U\n#EXT-X-ENDLIST\n", { status: 200 })
+        return new Response("no", { status: 404 })
+      }),
+    )
+    const result = await probeLaunch("launch-1", CAPS)
+    expect(result.startAtSec).toBe(120)
+    expect(result.subtitles).toEqual([
+      expect.objectContaining({
+        id: "3",
+        format: "srt",
+        url: "/api/stream/launch-1/hls/subtitle3.m3u8",
+      }),
+    ])
   })
 })
 
@@ -153,6 +187,7 @@ describe("HLS audio restart", () => {
     })
     const restarted = await restartHlsAudio("launch-1", "2")
     expect(restarted.mode).toBe("hls")
+    expect(restarted.startAtSec).toBe(44)
     expect(playbackStatusPayload()).toMatchObject({
       startAtSec: 44,
       browser: { phase: "preparing", mode: "hls" },

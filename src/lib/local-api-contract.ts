@@ -87,9 +87,12 @@ export type StreamSubtitle = {
   lang?: string
   title?: string
   default: boolean
-  /** Same-origin proxied raw .ass. Never VTT. */
+  /**
+   * Same-origin URL. ASS is raw `.ass`. Other text tracks use the HLS VTT
+   * playlist (`.../hls/subtitle<id>.m3u8`). Image subtitles (PGS) are omitted.
+   */
   url: string
-  format: "ass"
+  format: "ass" | "srt" | "vtt" | "text"
 }
 
 export type StreamFont = {
@@ -121,6 +124,12 @@ export type StreamProbeResponse = {
   seekable: boolean
   /** Seconds. Null when the server cannot know (typical for HLS). */
   readyRanges: ReadyRange[] | null
+  /**
+   * Where the browser should start, in seconds. Always present; 0 from the
+   * beginning. Stremio HLS has no start offset, so the client must seek here
+   * (and can place the scrubber during preparing).
+   */
+  startAtSec: number
 }
 
 export type StreamAudioRequest = {

@@ -172,6 +172,7 @@ describe("takeover and handback", () => {
     expect(playbackHolder()).toEqual({ target: "mpv" })
     expect(stopCalls.length).toBe(0)
     expect(browserPhase().phase).toBe("preparing")
+    expect(playbackStatusPayload().startAtSec).toBe(400)
 
     const probed = await probeLaunch("launch-mpv", CAPS)
     expect(probed.mode).toBe("direct")
