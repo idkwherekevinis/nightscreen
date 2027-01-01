@@ -197,7 +197,7 @@ export function Remote({ initial }: { initial: AppStore }) {
   const fromElsewhere = onAir && !!channel && !!npShow && !channelHasShow(channel, npShow)
 
   return (
-    <div className="ns-safe relative min-h-dvh">
+    <div className="ns-safe ns-remote relative min-h-dvh">
       <p className="sr-only" aria-live="polite">
         {np ? `Now playing ${np.showName}, ${np.label}` : ""}
       </p>
@@ -278,7 +278,7 @@ export function Remote({ initial }: { initial: AppStore }) {
         ) : null}
 
         {channels.length > 0 ? (
-          <section aria-label="Channel" className="flex items-end gap-3">
+          <section aria-label="Channel" className="ns-remote-channel flex items-end gap-3">
             <div className="min-w-0 flex-1 space-y-1">
               <label htmlFor="remote-channel" className="ns-kicker block">
                 Switch channel

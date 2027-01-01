@@ -46,7 +46,7 @@ export function Drawer({
       }}
     >
       <div className="ns-drawer-body">
-        <header className="flex items-start justify-between gap-4 border-b border-[var(--ns-line)] pb-5">
+        <header className="ns-drawer-header">
           <div className="min-w-0">
             {kicker ? <p className="ns-kicker">{kicker}</p> : null}
             <h2 id={titleId} className="font-display mt-3 text-4xl leading-none">

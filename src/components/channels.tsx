@@ -552,7 +552,7 @@ function ChannelForm({
                       checked={picked.has(show.imdbId)}
                       onChange={(e) => toggle(show.imdbId, e.target.checked)}
                     />
-                    <span className="min-w-0 flex-1 truncate">{show.name}</span>
+                    <span className="min-w-0 flex-1 break-words">{show.name}</span>
                     {!show.enabled ? <span className="shrink-0 text-xs text-[var(--ns-muted)]">off</span> : null}
                   </label>
                 </li>

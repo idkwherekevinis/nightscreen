@@ -909,6 +909,8 @@ body,
   padding: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
+  /* Keeps a focused control clear of the sticky header. */
+  scroll-padding-top: calc(8.5rem + env(safe-area-inset-top));
   border: 1px solid var(--ns-line);
   background-color: var(--ns-bg);
   background-image: var(--ns-tex);
@@ -943,12 +945,31 @@ body,
   display: flex;
   flex-direction: column;
   gap: 2rem;
-  padding: 2rem 1.25rem;
+  --ns-drawer-pad: 2rem;
+  --ns-drawer-side: 1.25rem;
+  padding: 0 var(--ns-drawer-side) var(--ns-drawer-pad);
+}
+
+/* Stays put while the rest scrolls under it, so Close is always in reach. */
+.ns-drawer-header {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+  margin: 0 calc(-1 * var(--ns-drawer-side));
+  padding: max(var(--ns-drawer-pad), calc(0.75rem + env(safe-area-inset-top))) var(--ns-drawer-side) 1.25rem;
+  border-bottom: 1px solid var(--ns-line);
+  background-color: var(--ns-bg);
+  background-image: var(--ns-tex);
 }
 
 @media (min-width: 640px) {
   .ns-drawer-body {
-    padding: 2.5rem;
+    --ns-drawer-pad: 2.5rem;
+    --ns-drawer-side: 2.5rem;
   }
 }
 
@@ -1192,7 +1213,8 @@ html.ns-lineup-open .ns-channel[aria-checked="true"] {
   margin-top: 2px;
 }
 
-.ns-lineup-episodes {
+.ns-lineup-episodes,
+.ns-lineup-left {
   white-space: nowrap;
 }
 
@@ -1886,6 +1908,14 @@ html.ns-lineup-open .ns-channel[aria-checked="true"] {
     display: inline;
   }
 
+  .ns-lineup-left-dot {
+    display: none;
+  }
+
+  .ns-lineup-left {
+    display: block;
+  }
+
   .ns-lineup-poster {
     width: 34px;
     height: 51px;
@@ -2008,20 +2038,35 @@ html.ns-lineup-open .ns-channel[aria-checked="true"] {
   z-index: 19;
 }
 
+/* The remote's page scrolls under the status bar too. */
+.ns-remote::before {
+  content: "";
+  position: fixed;
+  inset: 0 0 auto 0;
+  height: env(safe-area-inset-top);
+  background-color: var(--ns-bg);
+  background-image: var(--ns-tex);
+  pointer-events: none;
+  z-index: 19;
+}
+
+/* The padding is a backdrop for content passing beneath, not extra space. */
+.ns-remote-channel {
+  position: sticky;
+  top: env(safe-area-inset-top);
+  z-index: 10;
+  margin-block: -0.5rem;
+  padding-block: 0.5rem;
+  background-color: var(--ns-bg);
+  background-image: var(--ns-tex);
+}
+
 .ns-safe .ns-drawer-body {
-  padding-top: max(2rem, env(safe-area-inset-top));
-  padding-bottom: max(2rem, env(safe-area-inset-bottom));
+  padding-bottom: max(var(--ns-drawer-pad), env(safe-area-inset-bottom));
 }
 
 .ns-safe .ns-lineup-notice {
   bottom: calc(20px + env(safe-area-inset-bottom));
-}
-
-@media (min-width: 640px) {
-  .ns-safe .ns-drawer-body {
-    padding-top: max(2.5rem, env(safe-area-inset-top));
-    padding-bottom: max(2.5rem, env(safe-area-inset-bottom));
-  }
 }
 
 /* ---- Reduced motion: nothing moves, changes are instant ------------------ */

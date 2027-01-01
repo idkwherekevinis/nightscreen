@@ -609,8 +609,13 @@ export function LineupView({
                               <span className="ns-lineup-mobile-time">{formatClock(isPlaying ? entry.startsAt : startIso)} · </span>
                               <span className="ns-lineup-episodes">{episodeLabel(entry, show)}</span>
                               <span className="ns-lineup-mobile-duration"> · {formatDuration(entry.durationMinutes)}</span>
-                              {isPlaying ? <span> · {remainingMinutes(entry, now)} min left</span> : null}
                               {entry.source === "shelf" ? <span> · from your shelf</span> : null}
+                              {isPlaying ? (
+                                <>
+                                  <span className="ns-lineup-left-dot"> · </span>
+                                  <span className="ns-lineup-left">{remainingMinutes(entry, now)} min left</span>
+                                </>
+                              ) : null}
                             </div>
                             {isPlaying ? (
                               <div
