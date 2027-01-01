@@ -226,8 +226,16 @@ Routes that change state call `rejectCrossSite` first. With Phone remote on, oth
 | `GET` | `/api/policy` | Playback settings (Behavior) |
 | `PUT` | `/api/policy` | Update Behavior |
 | `POST` | `/api/tv` | TV actions: `start`, `stop`, `next`, `skip-show`, `replay`, `ended`, `closed`, `failed`, `sleep`, `skip`, `never`, `drop-show`, `channel` |
-| `GET` | `/api/player` | mpv position, pause state and volume (`null` when nothing is open) |
+| `GET` | `/api/player` | Position, pause state and volume of mpv, or of the browser session (`null` when nothing is open) |
 | `POST` | `/api/player` | Player actions: `{ "action": "pause" \| "seek" \| "volume" \| "skip", "value"? }` |
+| `GET` | `/api/playback` | Who holds playback: `{ target, device? }` and browser `phase` |
+| `POST` | `/api/playback` | Takeover: `{ "target": "mpv" \| "browser", "device"? }` |
+| `POST` | `/api/stream/probe` | Browser codec probe for the current launch |
+| `POST` | `/api/stream/report` | Browser heartbeat / ended / failed / closed |
+| `GET` | `/api/stream/commands` | Commands queued for the browser session |
+| `GET` | `/api/stream/<launchId>/direct` | Range proxy of the current torrent or addon stream |
+| `GET` | `/api/stream/<launchId>/file` | Range read of the current local library file |
+| `GET` | `/api/stream/<launchId>/hls/…` | HLS playlists, segments, ASS subtitles and fonts |
 | `GET` | `/api/screen` | Whether monitors are on, and whether Screen off paused playback (Linux + niri) |
 | `POST` | `/api/screen` | `{ "action": "off" \| "on" }` |
 | `GET` | `/api/displays` | Connected monitors and `openOn` (`null` is automatic) |

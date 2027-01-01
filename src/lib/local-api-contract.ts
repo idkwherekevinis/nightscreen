@@ -34,6 +34,100 @@ export type HostedStatus = ClientStore & {
   remoteUrls: string[]
   /** Checkout folder for manual updates; null for the desktop app. */
   installDir: string | null
+  playback: PlaybackStatus
+}
+
+/** Who holds the picture. Takeover only: one target at a time. */
+export type PlaybackTarget = "mpv" | "browser"
+
+export type PlaybackStatus = {
+  target: PlaybackTarget
+  /** Short label the browser sent when it took over, e.g. "iphone". */
+  device?: string
+  launchId?: string
+  startAtSec?: number
+  browser?: {
+    phase: "preparing" | "ready" | "failed"
+    error?: { code: BrowserErrorCode; message: string }
+  }
+}
+
+export type BrowserErrorCode =
+  | "probe_failed"
+  | "hls_failed"
+  | "stream_server_down"
+  | "no_launch"
+  | "stale_launch"
+  | "unsupported"
+
+export type PlaybackTargetRequest = {
+  target: PlaybackTarget
+  device?: string
+}
+
+export type StreamProbeRequest = {
+  launchId: string
+  formats: string[]
+  videoCodecs: string[]
+  audioCodecs: string[]
+  maxAudioChannels: number
+}
+
+export type StreamSubtitle = {
+  id: string
+  lang?: string
+  title?: string
+  default: boolean
+  /** Same-origin proxied raw .ass. Never VTT. */
+  url: string
+  format: "ass"
+}
+
+export type StreamFont = {
+  name?: string
+  /** Same-origin proxied attachment bytes for JASSUB. */
+  url: string
+}
+
+export type StreamAudioTrack = {
+  id: string
+  lang?: string
+  title?: string
+  channels?: number
+  default: boolean
+}
+
+export type StreamProbeResponse = {
+  mode: "direct" | "hls"
+  /**
+   * Same-origin URL. Direct: the file or torrent bytes. HLS: one master
+   * playlist for Safari native HLS and hls.js. Audio is chosen from the
+   * master's alternate audio renditions (hls.audioTrack / Safari audioTracks),
+   * not from a query parameter.
+   */
+  url: string
+  subtitles: StreamSubtitle[]
+  fonts: StreamFont[]
+  audioTracks: StreamAudioTrack[]
+}
+
+export type StreamReportRequest =
+  | {
+      action: "heartbeat"
+      launchId: string
+      position: number
+      duration?: number
+      paused: boolean
+      buffering: boolean
+      volume?: number
+    }
+  | { action: "ended" | "failed"; launchId: string }
+  | { action: "closed"; launchId: string; position?: number; duration?: number }
+
+export type StreamCommand = {
+  seq: number
+  action: "pause" | "play" | "seek" | "volume" | "skip"
+  value?: number
 }
 
 export type LocalApiErrorCode =
@@ -196,6 +290,14 @@ export interface LocalApi {
   "GET /api/requests/:key": { request: None; response: WriteReceipt }
 
   "GET /api/status": { request: None; response: HostedStatus }
+  "GET /api/playback": { request: None; response: PlaybackStatus }
+  "POST /api/playback": { request: PlaybackTargetRequest; response: PlaybackStatus }
+  "POST /api/stream/probe": { request: StreamProbeRequest; response: StreamProbeResponse }
+  "POST /api/stream/report": { request: StreamReportRequest; response: { ok: true } }
+  "GET /api/stream/commands": { request: { launchId: string; after?: number }; response: { commands: StreamCommand[] } }
+  "GET /api/stream/:launchId/direct": { request: None; response: unknown }
+  "GET /api/stream/:launchId/file": { request: None; response: unknown }
+  "GET /api/stream/:launchId/hls/:path": { request: None; response: unknown }
   "GET /api/health": { request: None; response: HealthReport }
   "GET /api/search": { request: { q: string }; response: { results: CinemetaSearchHit[] } }
   "GET /api/discover": { request: DiscoverQuery; response: { results: DiscoverHit[] } }

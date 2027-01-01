@@ -1,3 +1,4 @@
+import { playbackStatusPayload } from "@/lib/browser-playback"
 import { clientStore } from "@/lib/client-store"
 import { hostedRoute } from "@/lib/hosted-api"
 import { remoteUrls } from "@/lib/lan"
@@ -15,10 +16,12 @@ export const GET = hostedRoute(async (_request, _context, hosted) => {
   // Without the play history, and with addon URLs redacted (they can hold debrid keys).
   // clientStore redacts the sources but its type still says raw rows.
   const status = clientStore(await readStore()) as ClientStore
-  if (!hosted) return Response.json(status)
+  const playback = playbackStatusPayload()
+  if (!hosted) return Response.json({ ...status, playback })
   // What the local dashboard page reads on the server, and where to run manual updates.
   return Response.json({
     ...status,
+    playback,
     remoteUrls: remoteUrls(),
     installDir: process.env.NIGHTSCREEN_DESKTOP === "1" ? null : appRoot(),
   } satisfies HostedStatus)

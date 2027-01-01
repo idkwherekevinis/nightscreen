@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server"
 import { ACCESS_COOKIE, TOKEN_HEADER, hasAccess } from "@/lib/access"
+import { browserFileKeyMatches } from "@/lib/browser-playback"
 import { hostedMethods, hostedPreflight, isLocalOnlyPath } from "@/lib/hosted-api"
 import { isAllowedHost } from "@/lib/lan"
 import { hostedOrigin, isLegacySetupRead, rejectNonLocal } from "@/lib/setup"
@@ -34,6 +35,11 @@ export function proxy(request: NextRequest) {
   const hosted = methods.includes(request.method) && hostedOrigin(request) && !rejectNonLocal(request)
   if (hosted && !isLegacySetupRead(request)) return NextResponse.next()
   if (PUBLIC_PATH.test(pathname)) return NextResponse.next()
+  // Stremio's streaming server probes a local file on loopback with a launch key.
+  const localFile = pathname.match(/^\/api\/stream\/([A-Za-z0-9-]{1,64})\/file$/)
+  if (localFile && browserFileKeyMatches(localFile[1]!, request.nextUrl.searchParams.get("k"))) {
+    return NextResponse.next()
+  }
 
   const ok = hasAccess({
     cookie: request.cookies.get(ACCESS_COOKIE)?.value,

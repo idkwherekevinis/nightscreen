@@ -792,3 +792,112 @@ site reaches a desktop app that moved ports. Don't deploy until Kevin says deplo
 - **Open PRs:** #32 changes the dashboard layout and #33 changes repository URLs; neither
   changes the API routes inventoried here. Rebuild the hosted frontend from main after
   both merge.
+
+## 13. Browser playback (same origin on port 3847)
+
+Watching from a browser on the LAN or Tailscale uses the local server, not
+Stremio's port 11470. These routes sit behind the same PIN cookie / internal
+token as the rest of the panel when the server is bound wide. They are not
+hosted-site endpoints.
+
+Playback is takeover only: either mpv or one browser holds the picture. There
+is no sync mode.
+
+`GET /api/status` includes `playback` (same body as `GET /api/playback`).
+
+### GET /api/playback
+
+```
+{ "target": "mpv" | "browser", "device"?: "iphone", "launchId"?: "...", "startAtSec"?: 0,
+  "browser"?: { "phase": "preparing" | "ready" | "failed", "error"?: { "code", "message" } } }
+```
+
+`device` is the short label the browser sent when it took over. `browser.phase`
+is `preparing` while the stream is resolved and the probe/HLS start is in
+flight, `ready` after a successful probe, `failed` with an error code when
+probe or HLS start fails.
+
+Error codes: `probe_failed`, `hls_failed`, `stream_server_down`, `no_launch`,
+`stale_launch`, `unsupported`.
+
+### POST /api/playback
+
+`{ "target": "browser", "device"?: "iphone" }` takes over: if mpv is playing,
+Nightscreen notes the position, stops mpv, and continues the same episode for
+the browser. `{ "target": "mpv" }` hands back: mpv resumes at the browser's
+last reported position.
+
+400 if `target` is missing or `device` isn't a short label.
+
+### POST /api/stream/probe
+
+Body: `{ launchId, formats, videoCodecs, audioCodecs, maxAudioChannels }` —
+the browser's own capabilities.
+
+Success:
+
+```
+{
+  "mode": "direct" | "hls",
+  "url": "/api/stream/<launchId>/direct" | "/api/stream/<launchId>/file" | "/api/stream/<launchId>/hls/master.m3u8",
+  "subtitles": [{ "id", "lang"?, "title"?, "default", "url", "format": "ass" }],
+  "fonts": [{ "name"?, "url" }],
+  "audioTracks": [{ "id", "lang"?, "title"?, "channels"?, "default" }]
+}
+```
+
+- Direct only when the probe says the container and codecs are supported, there
+  are no embedded subtitles, and fewer than two audio tracks. Otherwise HLS.
+- Probe or HLS start failures are explicit 502s (or 409 for a stale/missing
+  launch). There is no silent fallback.
+- Subtitle `url`s are same-origin raw `.ass` (`.../hls/source/subtitle/<id>.ass`).
+  Fonts are same-origin attachments for JASSUB. No VTT conversion.
+- HLS `url` is a single master playlist for Safari native HLS and hls.js.
+  Pick audio from the master's alternate audio renditions (`hls.audioTrack` in
+  hls.js, `audioTracks` in Safari). There is no audioTrack query parameter.
+
+The server probes Stremio at `/hlsv2/probe?mediaURL=` and, for HLS, starts
+`/hlsv2/<id>/master.m3u8?...`. Those responses were not re-checked against a
+live Stremio process in this change; failures stay explicit.
+
+### GET /api/stream/:launchId/direct
+
+Byte-range proxy of the current (or just-previous) launch's torrent or addon
+URL. Forwards `Range` / `If-Range` and returns the upstream status, including
+206. 404 if the launch isn't current or recent. Never takes a URL from the
+client.
+
+### GET /api/stream/:launchId/file
+
+The prepared local library file for that launch, with Range. The path is never
+taken from the request. 404 if the launch isn't a local file.
+
+### GET /api/stream/:launchId/hls/<path>
+
+Playlists, segments, `source/subtitle/<n>.ass` and `source/attachment/<n>` for
+the HLS session created by probe. Playlist URLs are rewritten onto this origin.
+Unknown paths, `..`, and URLs that aren't this launch's session are refused.
+
+### POST /api/stream/report
+
+Requires `launchId`. Stale ids are ignored by the orchestrator (same guard as
+mpv exit reports).
+
+- `{ action: "heartbeat", launchId, position, duration?, paused, buffering, volume? }`
+- `{ action: "ended" | "failed", launchId }`
+- `{ action: "closed", launchId, position?, duration? }`
+
+409 if playback isn't in the browser, or a heartbeat names another launch.
+
+### GET /api/stream/commands?launchId=&after=
+
+`{ commands: [{ seq, action: "pause"|"play"|"seek"|"volume"|"skip", value? }] }`
+Phone-remote `POST /api/player` enqueues these while the target is browser.
+`GET /api/player` then reads the last heartbeat.
+
+### Access notes
+
+- Tailscale names belong in `NIGHTSCREEN_ALLOWED_HOSTS`.
+- Port 11470 is never exposed; the proxy fetches it on loopback.
+- A local-file probe lets Stremio read `/api/stream/:launchId/file?k=<launch key>`
+  without the PIN. The key is per launch and is not sent to the browser.
