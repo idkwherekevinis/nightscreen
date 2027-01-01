@@ -875,32 +875,43 @@ Success:
   are no embedded subtitles, and fewer than two audio tracks. Otherwise HLS.
 - Probe or HLS start failures are explicit 502s (or 409 for a stale/missing
   launch). There is no silent fallback.
-- Subtitle `url`s are same-origin. ASS/SSA stay raw `.ass`
-  (`.../hls/source/subtitle/<id>.ass`). Other text tracks (SRT and similar)
-  are listed with a `format` field so the client can decide; their URL is the
-  HLS VTT playlist (`.../hls/subtitle<id>.m3u8`). Image subtitles such as PGS
-  are omitted. Fonts are same-origin attachments for JASSUB.
+- Subtitle `url`s are same-origin. ASS/SSA is raw `.ass` at
+  `.../hls/source/subtitle/<id>.ass` with `format: "ass"`. Nightscreen extracts
+  that track itself (`ffmpeg -map 0:s:<n> -c:s copy -f ass`) because Stremio
+  4.20.12 has no `/hlsv2/<session>/source/subtitle/<id>.ass` route. Other text
+  tracks (SRT and similar) keep the hlsv2 VTT playlist
+  (`.../hls/subtitle<id>.m3u8`). On the legacy Stremio API those plain-text
+  tracks are extracted to WebVTT at `.../hls/subtitle<id>.vtt`. A subtitle or
+  font URL is omitted when the body would be empty or an error, including when
+  ffmpeg/ffprobe are missing. Image subtitles such as PGS are omitted. Fonts
+  are MKV attachments (ttf/otf) listed from ffprobe and served at
+  `.../hls/source/attachment/<streamIndex>` for JASSUB.
 - `startAtSec` is always present (0 from the beginning). Stremio's `/hlsv2`
   master URL has no start/offset query: seeking is the client's job. The
   browser must seek to `startAtSec` after the stream is playable, and can
   place the scrubber there during preparing.
 - HLS `url` is a single master playlist for Safari native HLS and hls.js.
-  Changing audio in HLS mode is `POST /api/stream/audio`: the server restarts
+  On hlsv2, changing audio is `POST /api/stream/audio`: the server restarts
   conversion at the current position and phase goes back to `preparing`.
-  Passing `audioStream` to Stremio was not re-checked against a live process.
+  On the legacy Stremio API, a remux master already lists each audio track as
+  an alternate rendition, so the client switches with hls.js `audioTrack` /
+  Safari `audioTracks` and the POST does not restart conversion. A legacy
+  transcode (`stream-q-*`) muxes the default audio into the video segments.
 - A successful probe leaves phase `preparing` until the first playable
   heartbeat.
+- Legacy VOD playlists list every segment and end with `#EXT-X-ENDLIST`, so
+  probe reports `seekable: true`. The browser still seeks to `startAtSec`.
 
 Probe, HLS start, playlist fetch, and playlist-ref mapping go through
-`BrowserHlsSource` in `src/lib/hls-source.ts`. The current implementation is
-Stremio (`/hlsv2/probe?mediaURL=` and `/hlsv2/<id>/master.m3u8?...`). Routes
-do not call Stremio directly, so a later Nightscreen ffmpeg source can replace
-it without route changes. That ffmpeg path is not in this change.
+`BrowserHlsSource` in `src/lib/hls-source.ts`. Stremio is probed once and the
+API is cached: `/hlsv2/probe` when that route answers, otherwise the legacy
+routes on servers such as 4.19.0 (`GET /probe?url=`, `/{infoHash}/{idx}/master.m3u8`,
+`stream-N` remux, `stream-q-720` transcode). Routes do not call Stremio
+directly, so a later Nightscreen ffmpeg source can replace it without route
+changes. That ffmpeg path is not in this change.
 
-On peak, Stremio 4.19.0 `/hlsv2/probe` returned 500 and `master.m3u8` returned
-415 `no video stream found` for a local test MKV served by Python
-`http.server` (likely because that server has no Range support; unconfirmed).
-Failures stay explicit.
+On peak, Stremio desktop 4.4.183 bundles streaming server 4.19.0, which has
+no `/hlsv2` routes (`/hlsv2/probe` is an empty 500). Failures stay explicit.
 
 ### GET /api/stream/:launchId/direct
 
@@ -916,10 +927,13 @@ taken from the request. 404 if the launch isn't a local file.
 
 ### GET /api/stream/:launchId/hls/<path>
 
-Playlists, segments, `source/subtitle/<n>.ass`, text-track VTT playlists and
-`source/attachment/<n>` for the HLS session created by probe. Playlist URLs
-are rewritten onto this origin. Unknown paths, `..`, and URLs that aren't
-this launch's session are refused.
+Playlists, segments, extracted `source/subtitle/<n>.ass`, text-track VTT
+playlists and extracted `source/attachment/<n>` for the HLS session created by
+probe. Legacy sessions also allow `stream-<n>.m3u8`, `stream-<n>/<seg>.ts`,
+`stream-q-<quality>.m3u8`, `stream-q-<quality>/<seg>.ts` and extracted
+`subtitle<n>.vtt`. Playlist URLs are rewritten onto this origin. Unknown paths,
+`..`, and URLs that aren't this launch's session are refused. The client never
+supplies the upstream URL. A listed subtitle or font URL is never an empty body.
 
 ### POST /api/stream/report
 
@@ -939,9 +953,12 @@ cancels the takeover and leaves mpv playing.
 
 ### POST /api/stream/audio
 
-`{ "launchId", "audioTrack" }` — HLS only. Restarts conversion at the current
-position, returns the same shape as probe (including `startAtSec`), and sets
-phase back to `preparing`. The browser must seek to `startAtSec`.
+`{ "launchId", "audioTrack" }` — HLS only. On hlsv2 this restarts conversion
+at the current position, returns the same shape as probe (including
+`startAtSec`), and sets phase back to `preparing`. The browser must seek to
+`startAtSec`. On a legacy remux master the audio tracks are already separate
+renditions, so this records the choice and returns the probe shape without
+restarting.
 
 ### GET /api/stream/commands?launchId=&after=
 

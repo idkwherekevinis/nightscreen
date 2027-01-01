@@ -88,8 +88,12 @@ export type StreamSubtitle = {
   title?: string
   default: boolean
   /**
-   * Same-origin URL. ASS is raw `.ass`. Other text tracks use the HLS VTT
-   * playlist (`.../hls/subtitle<id>.m3u8`). Image subtitles (PGS) are omitted.
+   * Same-origin URL. ASS/SSA is raw `.ass` at
+   * `.../hls/source/subtitle/<id>.ass`, extracted by Nightscreen. Other text
+   * tracks use the HLS VTT playlist (`.../hls/subtitle<id>.m3u8`) on hlsv2, or
+   * extracted WebVTT (`.../hls/subtitle<id>.vtt`) on the legacy Stremio API.
+   * A track is omitted when its body would be empty or an error. Image
+   * subtitles (PGS) are omitted.
    */
   url: string
   format: "ass" | "srt" | "vtt" | "text"
@@ -115,7 +119,8 @@ export type StreamProbeResponse = {
    * Same-origin URL. Direct: the file or torrent bytes. HLS: one master
    * playlist for Safari native HLS and hls.js. Audio is chosen from the
    * master's alternate audio renditions (hls.audioTrack / Safari audioTracks),
-   * not from a query parameter.
+   * not from a query parameter. Legacy remux masters already include those
+   * renditions; hlsv2 selects a track by restarting conversion.
    */
   url: string
   subtitles: StreamSubtitle[]
