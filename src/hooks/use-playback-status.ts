@@ -1,7 +1,8 @@
 "use client"
 
-import { useCallback, useEffect, useRef, useState } from "react"
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react"
 import type { PlaybackStatus } from "@/lib/local-api-contract"
+import { ownDevice } from "@/lib/watch/state"
 
 /** Server-sent status, so a handover shows within a second. Polling covers a dropped stream. */
 export function usePlaybackEvents(onStatus: (status: PlaybackStatus) => void, enabled = true) {
@@ -34,4 +35,15 @@ export function usePlaybackStatus(polled: PlaybackStatus | undefined, enabled: b
   usePlaybackEvents(setStatus, enabled)
   const set = useCallback((next: PlaybackStatus) => setStatus(next), [])
   return [enabled ? status : null, set] as const
+}
+
+const subscribeNever = () => () => {}
+
+/** The label this browser takes playback with. Null while server rendering. */
+export function useOwnDevice(): string | null {
+  return useSyncExternalStore(
+    subscribeNever,
+    () => ownDevice(navigator.userAgent, navigator.maxTouchPoints),
+    () => null,
+  )
 }

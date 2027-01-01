@@ -7,6 +7,7 @@ import { Dashboard } from "@/components/dashboard"
 import { Remote } from "@/components/remote"
 import { SessionContext } from "@/components/session"
 import { DEFAULT_STORE, type AppStore } from "@/lib/types"
+import { ownDevice } from "@/lib/watch/state"
 
 const apiFetch = vi.fn()
 vi.mock("@/lib/api", async (importOriginal) => ({
@@ -20,7 +21,7 @@ let posts: { url: string; body: unknown }[]
 
 const holder = { target: "browser", device: "iphone", launchId: "a" }
 
-function store(running: boolean): AppStore & { playback: typeof holder } {
+function store(running: boolean, playback: object = holder): AppStore {
   return {
     ...DEFAULT_STORE,
     shows: [
@@ -57,8 +58,8 @@ function store(running: boolean): AppStore & { playback: typeof holder } {
           }
         : null,
     },
-    playback: holder,
-  }
+    playback,
+  } as AppStore
 }
 
 beforeEach(() => {
@@ -82,12 +83,12 @@ afterEach(() => {
   host.remove()
 })
 
-function serve(running: boolean) {
-  let playback: object = holder
+function serve(running: boolean, playback: object = holder) {
   apiFetch.mockImplementation(async (url: string, init?: RequestInit) => {
     if (init?.method === "POST") posts.push({ url, body: JSON.parse(String(init.body)) })
     if (url.startsWith("/api/health")) return Response.json({ checkedAt: "2026-01-01", ok: true, checks: [] })
     if (url === "/api/playback") return Response.json((playback = { target: "mpv" }))
+    if (url.startsWith("/api/lineup")) return Response.json({ channelId: null, revision: 1, entries: [], reserve: [] })
     if (url === "/api/player") return Response.json({ playback: null })
     return Response.json({ ...store(running), playback })
   })
@@ -101,7 +102,7 @@ async function render(element: ReactNode) {
 
 const button = (text: string) =>
   [...host.querySelectorAll("button")].find((b) => b.textContent?.trim() === text) as HTMLButtonElement
-const watchLinks = () => [...host.querySelectorAll('a[href="/watch"]')]
+const watchLinks = (within = "") => [...host.querySelectorAll(`${within} a[href="/watch"]`)]
 
 async function click(element: HTMLElement) {
   await act(async () => {
@@ -115,15 +116,15 @@ const pages = [
 ] as const
 
 describe.each(pages)("%s", (_name, page) => {
-  it("says who is watching, hides Watch here, and takes it back", async () => {
+  it("says who is watching, offers taking it back instead of Watch here", async () => {
     serve(true)
     await render(page(store(true)))
     expect(host.textContent).toContain("Watching on iPhone")
     expect(host.textContent).not.toContain("Watching on iphone")
-    expect(watchLinks()).toEqual([])
+    expect(watchLinks("main")).toEqual([])
     await click(button("Take it back"))
     expect(posts).toEqual([{ url: "/api/playback", body: { target: "mpv" } }])
-    expect(watchLinks().length).toBeGreaterThan(0)
+    expect(watchLinks("main").length).toBeGreaterThan(0)
   })
 
   it("gives an abandoned browser's playback back to Peak before starting", async () => {
@@ -142,5 +143,46 @@ describe.each(pages)("%s", (_name, page) => {
     await render(createElement(SessionContext.Provider, { value: session }, page(store(true))))
     expect(watchLinks()).toEqual([])
     expect(host.textContent).not.toContain("Watching on iPhone")
+  })
+})
+
+describe("Watch here around the lineup", () => {
+  const here = { ...holder, device: ownDevice(navigator.userAgent, navigator.maxTouchPoints) }
+
+  async function open(playback: object, running = true) {
+    window.history.replaceState(null, "", "/local")
+    serve(running, playback)
+    await render(createElement(Dashboard, { initial: store(running, playback), lockTabs: false }))
+  }
+
+  afterEach(() => window.history.replaceState(null, "", "/"))
+
+  it("stays in the lineup and the sidebar while Peak is playing", async () => {
+    await open({ target: "mpv" })
+    expect(watchLinks(".ns-side")).toHaveLength(1)
+    await click(button("Lineup"))
+    expect(watchLinks(".ns-lineup")).toHaveLength(1)
+    expect(watchLinks(".ns-side")).toHaveLength(1)
+  })
+
+  it("stays in the sidebar while another device is watching", async () => {
+    await open(holder)
+    expect(watchLinks(".ns-side")).toHaveLength(1)
+    await click(button("Lineup"))
+    expect(watchLinks(".ns-side")).toHaveLength(1)
+  })
+
+  it("is nowhere while this browser is watching", async () => {
+    await open(here)
+    expect(watchLinks()).toEqual([])
+    await click(button("Lineup"))
+    expect(watchLinks()).toEqual([])
+  })
+
+  it("leaves the lineup to Start TV mode when nothing is on, and stays in the sidebar", async () => {
+    await open({ target: "mpv" }, false)
+    await click(button("Lineup"))
+    expect(watchLinks(".ns-lineup")).toEqual([])
+    expect(watchLinks(".ns-side")).toHaveLength(1)
   })
 })

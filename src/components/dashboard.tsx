@@ -20,7 +20,7 @@ import { Shelf } from "@/components/shelf"
 import { ThemeToggle } from "@/components/theme-toggle"
 import { useDraft } from "@/hooks/use-draft"
 import { usePoll } from "@/hooks/use-poll"
-import { usePlaybackStatus } from "@/hooks/use-playback-status"
+import { useOwnDevice, usePlaybackStatus } from "@/hooks/use-playback-status"
 import { SingleTabGate } from "@/hooks/use-single-tab"
 import { apiErrorMessage, apiFetch, isConnectionMessage } from "@/lib/api"
 import { lineupHoursOf } from "@/lib/lineup-ui"
@@ -91,6 +91,8 @@ function DashboardView({
   const [playback, setPlayback] = usePlaybackStatus((store as { playback?: PlaybackStatus }).playback, !session)
   const browserHolds = playback?.target === "browser" && store.runtime.running
   const browserDevice = browserHolds ? playback.device : undefined
+  const ownDevice = useOwnDevice()
+  const heldHere = browserHolds && browserDevice === ownDevice
   // One drawer at a time over the canvas.
   const [drawer, setDrawer] = useState<"settings" | "add" | null>(null)
   const [navOpen, setNavOpen] = useState(false)
@@ -459,7 +461,7 @@ function DashboardView({
             <ListVideo aria-hidden />
             Lineup
           </button>
-          {session || browserHolds ? null : <WatchLink className="ns-side-link" />}
+          {session || heldHere ? null : <WatchLink className="ns-side-link" />}
           <div className="flex flex-col gap-1 border-t border-[var(--ns-line)] pt-5 lg:mt-auto">
             <PhoneRemote urls={remoteUrls} />
             <button type="button" className="ns-side-link" aria-haspopup="dialog" onClick={() => setDrawer("settings")}>
@@ -537,6 +539,7 @@ function DashboardView({
             channel={channel}
             hours={lineupHoursOf((store.policy as { lineupHours?: unknown }).lineupHours)}
             lineupReady={lineupReady}
+            watchHere={!session && !browserHolds && onAir && !!np}
             onBack={() => setLineupView(false)}
             onStart={() => runAction("start")}
             onAddTitles={() => setDrawer("add")}

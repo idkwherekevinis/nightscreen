@@ -14,6 +14,7 @@ import {
 } from "lucide-react"
 import { PosterArt } from "@/components/poster-art"
 import { UpcomingPanel } from "@/components/upcoming-panel"
+import { WatchLink } from "@/components/watch/watch-link"
 import { usePoll } from "@/hooks/use-poll"
 import { apiErrorMessage, apiFetch } from "@/lib/api"
 import { channelLabel, showsInChannel } from "@/lib/channels"
@@ -60,6 +61,7 @@ export function LineupView({
   onAddTitles,
   onChooseShelf,
   lineupReady = true,
+  watchHere = false,
 }: {
   store: AppStore
   channel: Channel | null
@@ -69,6 +71,8 @@ export function LineupView({
   onAddTitles: () => void
   onChooseShelf: () => void
   lineupReady?: boolean
+  /** Offer playing the channel in this browser, as the hero does. */
+  watchHere?: boolean
 }) {
   const channelId = channel?.id ?? null
   const name = channelLabel(channel)
@@ -348,6 +352,7 @@ export function LineupView({
               Start TV mode
             </button>
           ) : null}
+          {watchHere ? <WatchLink className="ns-key ns-key-hl ns-lineup-btn [&_svg]:size-4" /> : null}
           <button type="button" className="ns-lineup-link" data-focus="back" onClick={onBack}>
             Back to channel
           </button>
