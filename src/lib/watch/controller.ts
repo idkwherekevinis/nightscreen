@@ -94,8 +94,8 @@ export function createWatchController() {
   let disposeSubtitles = () => {}
   /** Bumped whenever an older async step must no longer apply. */
   let attempt = 0
-  /** Polls sent before our take was answered describe the world before it. */
-  let ackedAt = 0
+  /** Bumped when the session changes: a poll sent before that describes the world before it. */
+  let revision = 0
   let lastBeatAt = 0
   let lastSeq = 0
   let waiting = false
@@ -117,6 +117,7 @@ export function createWatchController() {
   function dispatch(event: Event) {
     const before = snapshot.model
     const model = reduce(before, event)
+    if (model.session !== before.session) revision++
     publish({ model })
     if (model.link === "lost" && before.link !== "lost") video?.pause()
     react(before.session, model.session)
@@ -172,7 +173,7 @@ export function createWatchController() {
   }
 
   async function refresh() {
-    const sentAt = Date.now()
+    const sent = revision
     let store: HostedStatus
     try {
       store = await watchApi.status()
@@ -181,7 +182,7 @@ export function createWatchController() {
       return
     }
     publish({ store })
-    if (sentAt >= ackedAt) applyStatus(store.playback)
+    if (sent === revision) applyStatus(store.playback)
     const np = store.runtime.nowPlaying
     if (pendingTake && store.runtime.running && np?.playerStarted && np.launchId !== pendingTake.previous) {
       pendingTake = null
@@ -197,7 +198,6 @@ export function createWatchController() {
       if (session().kind === "none") await watchApi.setTarget("mpv").catch(ignore)
       return
     }
-    ackedAt = Date.now()
     lastBeatAt = 0
     liveStart = live
     dispatch({ type: "acked", status, startAtSec: live })

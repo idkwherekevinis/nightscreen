@@ -1975,6 +1975,55 @@ html.ns-lineup-open .ns-channel[aria-checked="true"] {
 
 }
 
+/* ---- Safe areas (viewport-fit=cover). Every value is 0 without insets. --- */
+
+@media (max-width: 1023px) {
+  .ns-safe .ns-side {
+    padding-top: env(safe-area-inset-top);
+  }
+
+  .ns-safe .ns-side-open {
+    padding-top: calc(0.4rem + env(safe-area-inset-top));
+    padding-bottom: calc(1.25rem + env(safe-area-inset-bottom));
+  }
+}
+
+.ns-safe {
+  padding-left: env(safe-area-inset-left);
+  padding-right: env(safe-area-inset-right);
+}
+
+.ns-safe > main {
+  margin-bottom: env(safe-area-inset-bottom);
+}
+
+/* Content scrolling under the home indicator is covered. */
+.ns-safe::after {
+  content: "";
+  position: fixed;
+  inset: auto 0 0 0;
+  height: env(safe-area-inset-bottom);
+  background: var(--ns-bg);
+  pointer-events: none;
+  z-index: 19;
+}
+
+.ns-safe .ns-drawer-body {
+  padding-top: max(2rem, env(safe-area-inset-top));
+  padding-bottom: max(2rem, env(safe-area-inset-bottom));
+}
+
+.ns-safe .ns-lineup-notice {
+  bottom: calc(20px + env(safe-area-inset-bottom));
+}
+
+@media (min-width: 640px) {
+  .ns-safe .ns-drawer-body {
+    padding-top: max(2.5rem, env(safe-area-inset-top));
+    padding-bottom: max(2.5rem, env(safe-area-inset-bottom));
+  }
+}
+
 /* ---- Reduced motion: nothing moves, changes are instant ------------------ */
 
 @media (prefers-reduced-motion: reduce) {

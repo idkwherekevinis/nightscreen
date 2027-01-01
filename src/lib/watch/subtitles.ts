@@ -67,6 +67,8 @@ export type SubtitleOptions = { onError: (message: string) => void }
 
 const FAILED = "Subtitles couldn’t be loaded. The video keeps playing."
 
+const LATE_REPAINTS_MS = [500, 1500, 4000]
+
 function showAss(video: HTMLVideoElement, url: string, fonts: StreamFont[], options: SubtitleOptions): () => void {
   let disposed = false
   let destroy = () => {}
@@ -74,11 +76,14 @@ function showAss(video: HTMLVideoElement, url: string, fonts: StreamFont[], opti
     const [content, { default: JASSUB }] = await Promise.all([fetchText(url), import("jassub")])
     if (disposed) return
     const renderer = new JASSUB({ video, subContent: content, fonts: fonts.map((f) => f.url), queryFonts: false })
-    // Nothing redraws while paused, and fonts that arrive late don't redraw either.
+    // Nothing redraws while paused, and a line drawn before its font arrived
+    // stays blank until it changes, so repaint a few times at the start.
     const redraw = () => void renderer.resize(true).catch(() => undefined)
     video.addEventListener("pause", redraw)
     video.addEventListener("seeked", redraw)
+    let late: ReturnType<typeof setTimeout>[] = []
     destroy = () => {
+      late.forEach(clearTimeout)
       video.removeEventListener("pause", redraw)
       video.removeEventListener("seeked", redraw)
       void renderer.destroy().catch(() => undefined)
@@ -86,6 +91,7 @@ function showAss(video: HTMLVideoElement, url: string, fonts: StreamFont[], opti
     await renderer.ready
     if (disposed) return
     redraw()
+    late = LATE_REPAINTS_MS.map((ms) => setTimeout(redraw, ms))
   })().catch(() => {
     if (!disposed) options.onError(FAILED)
   })
@@ -93,6 +99,13 @@ function showAss(video: HTMLVideoElement, url: string, fonts: StreamFont[], opti
     disposed = true
     destroy()
   }
+}
+
+/** A single file is read as one segment that covers everything. */
+export function vttSegments(text: string, url: string): Segment[] {
+  return text.startsWith("WEBVTT") || text.startsWith("\uFEFFWEBVTT")
+    ? [{ url, start: 0, end: Infinity }]
+    : parseVttPlaylist(text, url)
 }
 
 /** Only the segments around the playhead are fetched: the conversion may still be running. */
@@ -133,7 +146,9 @@ function showVtt(video: HTMLVideoElement, url: string, options: SubtitleOptions)
   video.addEventListener("seeked", render)
   void fetchText(url)
     .then((text) => {
-      segments = parseVttPlaylist(text, url)
+      segments = vttSegments(text, url)
+      // Already here, no need to ask for it twice.
+      if (segments[0]?.url === url) loaded.set(url, parseVtt(text))
       if (!disposed) render()
     })
     .catch(fail)

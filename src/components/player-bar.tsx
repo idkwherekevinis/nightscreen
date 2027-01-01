@@ -42,7 +42,7 @@ export function currentSkip(
 }
 
 /** Elements that have their own use for Space and the arrow keys. */
-const OWNS_KEYS =
+export const OWNS_KEYS =
   "[role=switch], a, input, textarea, select, button, [role=listbox], ul, [contenteditable]:not([contenteditable=false])"
 
 /** A progress bar that says "12:03 of 23:40" to screen readers. */
