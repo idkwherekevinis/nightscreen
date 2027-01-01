@@ -3,6 +3,7 @@ import fs from "fs"
 import os from "os"
 import path from "path"
 import { promisify } from "util"
+import type { Display } from "@/lib/types"
 
 /**
  * The parts of Nightscreen that differ between Linux, macOS and Windows:
@@ -266,4 +267,193 @@ export function monitorsOn(drmDir = "/sys/class/drm"): boolean | null {
   }
   if (states.length === 0) return null
   return states.includes("On")
+}
+
+/** Linux internal panels, used as the best-effort primary when present. */
+const INTERNAL_CONNECTOR = /^(eDP|LVDS|DSI)-/
+
+/**
+ * Connector name mpv uses (`DP-1`, `HDMI-A-1`, `eDP-1`) from a DRM sysfs
+ * folder (`card1-DP-1`). Null when the name isn't a connector.
+ */
+export function drmConnectorId(folder: string): string | null {
+  const match = /^card\d+-(.+)$/.exec(folder)
+  return match?.[1] ?? null
+}
+
+/**
+ * Monitor name from an EDID blob (descriptor tag 0xFC), or null when the
+ * blob is too short or has no parseable name.
+ */
+export function edidMonitorName(edid: Buffer): string | null {
+  if (edid.length < 128) return null
+  for (const offset of [54, 72, 90, 108]) {
+    if (edid[offset] !== 0 || edid[offset + 1] !== 0 || edid[offset + 2] !== 0) continue
+    if (edid[offset + 3] !== 0xfc) continue
+    const raw = edid.subarray(offset + 5, offset + 18).toString("latin1")
+    const name = raw.split("\n")[0]!.replace(/\0/g, "").trim()
+    if (name) return name
+  }
+  return null
+}
+
+/**
+ * Connected DRM outputs under `drmDir`. Disconnected connectors and folders
+ * that aren't `cardN-…` are skipped. Label is the EDID monitor name when
+ * parseable, otherwise the connector id. Primary is the first internal panel
+ * (`eDP` / `LVDS` / `DSI`), otherwise the first connected output in name order.
+ */
+export function linuxDisplays(drmDir = "/sys/class/drm"): Display[] {
+  let names: string[]
+  try {
+    names = fs.readdirSync(/*turbopackIgnore: true*/ drmDir)
+  } catch {
+    return []
+  }
+  const found: { id: string; label: string }[] = []
+  for (const name of names) {
+    const id = drmConnectorId(name)
+    if (!id) continue
+    const dir = path.join(/*turbopackIgnore: true*/ drmDir, name)
+    try {
+      if (fs.readFileSync(path.join(dir, "status"), "utf8").trim() !== "connected") continue
+    } catch {
+      continue
+    }
+    let label = id
+    try {
+      const parsed = edidMonitorName(fs.readFileSync(path.join(dir, "edid")))
+      if (parsed) label = parsed
+    } catch {
+      // No EDID: keep the connector name.
+    }
+    found.push({ id, label })
+  }
+  found.sort((a, b) => a.id.localeCompare(b.id))
+  const primaryId = found.find((d) => INTERNAL_CONNECTOR.test(d.id))?.id ?? found[0]?.id
+  return disambiguateDisplayLabels(found.map((d) => ({ ...d, primary: d.id === primaryId })))
+}
+
+/**
+ * When two connected displays share a label, append ` · <id>` to those labels
+ * only. Unique labels stay as they are. Applied after Linux and macOS
+ * enumeration so the settings list can tell identical monitors apart.
+ */
+export function disambiguateDisplayLabels(displays: Display[]): Display[] {
+  const counts = new Map<string, number>()
+  for (const display of displays) {
+    counts.set(display.label, (counts.get(display.label) ?? 0) + 1)
+  }
+  return displays.map((display) =>
+    (counts.get(display.label) ?? 0) > 1 ? { ...display, label: `${display.label} · ${display.id}` } : display,
+  )
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === "object" && !Array.isArray(value)
+}
+
+function macPrimaryFlag(value: unknown): boolean {
+  if (value === true) return true
+  if (typeof value !== "string") return false
+  const flag = value.toLowerCase()
+  return flag === "spdisplays_yes" || flag === "yes" || flag === "true"
+}
+
+/**
+ * Decimal serial mpv's `--screen-name` matches (`NSScreen.serialNumber`).
+ * `system_profiler` reports the same value in hex.
+ */
+export function macSerialDecimal(raw: unknown): string | null {
+  if (typeof raw !== "string" && typeof raw !== "number") return null
+  const text = String(raw).trim()
+  if (!text || text === "0" || !/^[0-9a-fA-F]+$/.test(text)) return null
+  const value = Number.parseInt(text, 16) >>> 0
+  return value === 0 ? null : String(value)
+}
+
+/** mpv `uniqueName`: display name with a trailing ` (N)` stripped, plus decimal serial. */
+export function macUniqueScreenName(name: string, serialDecimal: string): string {
+  return `${name.replace(/ \(\d+\)$/i, "")} (${serialDecimal})`
+}
+
+type MacDraft = Display & { serial: string | null }
+
+function macDisplayFrom(entry: Record<string, unknown>): MacDraft | null {
+  const name = typeof entry._name === "string" ? entry._name.trim() : ""
+  if (!name) return null
+  return {
+    id: name,
+    label: name,
+    primary: macPrimaryFlag(entry.spdisplays_main),
+    serial: macSerialDecimal(entry["_spdisplays_display-serial-number"]),
+  }
+}
+
+/**
+ * When two macOS displays share a name, mpv's `--screen-name=<name>` always
+ * hits the first match. mpv also accepts `uniqueName` (`Name (serial)`), so
+ * colliding names with distinct serials get that id. If the serial is missing
+ * or the same on both, mpv cannot tell them apart: both stay listed with the
+ * shared name, and `--screen-name` opens whichever NSScreen comes first.
+ */
+function uniquifyMacIds(drafts: MacDraft[]): Display[] {
+  const nameCounts = new Map<string, number>()
+  const serialCounts = new Map<string, number>()
+  for (const draft of drafts) {
+    nameCounts.set(draft.id, (nameCounts.get(draft.id) ?? 0) + 1)
+    if (draft.serial) serialCounts.set(draft.serial, (serialCounts.get(draft.serial) ?? 0) + 1)
+  }
+  return drafts.map(({ serial, ...display }) => {
+    if ((nameCounts.get(display.id) ?? 0) < 2) return display
+    if (!serial || (serialCounts.get(serial) ?? 0) > 1) return display
+    return { ...display, id: macUniqueScreenName(display.id, serial) }
+  })
+}
+
+/**
+ * Displays from `system_profiler SPDisplaysDataType -json`. `id` is the
+ * display name mpv's `--screen-name` matches on macOS, or mpv's uniqueName
+ * when two displays share a name and have distinct serials. Primary comes
+ * from `spdisplays_main`; if none is marked, the first display is primary.
+ */
+export function parseMacDisplays(raw: unknown): Display[] {
+  if (!isRecord(raw) || !Array.isArray(raw.SPDisplaysDataType)) return []
+  const found: MacDraft[] = []
+  const take = (entry: unknown) => {
+    if (!isRecord(entry)) return
+    const display = macDisplayFrom(entry)
+    if (display) found.push(display)
+  }
+  for (const gpu of raw.SPDisplaysDataType) {
+    if (!isRecord(gpu)) continue
+    if (Array.isArray(gpu.spdisplays_ndrvs)) {
+      for (const ndrv of gpu.spdisplays_ndrvs) take(ndrv)
+    } else {
+      take(gpu)
+    }
+  }
+  if (found.length > 0 && !found.some((d) => d.primary)) found[0]!.primary = true
+  return disambiguateDisplayLabels(uniquifyMacIds(found))
+}
+
+/**
+ * Connected displays on this computer. Any failure (missing sysfs, profiler
+ * error, unknown OS) is an empty list, never a thrown error.
+ */
+export async function listDisplays(): Promise<Display[]> {
+  try {
+    const osName = currentOs()
+    if (osName === "linux") return linuxDisplays()
+    if (osName === "mac") {
+      const { stdout } = await execFile("system_profiler", ["SPDisplaysDataType", "-json"], {
+        timeout: 8000,
+        maxBuffer: 2 * 1024 * 1024,
+      })
+      return parseMacDisplays(JSON.parse(stdout) as unknown)
+    }
+    return []
+  } catch {
+    return []
+  }
 }
