@@ -19,7 +19,7 @@ jobs:
       - name: Install tools
         run: pacman -Sy --noconfirm --needed git curl nodejs npm shellcheck
       - name: Check out
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
       - name: Shellcheck
         run: shellcheck scripts/setup.sh
       - name: Dry run
@@ -31,7 +31,7 @@ jobs:
     timeout-minutes: 15
     steps:
       - name: Check out
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
       - name: Dry run
         run: |
           set -o pipefail
@@ -44,7 +44,7 @@ jobs:
     timeout-minutes: 15
     steps:
       - name: Check out
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
       - name: Dry run
         shell: powershell
         env:
