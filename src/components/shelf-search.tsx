@@ -141,11 +141,10 @@ export function ShelfSearch({
                   onClick={() => onAdd(imdbId)}
                   className="ns-result-row"
                 >
-                  <span className="min-w-0 flex-1 truncate text-left">
+                  <span className="min-w-0 flex-1 break-words text-left">
                     {hit.name}
-                    <span className="text-[var(--ns-muted)]">
-                      {" "}
-                      · {hit.type === "movie" ? "Film" : "Show"}
+                    <span className="block text-xs text-[var(--ns-muted)]">
+                      {hit.type === "movie" ? "Film" : "Show"}
                       {hit.releaseInfo ? ` · ${hit.releaseInfo}` : ""}
                     </span>
                   </span>
