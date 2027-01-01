@@ -278,7 +278,7 @@ export function Remote({ initial }: { initial: AppStore }) {
         ) : null}
 
         {channels.length > 0 ? (
-          <section aria-label="Channel" className="ns-remote-channel flex items-end gap-3">
+          <section aria-label="Channel" className="ns-remote-channel -mx-4 flex items-end gap-3 px-4 sm:-mx-5 sm:px-5">
             <div className="min-w-0 flex-1 space-y-1">
               <label htmlFor="remote-channel" className="ns-kicker block">
                 Switch channel
@@ -314,7 +314,7 @@ export function Remote({ initial }: { initial: AppStore }) {
           </section>
         ) : null}
         {fromElsewhere ? (
-          <p id="remote-channel-note" className="-mt-4 text-xs text-[var(--ns-muted)]">
+          <p id="remote-channel-note" className="-mt-2 text-xs text-[var(--ns-muted)]">
             The next pick comes from {channelLabel(channel)}.
           </p>
         ) : null}
