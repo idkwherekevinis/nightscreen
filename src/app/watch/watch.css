@@ -164,6 +164,35 @@
   border-radius: 50%;
   animation: w-spin 1s linear infinite;
 }
+/* Sits on the same box as the picture, and lets every tap through. */
+.w-stall {
+  position: absolute;
+  z-index: 2;
+  inset: var(--stage-top, 0px) var(--stage-right, 0px) var(--stage-bottom, 0px) var(--stage-left, 0px);
+  display: grid;
+  grid-template-rows: 1fr auto 1fr;
+  justify-items: center;
+  padding: 0 max(16px, var(--safe-left), var(--safe-right));
+  pointer-events: none;
+}
+.w-stall .w-spinner {
+  grid-row: 2;
+  background: var(--ns-panel);
+  box-shadow: 0 0 0 8px var(--ns-panel);
+}
+.w-stall p {
+  grid-row: 3;
+  align-self: start;
+  margin-top: 18px;
+  padding: 4px 12px;
+  border: 1px solid var(--ns-line);
+  border-radius: 14px;
+  background: var(--ns-panel);
+  color: var(--ns-ink);
+  font-size: 12px;
+  line-height: 18px;
+  text-align: center;
+}
 @keyframes w-spin {
   to {
     transform: rotate(360deg);

@@ -42,6 +42,8 @@ export type WatchSnapshot = {
   position: number
   duration: number | null
   paused: boolean
+  /** Out of data: the picture stands still until more arrives. */
+  waiting: boolean
   volume: number
   muted: boolean
   /** False where the page can't change the volume (iPhone). */
@@ -63,6 +65,7 @@ const initialSnapshot: WatchSnapshot = {
   position: 0,
   duration: null,
   paused: true,
+  waiting: false,
   volume: 100,
   muted: false,
   volumeSettable: true,
@@ -106,7 +109,6 @@ export function createWatchController() {
   let revision = 0
   let lastBeatAt = 0
   let lastSeq = 0
-  let waiting = false
   /** Taking over once Peak has started the episode after this one. */
   let pendingTake: { previous: string | undefined } | null = null
   /** The live position for a browser-to-browser take, where the probe's is stale. */
@@ -167,8 +169,16 @@ export function createWatchController() {
     disposeSubtitles()
     disposeSubtitles = () => {}
     engine?.detach()
-    waiting = false
-    publish({ probe: null, subtitleId: null, audioId: null, paused: true, position: 0, duration: null, hint: null })
+    publish({
+      probe: null,
+      subtitleId: null,
+      audioId: null,
+      paused: true,
+      waiting: false,
+      position: 0,
+      duration: null,
+      hint: null,
+    })
   }
 
   function applyStatus(status: PlaybackStatus) {
@@ -314,7 +324,7 @@ export function createWatchController() {
     const now = session()
     if (now.kind !== "starting" || !now.prepared) return
     if (!video || video.paused || video.readyState < 3 || !engine?.settled()) return
-    waiting = false
+    publish({ waiting: false })
     lastBeatAt = Date.now()
     dispatch({ type: "playing" })
     void beat()
@@ -325,7 +335,7 @@ export function createWatchController() {
       position: video?.currentTime ?? 0,
       duration: video && Number.isFinite(video.duration) ? video.duration : null,
       paused: video?.paused ?? true,
-      waiting,
+      waiting: snapshot.waiting,
       volume: snapshot.muted ? 0 : snapshot.volume,
     }
   }
@@ -572,7 +582,7 @@ export function createWatchController() {
         void beat()
       },
       playing: () => {
-        waiting = false
+        publish({ waiting: false })
         time()
         if (session().kind === "starting") playable()
         else void beat()
@@ -582,10 +592,10 @@ export function createWatchController() {
         void beat()
       },
       waiting: () => {
-        waiting = true
+        publish({ waiting: true })
       },
       canplay: () => {
-        waiting = false
+        publish({ waiting: false })
       },
       ended,
     }

@@ -1,6 +1,6 @@
 "use client"
 
-import type { ReactNode } from "react"
+import { useEffect, useState, type ReactNode } from "react"
 import Link from "next/link"
 import {
   ArrowLeft,
@@ -44,6 +44,23 @@ export function Header({ link }: { link: "connecting" | "ok" | "lost" }) {
         </span>
       )}
     </header>
+  )
+}
+
+const SLOW_SOURCE_MS = 15_000
+
+/** Over the picture while it buffers. Mounted per stall, so each one counts from zero. */
+export function Stall() {
+  const [slow, setSlow] = useState(false)
+  useEffect(() => {
+    const timer = setTimeout(() => setSlow(true), SLOW_SOURCE_MS)
+    return () => clearTimeout(timer)
+  }, [])
+  return (
+    <div className="w-stall" role="status">
+      <div className="w-spinner" aria-hidden />
+      {slow ? <p>peak’s waiting on this source — it may be slow or dead</p> : null}
+    </div>
   )
 }
 

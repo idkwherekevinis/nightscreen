@@ -16,6 +16,7 @@ import {
   Info,
   Offline,
   Prompt,
+  Stall,
   StartDetail,
   UpNext,
   type Playing,
@@ -220,6 +221,7 @@ export function Watch() {
                   </div>
                 )
               ) : null}
+              {view.kind === "watching" && watch.waiting && !watch.paused ? <Stall /> : null}
               {view.kind === "watching" && watch.subtitleLoad ? (
                 <p className="w-sub-pill" role="status">
                   {watch.subtitleLoad === "loading" ? "loading subtitles" : "couldn’t load styled subs"}
