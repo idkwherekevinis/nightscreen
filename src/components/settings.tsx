@@ -7,6 +7,7 @@ import { Label } from "@/components/ui/label"
 import { Drawer } from "@/components/drawer"
 import { SystemCheck } from "@/components/system-check"
 import { usePaused } from "@/components/session"
+import { OpenOnField } from "@/components/open-on-field"
 import { ToggleRow } from "@/components/toggle-row"
 import { TmdbKeyField } from "@/components/tmdb-key-field"
 import type { HealthReport } from "@/lib/health"
@@ -70,7 +71,7 @@ export function SettingsDrawer({
     <Drawer open={open} onClose={onClose} kicker="Nightscreen" title="Settings">
       <div className="space-y-6">
         <SystemCheck onReport={onSetupReport} />
-        <Behavior policy={store.policy} savePolicy={savePolicy} notSaved={notSaved} />
+        <Behavior open={open} policy={store.policy} savePolicy={savePolicy} notSaved={notSaved} />
         {open ? <StreamSources /> : null}
         <div className="ns-panel space-y-4 p-5 md:p-6">
           <div>
@@ -120,10 +121,12 @@ function UnsavedNote(props: { value: string; onSave: () => void; onDiscard: () =
 }
 
 function Behavior({
+  open,
   policy,
   savePolicy,
   notSaved,
 }: {
+  open: boolean
   policy: PlaybackPolicy
   savePolicy: SavePolicy
   notSaved: NotSaved
@@ -319,6 +322,7 @@ function Behavior({
         onChange={(stayAwake) => savePolicy({ stayAwake })}
       />
       {notSaved("stayAwake", onOff)}
+      {open ? <OpenOnField /> : null}
     </div>
   )
 }
