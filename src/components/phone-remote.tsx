@@ -1,12 +1,15 @@
 "use client"
 
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import dynamic from "next/dynamic"
 import Link from "next/link"
 import { Check, Copy, Smartphone } from "lucide-react"
 import { QRCodeSVG } from "qrcode.react"
 import { Button } from "@/components/ui/button"
 import { Drawer } from "@/components/drawer"
+import { useSession } from "@/components/session"
+import { apiFetch } from "@/lib/api"
+import type { SetupStatus } from "@/lib/setup-contract"
 
 const LanAccess = dynamic(() => import("@/components/lan-access").then((m) => m.LanAccess), {
   loading: () => <div className="h-8" aria-hidden />,
@@ -15,6 +18,16 @@ const LanAccess = dynamic(() => import("@/components/lan-access").then((m) => m.
 /** The sidebar's Phone remote row, and the card with where to point a phone. */
 export function PhoneRemote({ urls }: { urls: string[] }) {
   const [open, setOpen] = useState(false)
+  const session = useSession()
+  const watchUrl = useWatchUrl(open && !session)
+
+  // /watch's sidebar links here to open the card.
+  useEffect(() => {
+    if (!session && new URLSearchParams(window.location.search).get("panel") === "remote") {
+      queueMicrotask(() => setOpen(true))
+    }
+  }, [session])
+
   return (
     <>
       <button type="button" className="ns-side-link" aria-haspopup="dialog" onClick={() => setOpen(true)}>
@@ -24,12 +37,44 @@ export function PhoneRemote({ urls }: { urls: string[] }) {
       <Drawer open={open} onClose={() => setOpen(false)} variant="card" kicker="Same Wi-Fi" title="Phone remote">
         <Addresses urls={urls} />
         {open ? <LanAccess /> : null}
+        {watchUrl ? (
+          <section aria-label="Watch here" className="space-y-3">
+            <p className="ns-kicker">Watch here</p>
+            <Addresses urls={[watchUrl]} />
+          </section>
+        ) : null}
         <Link href="/remote" className="text-sm text-[var(--ns-muted)] underline underline-offset-4 hover:text-[var(--ns-link)]">
           Open the remote in this browser
         </Link>
       </Drawer>
     </>
   )
+}
+
+/** /watch over Tailscale: PIN-protected, and https so it can play anywhere. */
+function useWatchUrl(wanted: boolean): string | null {
+  const [url, setUrl] = useState<string | null>(null)
+  useEffect(() => {
+    if (!wanted) return
+    let gone = false
+    const find = async () => {
+      if (window.location.hostname.endsWith(".ts.net")) return `${window.location.origin}/watch`
+      const res = await apiFetch("/api/setup/status", { cache: "no-store" })
+      if (!res.ok) return null
+      const { tailscale } = (await res.json()) as SetupStatus
+      const host = tailscale.hostname?.replace(/\.$/, "")
+      return tailscale.loggedIn && host ? `https://${host}/watch` : null
+    }
+    void find()
+      .then((found) => {
+        if (!gone) setUrl(found)
+      })
+      .catch(() => undefined)
+    return () => {
+      gone = true
+    }
+  }, [wanted])
+  return wanted ? url : null
 }
 
 function Addresses({ urls }: { urls: string[] }) {

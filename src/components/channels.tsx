@@ -5,6 +5,7 @@ import { Pencil, Plus, SkipForward, Trash2 } from "lucide-react"
 import { ChannelName } from "@/components/channel-name"
 import { Button } from "@/components/ui/button"
 import { usePaused } from "@/components/session"
+import { addToShelf, ShelfSearch, useShelfSearch } from "@/components/shelf-search"
 import { clearDrafts, useDraft } from "@/hooks/use-draft"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -21,7 +22,7 @@ import {
 } from "@/lib/channels"
 import { apiErrorMessage, apiFetch } from "@/lib/api"
 import { MAX_BINGE, MIN_BINGE } from "@/lib/show-settings"
-import type { AppStore, Channel } from "@/lib/types"
+import type { AllowlistedShow, AppStore, Channel } from "@/lib/types"
 
 const BINGE_CHOICES = Array.from({ length: MAX_BINGE - MIN_BINGE + 1 }, (_, i) => MIN_BINGE + i)
 
@@ -65,6 +66,13 @@ export function Channels({
   const [managing, setManaging] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null)
   const chips = useRef<(HTMLDivElement | null)[]>([])
+  // A status poll can replace the store while an add is in flight, and the form
+  // that asked can be gone by the time it answers.
+  const latestStore = useRef(store)
+  useEffect(() => {
+    latestStore.current = store
+  }, [store])
+  const onShows = (shows: AllowlistedShow[]) => onStore({ ...latestStore.current, shows })
 
   const onAir = store.runtime.running
   const np = store.runtime.nowPlaying
@@ -257,6 +265,7 @@ export function Channels({
         <div className="ns-flyout ns-panel p-4">
           <ChannelForm
             store={store}
+            onShows={onShows}
             busy={busy}
             onCancel={() => setEditing(null)}
             onSave={async (body) => {
@@ -279,6 +288,7 @@ export function Channels({
                   <ChannelForm
                     store={store}
                     channel={channel}
+                    onShows={onShows}
                     busy={busy}
                     onCancel={() => setEditing(null)}
                     onSave={async (body) => {
@@ -375,11 +385,14 @@ function ChannelForm({
   store,
   channel,
   busy,
+  onShows,
   onSave,
   onCancel,
 }: {
   store: AppStore
   channel?: Channel
+  /** The shelf changed from here. */
+  onShows: (shows: AllowlistedShow[]) => void
   busy: boolean
   /** Saves; answers with an error to show, or null when it worked. */
   onSave: (body: ChannelPatch) => Promise<string | null>
@@ -394,6 +407,14 @@ function ChannelForm({
     store.shows.filter((s) => channel && channelHasShow(channel, s)).map((s) => s.imdbId),
   )
   const picked = new Set(pickedIds)
+  const search = useShelfSearch(`${draft}.search`)
+  const [adding, setAdding] = useState(false)
+  const [addError, setAddError] = useState<string | null>(null)
+  const filter = search.query.trim()
+  const visible = store.shows.filter((s) => s.name.toLowerCase().includes(filter.toLowerCase()))
+  const visibleIds = visible.map((s) => s.imdbId)
+  // All and None leave the picks the filter hides as they are.
+  const hiddenPicks = (ids: string[]) => (filter ? ids.filter((id) => !visibleIds.includes(id)) : [])
   const [binge, setBinge] = useDraft(`${draft}.binge`, channel?.bingeCount ? String(channel.bingeCount) : "")
   const [order, setOrder] = useDraft<string>(`${draft}.order`, channel?.order ?? "")
   const [specials, setSpecials] = useDraft(
@@ -410,6 +431,21 @@ function ChannelForm({
 
   function toggle(imdbId: string, on: boolean) {
     setPickedIds((prev) => (on ? [...prev, imdbId] : prev.filter((id) => id !== imdbId)))
+  }
+
+  async function add(imdbId: string) {
+    setAdding(true)
+    setAddError(null)
+    try {
+      const { show, shows } = await addToShelf(imdbId)
+      onShows(shows)
+      setPickedIds((prev) => (prev.includes(show.imdbId) ? prev : [...prev, show.imdbId]))
+      search.clear()
+    } catch (err) {
+      setAddError(err instanceof Error ? err.message : "Could not add show")
+    } finally {
+      setAdding(false)
+    }
   }
 
   async function submit() {
@@ -480,21 +516,31 @@ function ChannelForm({
         </legend>
         {store.shows.length > 0 ? (
           <div className="flex justify-end gap-1">
-            <Button size="xs" variant="ghost" onClick={() => setPickedIds(store.shows.map((s) => s.imdbId))}>
+            <Button size="xs" variant="ghost" onClick={() => setPickedIds((prev) => [...hiddenPicks(prev), ...visibleIds])}>
               All
             </Button>
-            <Button size="xs" variant="ghost" onClick={() => setPickedIds([])}>
+            <Button size="xs" variant="ghost" onClick={() => setPickedIds(hiddenPicks)}>
               None
             </Button>
           </div>
         ) : (
           <div className="h-6" aria-hidden />
         )}
+        <ShelfSearch
+          id={`${base}-search`}
+          search={search}
+          shows={store.shows}
+          pending={adding || paused}
+          error={addError}
+          onAdd={(imdbId) => void add(imdbId)}
+        />
         {store.shows.length === 0 ? (
           <p className="text-xs text-[var(--ns-muted)]">Your shelf is empty. Add shows to it first.</p>
+        ) : visible.length === 0 ? (
+          <p className="break-words text-xs text-[var(--ns-muted)]">Nothing on your shelf matches “{filter}”.</p>
         ) : (
           <ul className="ns-results clear-both max-h-64 overflow-auto">
-            {store.shows.map((show) => {
+            {visible.map((show) => {
               const id = `${base}-show-${show.imdbId}`
               return (
                 <li key={show.imdbId}>

@@ -1,12 +1,13 @@
 "use client"
 
 import { useRef, useState, type TransitionStartFunction } from "react"
-import { LoaderCircle, Play, Plus, RotateCcw, Shuffle, SkipForward, Square, Wrench } from "lucide-react"
+import { LoaderCircle, Monitor, Play, Plus, RotateCcw, Shuffle, SkipForward, Square, Wrench } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { NotThisOne } from "@/components/not-this-one"
 import { PlayerBar } from "@/components/player-bar"
 import { PosterArt } from "@/components/poster-art"
 import { usePaused } from "@/components/session"
+import { WatchLink } from "@/components/watch/watch-link"
 import { SleepTimer } from "@/components/sleep-timer"
 import { usePoll } from "@/hooks/use-poll"
 import { channelLabel } from "@/lib/channels"
@@ -14,6 +15,7 @@ import { nextLabel } from "@/lib/labels"
 import { enter, useOnChange } from "@/lib/motion"
 import { effectiveOrder } from "@/lib/show-settings"
 import { standby } from "@/lib/standby"
+import { SERVER } from "@/lib/watch/state"
 import type { AppStore, Channel } from "@/lib/types"
 
 /**
@@ -34,6 +36,9 @@ export function Hero({
   setupFailures,
   onFinishSetup,
   onAddTitles,
+  watchHere = false,
+  watchingOn = null,
+  onTakeBack,
 }: {
   store: AppStore
   channel: Channel | null
@@ -47,6 +52,11 @@ export function Hero({
   onStore: (store: AppStore) => void
   onRefresh: () => Promise<void>
   onError: (message: string) => void
+  /** Offer playing the channel in this browser (not on the hosted site). */
+  watchHere?: boolean
+  /** The device that holds playback, when a browser took it. */
+  watchingOn?: string | null
+  onTakeBack?: () => void
 }) {
   const np = store.runtime.nowPlaying
   const npShow = np ? store.shows.find((s) => s.id === np.showId) : undefined
@@ -101,7 +111,7 @@ export function Hero({
         </div>
         <div ref={text} className="min-w-0 space-y-5">
           <div>
-            <span className="ns-tag-now">Now playing</span>
+            <span className="ns-tag-now">{watchingOn ? "Current episode" : "Now playing"}</span>
             <h2 className="font-display mt-5 break-words text-4xl leading-[1.05] md:text-6xl">{np.showName}</h2>
             <p className="mt-3 break-words text-xl font-light">
               {np.label}
@@ -109,45 +119,73 @@ export function Hero({
               {inOrder ? <span className="text-[var(--ns-moss-text)]"> · in order</span> : null}
             </p>
           </div>
-          <PlayerBar
-            key={`${np.episodeId}-${np.startedAt}`}
-            active={onAir}
-            mock={mock}
-            skips={np.skips}
-            onError={onError}
-          />
+          {watchHere && !watchingOn ? (
+            <WatchLink className="ns-key ns-key-hl h-12 w-full gap-2 text-base sm:hidden [&_svg]:size-4" />
+          ) : null}
+          {watchingOn ? (
+            <div className="flex flex-wrap items-center justify-between gap-x-5 gap-y-3 rounded-[1.25rem] border border-[var(--ns-line)] bg-[var(--ns-panel)] px-5 py-4">
+              <div className="min-w-0">
+                <h3 className="text-xl font-medium">Watching on {watchingOn}</h3>
+                <p className="mt-1.5 text-sm text-[var(--ns-muted)]">
+                  {SERVER} is serving the channel to your {watchingOn}.
+                </p>
+              </div>
+              <button
+                type="button"
+                className="ns-key ns-key-hl min-h-11 gap-2 px-5 text-sm [&_svg]:size-4"
+                disabled={pending}
+                onClick={onTakeBack}
+              >
+                <Monitor aria-hidden />
+                Take it back
+              </button>
+            </div>
+          ) : (
+            <PlayerBar
+              key={`${np.episodeId}-${np.startedAt}`}
+              active={onAir}
+              mock={mock}
+              skips={np.skips}
+              onError={onError}
+            />
+          )}
           <SleepTimer sleep={store.runtime.sleep} running={onAir} onStore={onStore} onError={onError} />
         </div>
       </section>
 
-      <div className="mt-8 flex flex-wrap justify-center gap-2">
-        <Button size="lg" variant="secondary" disabled={pending} onClick={() => onAction("stop")}>
-          <Square />
-          Stop
-        </Button>
-        <Button size="lg" variant="outline" disabled={pending} onClick={() => onAction("next")}>
-          <SkipForward />
-          {nextLabel(npShow)}
-        </Button>
-        <Button size="lg" variant="outline" disabled={pending} onClick={() => onAction("skip-show")}>
-          <Shuffle />
-          New title
-        </Button>
-        <Button size="lg" variant="outline" disabled={pending} onClick={() => onAction("replay")}>
-          <RotateCcw />
-          Reopen in mpv
-        </Button>
-        <NotThisOne
-          episodeId={np.episodeId}
-          launchId={np.launchId}
-          isFilm={isFilm}
-          disabled={pending}
-          startTransition={startTransition}
-          onStore={onStore}
-          onRefresh={onRefresh}
-          onError={onError}
-        />
-      </div>
+      {watchingOn ? null : (
+        <div className="mt-8 flex flex-wrap justify-center gap-2">
+          {watchHere ? (
+            <WatchLink className="ns-key ns-key-hl h-12 gap-2 px-6 text-base max-sm:hidden [&_svg]:size-4" />
+          ) : null}
+          <Button size="lg" variant="secondary" disabled={pending} onClick={() => onAction("stop")}>
+            <Square />
+            Stop
+          </Button>
+          <Button size="lg" variant="outline" disabled={pending} onClick={() => onAction("next")}>
+            <SkipForward />
+            {nextLabel(npShow)}
+          </Button>
+          <Button size="lg" variant="outline" disabled={pending} onClick={() => onAction("skip-show")}>
+            <Shuffle />
+            New title
+          </Button>
+          <Button size="lg" variant="outline" disabled={pending} onClick={() => onAction("replay")}>
+            <RotateCcw />
+            Reopen in mpv
+          </Button>
+          <NotThisOne
+            episodeId={np.episodeId}
+            launchId={np.launchId}
+            isFilm={isFilm}
+            disabled={pending}
+            startTransition={startTransition}
+            onStore={onStore}
+            onRefresh={onRefresh}
+            onError={onError}
+          />
+        </div>
+      )}
 
       <div className="mt-10 flex flex-wrap items-center justify-center gap-x-3 gap-y-3">
         <span className="ns-kicker mr-2">Up next</span>
